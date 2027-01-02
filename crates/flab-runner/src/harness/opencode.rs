@@ -16,8 +16,8 @@ use tokio::process::Command;
 
 use super::{
     ADD_TO_TURN, BuiltIn, Check, Checking, Description, Harness, Holder, LONGEST_VERSION, Limit,
-    ListCalls, ListSwitch, SAY_IF_WORKING, SHOW_AGENTS, SigningIn, TAKE_BACK_ADDED, TELL_LIMITS,
-    TELL_SUMMARIES, Theirs, is_summary, plan_in,
+    ListCalls, ListSwitch, SAY_IF_WORKING, SHOW_AGENTS, STOP_AGENT, SigningIn, TAKE_BACK_ADDED,
+    TELL_LIMITS, TELL_SUMMARIES, Theirs, is_summary, plan_in,
 };
 use crate::models::shown;
 use crate::talk::{ContextUse, Tasks};
@@ -125,6 +125,9 @@ impl Harness for OpenCode {
         let tells = tells.is_some_and(|tells| tells == true);
         let why = "this OpenCode doesn't announce that it tells what its subagents do";
         description.set(SHOW_AGENTS, tells.then_some(()).ok_or(why));
+        // Without what its subagents do, nobody would know that one has stopped.
+        let why = "this OpenCode doesn't announce that it tells when a subagent stops";
+        description.set(STOP_AGENT, tells.then_some(()).ok_or(why));
         // It isn't part of ACP, and what [`Self::question`] sends could mean something else to
         // another engine.
         let steering = about.meta.as_ref().and_then(|meta| meta.get("steering"));
@@ -142,6 +145,12 @@ impl Harness for OpenCode {
 
     fn steering(&self) -> Option<&'static str> {
         Some(STEERING)
+    }
+
+    /// Closing the session of a subagent stops it. Those below it have to be closed first,
+    /// because one that ends wakes it again. See experiment 96.
+    fn stopping_agent(&self, _session: &str, agent: &str) -> Option<(&'static str, Value)> {
+        Some(("session/close", json!({"sessionId": agent})))
     }
 
     /// Two things differ from ACP's way. A model can have exactly the size that OpenCode takes

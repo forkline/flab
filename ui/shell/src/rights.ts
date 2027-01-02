@@ -11,6 +11,7 @@ const requests: Record<string, string> = {
     'put what you write or choose in it at the field of a conversation, which you can send',
   'flab/conversation.draft': 'put a text into the field of a conversation, which you can send',
   'flab/conversation.start': 'open the form for a conversation on a work item',
+  'flab/conversation.stop_agent': 'stop one agent of a conversation, and those that it started',
   'flab/panel.make': 'open the form for a new panel',
   'flab/factory.draft': 'keep a draft of a factory',
   'flab/factory.save': 'save a factory, which you see first',

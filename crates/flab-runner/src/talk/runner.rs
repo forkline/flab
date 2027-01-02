@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
+use std::task::Poll;
 use std::time::Duration;
 
 use agent_client_protocol as acp;
@@ -19,13 +20,14 @@ use tokio_util::sync::CancellationToken;
 use super::choices::Choices;
 use super::form;
 use super::pictures::{PICTURES, Picture, WithBytes, get as get_picture};
-use super::said::{self, Fork, Pen, Place, Prompt, What, prompt};
+use super::said::{self, Fork, Pen, Place, Prompt, What, keep_steps_out, prompt};
 use super::same;
 use super::shows::Shows;
-use super::state::{Answer, Closing, Talk};
+use super::state::{Answer, Closing, Talk, stop_came_to};
 use super::turns;
 use super::wide::Wide;
 use crate::access::{self, Access, Server};
+use crate::agents::StopState;
 use crate::engine::{
     self, Asked, Connected, Deletion, End, Engine, Keep, NoSession, Session, Steered, TurnEnd,
     Wanted, internal,
@@ -54,6 +56,9 @@ const STOP: Duration = Duration::from_secs(5);
 const ADD: Duration = Duration::from_secs(15);
 /// For how long reading what was said may fail, again and again, before the runner gives up.
 const UNREADABLE: Duration = Duration::from_secs(10);
+/// How long the engine may take to say that an agent which somebody stopped has stopped, with
+/// those below it.
+const AGENT_STOP: Duration = Duration::from_secs(15);
 /// How long the engine may take to delete its sessions, with its start.
 const FORGET: Duration = Duration::from_secs(30);
 /// For how long a message waits for trees of the folder before it goes out, at most.
@@ -182,6 +187,34 @@ type Pending<'a, T> = Option<Pin<Box<dyn Future<Output = T> + 'a>>>;
 /// A tree that is being taken, and until when.
 type Taking = (Pin<Box<dyn Future<Output = Result<Taken>>>>, Arc<Pace>);
 
+/// A "Stop" for one agent that is under way.
+struct OneStop<'a> {
+    /// The id of the line that asked for it.
+    line: String,
+    agent: String,
+    /// The one that the engine is asked to stop now: one below it, or it.
+    now: Option<String>,
+    /// The engine's answer to that, which isn't its end yet.
+    call: Pending<'a, std::result::Result<(), String>>,
+    until: Instant,
+}
+
+/// The next answer of the engine to one of these.
+async fn answered(stops: &mut [OneStop<'_>]) -> (usize, std::result::Result<(), String>) {
+    std::future::poll_fn(|context| {
+        for (at, one) in stops.iter_mut().enumerate() {
+            if let Some(call) = &mut one.call
+                && let Poll::Ready(came) = call.as_mut().poll(context)
+            {
+                one.call = None;
+                return Poll::Ready((at, came));
+            }
+        }
+        Poll::Pending
+    })
+    .await
+}
+
 /// Makes a folder inside the conversation's own, and never that one again.
 fn make_dir(path: &Path) -> std::io::Result<()> {
     match std::fs::create_dir(path) {
@@ -225,6 +258,7 @@ impl<'a> Runner<'a> {
         }
         // Whoever wanted to stop something has what they wanted.
         runner.finish_stops()?;
+        runner.finish_agent_stops()?;
         Ok(runner)
     }
 
@@ -306,6 +340,138 @@ impl<'a> Runner<'a> {
             self.record(Event::Stopped { stop })?;
         }
         Ok(())
+    }
+
+    /// Where the engine is gone, nothing more comes of a "Stop" for one of its agents.
+    fn finish_agent_stops(&mut self) -> Result<()> {
+        let asked = self.talk.asked_agent_stops();
+        let asked: Vec<_> = asked
+            .map(|(line, agent)| (line.to_owned(), agent.to_owned()))
+            .collect();
+        for (line, agent) in asked {
+            let state = self.talk.agent_state(&agent);
+            let came = state.and_then(stop_came_to).unwrap_or(StopState::Lost);
+            self.agent_stop_ended(line, agent, came, None)?;
+        }
+        Ok(())
+    }
+
+    fn agent_stop_ended(
+        &mut self,
+        stop: String,
+        agent: String,
+        came: StopState,
+        why: Option<String>,
+    ) -> Result<()> {
+        self.record(Event::AgentStopEnded {
+            stop,
+            agent,
+            came,
+            why,
+        })
+    }
+
+    /// Takes what a person asked to stop, writes down how it ended, and asks the engine for the
+    /// next agent: the lowest one first, because one that ends wakes whoever started it.
+    fn stop_agents<'s>(
+        &mut self,
+        session: &'s Session<'_>,
+        stops: &mut Vec<OneStop<'s>>,
+        open: &mut Vec<Request>,
+    ) -> acp::Result<()> {
+        let asked = self.talk.asked_agent_stops();
+        let asked = asked.filter(|(line, _)| stops.iter().all(|one| one.line != *line));
+        let asked: Vec<_> = asked
+            .map(|(line, agent)| (line.to_owned(), agent.to_owned()))
+            .collect();
+        for (line, agent) in asked {
+            self.record(Event::AgentStopping {
+                stop: line.clone(),
+                agent: agent.clone(),
+            })
+            .map_err(internal)?;
+            stops.push(OneStop {
+                line,
+                agent,
+                now: None,
+                call: None,
+                until: Instant::now() + AGENT_STOP,
+            });
+        }
+        let mut at = 0;
+        while let Some(one) = stops.get_mut(at) {
+            let state = self.talk.agent_state(&one.agent);
+            let came = match state {
+                Some(state) => stop_came_to(state),
+                None => Some(StopState::Lost),
+            };
+            let came =
+                came.or_else(|| (one.until <= Instant::now()).then_some(StopState::NoAnswer));
+            if let Some(came) = came {
+                let OneStop { line, agent, .. } = stops.remove(at);
+                self.agent_stop_ended(line, agent, came, None)
+                    .map_err(internal)?;
+                continue;
+            }
+            let has_ended = |agent: &String| {
+                let state = self.talk.agent_state(agent);
+                state.is_none_or(|state| stop_came_to(state).is_some())
+            };
+            if one.now.as_ref().is_none_or(has_ended) {
+                let below = self.talk.working_below(&one.agent);
+                let next = below
+                    .into_iter()
+                    .next()
+                    .unwrap_or_else(|| one.agent.clone());
+                one.call = Some(Box::pin(session.stop_agent(&next)));
+                one.now = Some(next);
+            }
+            // Nobody answers what it asks. Sent after the request above, so that it doesn't go on.
+            if let Some(now) = one.now.clone() {
+                self.cancel_asked_by(&now, open)?;
+            }
+            at += 1;
+        }
+        Ok(())
+    }
+
+    fn cancel_asked_by(&mut self, agent: &str, open: &mut Vec<Request>) -> acp::Result<()> {
+        for request in std::mem::take(open) {
+            if self.talk.asked_by(&request.id) == Some(agent) {
+                self.finish(request, None)?;
+            } else {
+                open.push(request);
+            }
+        }
+        Ok(())
+    }
+
+    /// The engine answered. If it refused, that ends the "Stop", unless the agent has ended in the
+    /// meantime, which says more.
+    fn agent_answered(
+        &mut self,
+        stops: &mut Vec<OneStop<'_>>,
+        at: usize,
+        came: std::result::Result<(), String>,
+    ) -> acp::Result<()> {
+        let Err(why) = came else {
+            return Ok(());
+        };
+        self.read().map_err(internal)?;
+        let Some(one) = stops.get(at) else {
+            return Ok(());
+        };
+        let ended = |agent: &str| {
+            let state = self.talk.agent_state(agent);
+            state.is_none_or(|state| stop_came_to(state).is_some())
+        };
+        // It ended by itself, which is why the engine said no. The next look sees what is left.
+        if one.now.as_deref().is_none_or(ended) || ended(&one.agent) {
+            return Ok(());
+        }
+        let OneStop { line, agent, .. } = stops.remove(at);
+        self.agent_stop_ended(line, agent, StopState::Refused, Some(why))
+            .map_err(internal)
     }
 
     /// Nothing goes out until something new is said after so many lines.
@@ -697,6 +863,14 @@ impl<'a> Runner<'a> {
             return Ok(());
         };
         let (said, what) = (said.id.clone(), said.what.clone());
+        // A step reads these files and this repository, so none begins while they change. One that
+        // began just before ends in a few minutes at the latest.
+        let _no_steps = loop {
+            if let Some(held) = keep_steps_out(&self.dir)? {
+                break held;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        };
         let going = match self.talk.going(&said) {
             Some(going) => going.clone(),
             None => match self.plan_back(&said, &what).await {
@@ -718,7 +892,7 @@ impl<'a> Runner<'a> {
             });
         let trees = (expected.as_str(), going.to.as_str());
         let left_out = (&its_left_out[..], &going.to_left_out[..]);
-        let left = match self.restore(trees, left_out).await {
+        let left = match self.restore(trees, left_out, &going.skip).await {
             Ok(left) => left,
             Err(error) => {
                 let reason = format!(
@@ -747,7 +921,7 @@ impl<'a> Runner<'a> {
     /// kept, and the engine copied its history.
     async fn plan_back(&mut self, said: &str, what: &What) -> Result<Going> {
         let refused = |why: String| Error::Refused(why);
-        let mut from = None;
+        let (mut from, mut skip) = (None, Vec::new());
         let (turn, to, to_left_out, mut session, mut fork, cut) = match what {
             What::Back { before } => {
                 let turn = self.talk.turn_of(before);
@@ -763,7 +937,7 @@ impl<'a> Runner<'a> {
                 let before = self.talk.before_going(back).ok_or_else(|| {
                     refused("Flab didn't keep what it would need to undo this".to_owned())
                 })?;
-                from = Some(before.left);
+                (from, skip) = (Some(before.went), before.left_as_it_was);
                 let (to, to_left_out) = before.keep;
                 (None, to, to_left_out, before.session, before.fork, None)
             }
@@ -789,6 +963,7 @@ impl<'a> Runner<'a> {
             keep: now.tree,
             keep_left_out: now.left_out,
             from,
+            skip,
             to,
             to_left_out,
             session,
@@ -829,6 +1004,7 @@ impl<'a> Runner<'a> {
         &self,
         (now, to): (&str, &str),
         left_out: (&[LeftOut], &[LeftOut]),
+        skip: &[String],
     ) -> Result<Vec<Left>> {
         let place = self.talk.about.place.clone();
         if matches!(place, Place::Folder { .. }) {
@@ -841,7 +1017,13 @@ impl<'a> Runner<'a> {
         let borrowed = turns::borrowed(&store, &self.dir, &place).await;
         let scratch = self.dir.join("restore");
         store
-            .restore(borrowed.as_deref(), &folder, (now, to), left_out, &scratch)
+            .restore(
+                borrowed.as_deref(),
+                &folder,
+                (now, to),
+                (left_out, skip),
+                &scratch,
+            )
             .await
     }
 
@@ -862,7 +1044,7 @@ impl<'a> Runner<'a> {
             let brought = async {
                 let now = self.take_tree().await?;
                 let left_out = (&now.left_out[..], &[][..]);
-                self.restore((&now.tree, &from.tree), left_out).await
+                self.restore((&now.tree, &from.tree), left_out, &[]).await
             };
             // What isn't in the new copy's own trees has nothing to do with what is brought.
             let left = match brought.await {
@@ -1014,6 +1196,7 @@ impl<'a> Runner<'a> {
         let (open, busy) = (self.talk.has_open_turn(), self.talk.is_busy());
         let said = self.talk.lines();
         self.read()?;
+        self.finish_agent_stops()?;
         let ending = self.talk.closing().is_some() || self.shutdown.is_cancelled();
         match end {
             End::Done(Why::Idle | Why::Closed) => {}
@@ -1339,6 +1522,8 @@ impl<'a> Runner<'a> {
         asked: &mut UnboundedReceiver<Asked>,
     ) -> acp::Result<Why> {
         let mut open: Vec<Request> = Vec::new();
+        // The agents that somebody stops.
+        let mut stops = Vec::new();
         let mut turn: Pending<'_, acp::Result<TurnEnd>> = None;
         // A message on its way into that turn.
         let mut adding: Pending<'_, (Adding, Steered)> = None;
@@ -1398,6 +1583,7 @@ impl<'a> Runner<'a> {
             if stopping.is_some() {
                 self.cancel_all(&mut open)?;
             }
+            self.stop_agents(session, &mut stops, &mut open)?;
             if stopping.is_none() && self.talk.open_stops().next().is_some() {
                 let asks = !open.is_empty();
                 if turn.is_some() {
@@ -1552,6 +1738,7 @@ impl<'a> Runner<'a> {
                     rest = Some(Box::pin(session.settle()));
                 }
                 Some(request) = asked.recv() => self.take(request, &mut open)?,
+                (at, came) = answered(&mut stops) => self.agent_answered(&mut stops, at, came)?,
                 taken = done(&mut keeping) => {
                     let before = wanted.iter().find(|one| one.moment == Moment::Before);
                     ready = before.map(|one| one.turn).or(ready);
@@ -1568,6 +1755,7 @@ impl<'a> Runner<'a> {
                 && adding.is_none()
                 && rest.is_none()
                 && keeping.is_none()
+                && stops.is_empty()
                 && open.is_empty()
                 && !self.talk.runs_on()
                 && self.talk.next_message().is_none()

@@ -26,7 +26,7 @@ Step 1 is separate from 2 and 3, so the core and the interface are built at the 
 
 ## Step 2. Themes and shell
 
-**Result:** Flab's page with side navigation, workspaces and four themes. **Done.** What it settled is in [decision 24](../decisions/0018-layouts-and-themes.md#how-it-reaches-a-tool), [decision 26](../decisions/0014-isolated-tools.md#a-tool-passes-on-ctrlk-and-only-while-it-has-the-keyboard) and the [theme file](../design/README.md#the-theme-file).
+**Result:** Flab's page with side navigation, workspaces and four themes. **Done.** What it settled is in [decision 24](../decisions/0018-layouts-and-themes.md#how-it-reaches-a-tool), [decision 26](../decisions/0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change) and the [theme file](../design/README.md#the-theme-file).
 
 **Builds on:** `ui/shell`, which already isolates tools, and the [theme values](../design/README.md#theme-values).
 

@@ -561,6 +561,8 @@ export interface Talks {
   answer(id: string, request: string, answer: Answer): Promise<Talked>
   /** `turn` is the one that the person saw. With `send`, the messages that wait go out after it. */
   stop(id: string, turn: number, send: boolean): Promise<Talked>
+  /** Stops this one agent and those below it. The others go on. */
+  stopAgent(id: string, agent: string): Promise<Talked>
   /** Counts what the private copy holds. Changes nothing. */
   copy(id: string): Promise<InCopy>
   /** Commits, pushes and the pull request of a conversation. Never for a tool. */
@@ -786,6 +788,7 @@ export function talksOf({ get, post, give, follow, picture, pathOf }: Core): Tal
     },
     answer: (id, request, answer) => change(of(id, 'answer'), { request, ...answer }),
     stop: (id, turn, send) => change(of(id, 'stop'), { turn, send }),
+    stopAgent: (id, agent) => change(of(id, 'stop-agent'), { agent }),
     change: (id, what) => change(of(id, 'change'), what),
     putAway: (id, tool, revision) => change(of(id, 'put-tool-away'), { tool, revision }),
     draft: (id) => get(of(id, 'workspace')) as Promise<DraftWorkspace>,
@@ -905,6 +908,7 @@ export const noTalks: Talks = {
   picture: () => Promise.reject(new Error(reason)),
   answer: refused,
   stop: refused,
+  stopAgent: refused,
   change: refused,
   putAway: refused,
   draft: () => Promise.reject(new Error(reason)),

@@ -847,6 +847,8 @@ export interface GitLook {
   hooks: { name: string; setting?: string; of_the_work: boolean }[]
   /** Settings of the repository whose program takes part, such as `core.sshcommand`. */
   programs?: string[]
+  /** Change when one of them, or its file, does. */
+  program_hashes?: string[]
   /** Why each can’t be pressed. Missing where it can. */
   no_commit?: string
   no_push?: string

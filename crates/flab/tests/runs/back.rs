@@ -131,6 +131,11 @@ fn a_person_goes_on_aside_and_back_with_opencode() {
     let source = server.get(&format!("/api/conversations/{made}"));
     assert_eq!(seen["title"], source["title"], "{seen:#}");
     assert!(!seen["limits"].as_array().unwrap().is_empty(), "{seen:#}");
+    let listed = server.get("/api/conversations");
+    let listed = listed["conversations"].as_array().unwrap();
+    let branched = listed.iter().find(|one| one["ref"]["id"] == other.as_str());
+    let branched = branched.unwrap_or_else(|| panic!("{listed:#?}"));
+    assert_eq!(branched["aside_of"]["conversation"], made, "{branched:#}");
     let copy = bench.talk_dir(&other).join("worktree");
     assert!(copy.join("one.txt").is_file());
     assert!(!copy.join("two.txt").exists());

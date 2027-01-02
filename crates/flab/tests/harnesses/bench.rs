@@ -50,6 +50,8 @@ pub struct Harness {
     pub shell: fn(&str) -> Reply,
     /// The model starts a subagent, with a title and a task.
     pub subagent: fn(&str, &str) -> Reply,
+    /// The same, and the agent that started it goes on at once.
+    pub background: fn(&str, &str) -> Reply,
     /// The model sets its list of tasks to these, each with its status.
     pub tasks: fn(&[(&str, &str)]) -> Reply,
     /// The operations that it is known to lack. A promise that turns into a "no" isn't missed.
@@ -559,6 +561,13 @@ impl<'a> Chat<'a> {
     /// All that was said to the conversation.
     pub fn said(&self) -> String {
         fs::read_to_string(self.run_dir().join("said.jsonl")).unwrap_or_default()
+    }
+
+    /// Writes an event into the record, as a runner would have.
+    pub fn note(&self, mut event: Value) -> Result<(), String> {
+        event["at"] = "2026-12-24T10:00:00Z".into();
+        let file = self.run_dir().join("events.jsonl");
+        fs::write(file, format!("{}{event}\n", self.record())).map_err(|error| error.to_string())
     }
 
     /// Takes the last event of this kind out of the record, with all after it, as a stop before

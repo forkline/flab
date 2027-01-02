@@ -594,6 +594,10 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
           }
         : undefined,
     open: (address: string) => void flab.open(address),
+    stop:
+      ref.connection === 'local'
+        ? (agent: string) => flab.request('flab/conversation.stop_agent', ref, { agent })
+        : undefined,
     head(hear: (now: Conversation) => void) {
       hearHead.add(hear)
       if (lastHead) hear(lastHead)

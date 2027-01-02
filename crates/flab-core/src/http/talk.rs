@@ -32,6 +32,7 @@
 //! | `GET /api/editors` | The editors that are on this computer, the `usual` one, and in `problem` why none can open: [`crate::Editors`]. Starts none. Only for Flab's page |
 //! | `POST /api/conversations/{id}/open-in-editor` | Opens the folder of the conversation in the person's editor, on the computer that runs Flab, and with `file` this file in it, by its path inside the folder. `editor` is the id of the one that the person pressed for, and without it the one of the settings opens. Answers [`crate::Opened`] once the editor is there, after two seconds at most. Only for a press on Flab's own surface, never for a tool that asks |
 //! | `POST /api/conversations/{id}/stop` | Ends the turn that [`Stop`] names. What was added to it and didn't reach the model is taken back, if the engine can: then `added` in its entry is `taken_back`, otherwise `kept` |
+//! | `POST /api/conversations/{id}/stop-agent` | Stops the one agent that [`StopAgent`] names, and those below it. The others go on, and so does the main one. `stop` of that agent says how far it is. It says that it stopped only once the engine has. A second request while the first is under way changes nothing |
 //! | `POST /api/conversations/{id}/prepare` | Where the private copy isn't prepared: runs the commands that the product names, or with `{"without": true}` goes on without them. The result is [`crate::Chosen`]. `asks` means that a person has to allow the commands first. Only for Flab's page |
 //! | `POST /api/conversations/{id}/back` | The conversation goes on from before a message, `before`, with its files as they were then: [`crate::GoBack`]. Answers at once, and `backs` says how far it is, which files stayed as they are, and why. Only for Flab's page |
 //! | `POST /api/conversations/{id}/back/undo` | Undoes the latest going back, named in `back`: [`crate::UndoBack`]. Only for Flab's page |
@@ -67,7 +68,8 @@ use crate::tools::{InTalk, Tools};
 use crate::{
     ChangeConversation, ChoosePreparing, ConversationFilter, Core, EntryFilter, Error, Fact,
     FileFilter, GoAside, GoBack, NewAlong, NewBranch, NewConversation, NewLooking, NewMessage,
-    NewNext, NewSummary, Reply, Result, SearchFilter, Stop, Sure, UndoBack, cards, may_talk,
+    NewNext, NewSummary, Reply, Result, SearchFilter, Stop, StopAgent, Sure, UndoBack, cards,
+    may_talk,
 };
 
 /// A message with all its cards.
@@ -119,6 +121,7 @@ pub fn routes() -> Router<Core> {
             post(open_in_editor),
         )
         .route("/api/conversations/{id}/stop", post(stop))
+        .route("/api/conversations/{id}/stop-agent", post(stop_agent))
         .route("/api/conversations/{id}/prepare", post(prepare))
         .route("/api/conversations/{id}/back", post(back))
         .route("/api/conversations/{id}/back/undo", post(undo_back))
@@ -454,6 +457,15 @@ async fn stop(
     Json(new): Json<Stop>,
 ) -> Answer {
     reply(core.stop(&id, new, &by).await?)
+}
+
+async fn stop_agent(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(new): Json<StopAgent>,
+) -> Answer {
+    reply(core.stop_agent(&id, new, &by).await?)
 }
 
 async fn prepare(

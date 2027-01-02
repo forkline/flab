@@ -900,6 +900,31 @@ impl Session<'_> {
         }
     }
 
+    /// Asks the engine to stop this one agent, now, and returns its answer to come. That it
+    /// answered doesn't say that the agent has stopped.
+    pub fn stop_agent(
+        &self,
+        agent: &str,
+    ) -> impl Future<Output = std::result::Result<(), String>> + '_ {
+        let sent = self.harness.stopping_agent(&self.id, agent);
+        let sent = sent.ok_or_else(acp::Error::method_not_found);
+        let sent = sent.and_then(|(method, params)| {
+            let message = acp::UntypedMessage::new(method, params)?;
+            Ok(self.engine.send_request(message))
+        });
+        // Closing it can close its session, so the next question about it opens that again.
+        let mut opened = self.opened.lock().expect("no panic while locked");
+        opened.remove(agent);
+        let recorder = self.recorder;
+        async move {
+            let answer = match sent {
+                Ok(sent) => sent.block_task().await,
+                Err(error) => Err(error),
+            };
+            answer.map(drop).map_err(|error| report(recorder, &error))
+        }
+    }
+
     /// Sends a prompt and waits for the end of the turn. Other agents may work on after it. `typed`
     /// is said to the engine, which must not take other words for a command.
     pub async fn prompt(

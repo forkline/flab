@@ -28,6 +28,7 @@ use tokio::time::Instant;
 use adapter::{Adapter, Start, TRIED};
 pub use adapter::{
     CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION, FORK, LIMIT, POINT, STEER, STEERED,
+    STOP_AGENT,
 };
 use claude::{Claude, LEFT};
 pub use claude::{NESTED, SET_FOR_IT};

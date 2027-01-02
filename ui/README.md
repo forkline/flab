@@ -281,4 +281,4 @@ Playwright's WebKit is newer than any that a system has. So in this project the 
 
 ## Tests in Firefox
 
-Firefox can't keep a tool offline, and lets it take the keyboard at any time ([experiment 92](../docs/experiments/0092-was-it-pressed-in-the-preview.md)). `FLAB_FIREFOX=1 pnpm exec playwright test --project=firefox` runs the tests of previews, of early presses and of isolation there, after `pnpm build:tests` and once `pnpm exec playwright install firefox`. The checks don't.
+Firefox can't keep a tool offline, and lets it take the keyboard at any time ([experiment 92](../docs/experiments/0092-was-it-pressed-in-the-preview.md)). `FLAB_FIREFOX=1 pnpm exec playwright test --project=firefox` runs the tests of previews, of the page of a server on this computer, of early presses and of isolation there, after `pnpm build:tests` and once `pnpm exec playwright install firefox`. The checks don't.

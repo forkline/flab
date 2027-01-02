@@ -44,6 +44,7 @@ impl Left {
 const SYMLINK: &str = "120000";
 const CHANGED: &str = "it changed since, so it stays as it is now";
 const UNKEPT: &str = "something is at this path that no tree has, so it stays";
+const SKIPPED: &str = "going back left it, so it stays as it is";
 const GONE: &str = "its content of then isn't there any more, because Git removed it";
 
 /// One file to change: what it holds now and what it is to hold, each as a mode and a hash.
@@ -202,14 +203,22 @@ impl Store {
         borrowed: Option<&Path>,
         folder: &Folder,
         (now, to): (&str, &str),
-        kept_out: (&[LeftOut], &[LeftOut]),
+        (kept_out, skip): ((&[LeftOut], &[LeftOut]), &[String]),
         scratch: &Path,
     ) -> Result<Vec<Left>> {
         self.check()?;
         let (before, _) = self.listing(borrowed, now, false).await?;
         let (after, _) = self.listing(borrowed, to, false).await?;
         let mut left = Vec::new();
-        let changes = changes(&before, &after, kept_out, &mut left);
+        let mut changes = changes(&before, &after, kept_out, &mut left);
+        changes.retain(|change| {
+            let path = String::from_utf8_lossy(&change.path);
+            let skipped = skip.iter().any(|one| touches(one, &path));
+            if skipped {
+                left.push(Left::new(&change.path, SKIPPED));
+            }
+            !skipped
+        });
 
         let side = |change: &Change| [change.now.clone(), change.to.clone()];
         let hashes: BTreeSet<String> = changes
@@ -310,6 +319,16 @@ impl Store {
         let printed = start::fed(check, &paths, &[0, 1]).await?;
         Ok(super::names_in(&printed))
     }
+}
+
+/// Whether one of the two paths is the other one, or lies in it.
+fn touches(one: &str, other: &str) -> bool {
+    let (one, other) = (one.trim_end_matches('/'), other.trim_end_matches('/'));
+    let in_it = |path: &str, folder: &str| {
+        let rest = path.strip_prefix(folder);
+        rest.is_some_and(|rest| rest.starts_with('/'))
+    };
+    one == other || in_it(one, other) || in_it(other, one)
 }
 
 /// What differs and may be changed. The rest that differs goes into `left`.
@@ -612,7 +631,7 @@ mod tests {
             let out = (&now.left_out[..], &to.left_out[..]);
             let left = self
                 .store
-                .restore(None, &self.folder, trees, out, &scratch)
+                .restore(None, &self.folder, trees, (out, &[]), &scratch)
                 .await
                 .unwrap();
             assert!(!scratch.exists());

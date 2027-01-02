@@ -34,7 +34,7 @@ import { createGate } from './gate.ts'
 import { parseMessage } from './messages.ts'
 import { createPresses } from './press.ts'
 import { copyOf } from './preview-copy.ts'
-import { isActivated, isPressedIn, notePresses } from './preview-keyboard.ts'
+import { isActivated, isNewPress, isPressedIn, notePresses, takePress } from './preview-keyboard.ts'
 import { needsPress } from './rights.ts'
 import { inOrder } from './shared.ts'
 import { isDecided, isIn } from './talk/keyboard.ts'
@@ -91,6 +91,7 @@ const goesThroughPage = [
   'flab/conversation.comment',
   'flab/conversation.draft',
   'flab/conversation.start',
+  'flab/conversation.stop_agent',
   'flab/factory.save',
   'flab/note.confirm',
   'flab/note.edit',
@@ -109,6 +110,8 @@ const ofField = [
   'flab/conversation.comment',
   'flab/conversation.draft',
 ]
+/** These are about a conversation, which the tool has to read. */
+const needsConversation = [...ofField, 'flab/conversation.stop_agent']
 /** The one thing that Flab asks about, for every tool: nothing brings back the work that ends. */
 export const asksFirst = 'flab/run.cancel'
 
@@ -685,7 +688,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     if (action === 'flab/branch.check' && !reads('flab/ticket')) return notCheckedHere
     if (action === 'flab/work.create' && ref?.kind === 'flab/ticket' && !reads(ref.kind))
       return outOfReach(ref.kind)
-    if (ofField.includes(action ?? '') && !reads('flab/conversation'))
+    if (needsConversation.includes(action ?? '') && !reads('flab/conversation'))
       return '“reads” in extension.yaml doesn’t have flab/conversation.'
     if (ref?.kind !== 'flab/conversation' || !isThere(ref)) return
     const may = isShown(ref) || reads('flab/connection')
@@ -883,7 +886,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     return keep(id, mine, () => api.follow(ref, { after, agent }, mine.end.signal, onParts))
   }
 
-  /** Only right after a press. The browser opens nothing otherwise, and one window for each press. */
+  /** Only right after a press, and once for each. */
   async function open(address: string) {
     const link = { isGiven: (href: string) => given.has(href), open: presses.open }
     if (isPreview) {
@@ -891,10 +894,12 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       return options.onOpen(address, { ...link, open: () => false, isSure: false, hold })
     }
     if (!(await wasPressed()) || !(await isActivated(frame))) return false
-    const isSure = isOwn || isPressedIn(frame) === true
+    const isSure = isOwn || (isPressedIn(frame) === true && (await isNewPress(frame)))
     // What says so comes by another way than the address, sometimes after it.
     await presses.arrived()
-    return options.onOpen(address, { ...link, isSure })
+    const openOnce: Link['open'] = (href, go) =>
+      (isOwn || takePress(frame)) && presses.open(href, go)
+    return options.onOpen(address, { ...link, open: openOnce, isSure })
   }
 
   async function act(
@@ -1247,6 +1252,7 @@ const ofAgent = {
   folded: true,
   seen: true,
   can: true,
+  stop: { state: true, why: true },
   cannot: { message: true, answer: true, stop: true, wake: true },
 } as const satisfies Fields<Agent> & { [K in OfAConnection]: true }
 /** With what belongs to a conversation, so it needs the right to read those too. */

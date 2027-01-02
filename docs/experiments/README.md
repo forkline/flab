@@ -125,6 +125,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 165 | [Is a long conversation still smooth with folded steps and coloured code?](0165-reading-a-long-conversation.md) | Yes. With 200 turns and 2,000 lines of code, the last message is there after 49 ms, all colours after 65 ms, and no frame is late. The tool grows by 15 kB, 5.7 kB compressed. |
 | 166 | [Can both engines be recorded with a scripted model and played again through Flab?](0166-recordings-of-the-real-engines.md) | Yes, in 190 kB. OpenCode's list of tasks is there with `OPENCODE_FLAGS=todo`. Only a quota that is used up ends its turn: for a rate limit it waits. |
 | 167 | [Can Flab copy a history from before a message into another folder?](0167-going-on-from-a-copy-of-a-history.md) | Yes. OpenCode over one command that ends by itself, and Claude Code when it starts, kept once it got a prompt. |
+| 168 | [Does Claude Code give a title for a session?](0168-a-title-from-claude-code.md) | Yes, asked with the control request `generate_session_title`, and not by itself. It makes one request without tools, to the session's model. A refused one gives no title. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

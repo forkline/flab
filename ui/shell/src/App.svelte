@@ -691,6 +691,52 @@ $effect(() => {
   }
 })
 
+/** For the page of a server on this computer: with which conversation it is shown, and its address. */
+const keptPageOf = (id: WorkspaceId) => `local page ${id}`
+const broughtBack = new WeakSet<Board>()
+/** One that keeps Flab from going on does it before that, and then it doesn't come back once more. */
+const provesItself = 5_000
+const talkOf = (board: Board) => {
+  const slot = board.talking()
+  return (slot && board.talk(slot)) ?? null
+}
+
+// It comes back as the conversation does, and with that one only. It was opened with a press before, and
+// the core looks at the address again. It doesn't get the keyboard.
+$effect(() => {
+  const [room, view] = [roomHere(), views.get(current)]
+  if (!taken || !local.value || !room || !view || toOpen !== undefined) return
+  const { workspace, board } = room
+  if (broughtBack.has(board)) return
+  broughtBack.add(board)
+  untrack(() => {
+    const key = keptPageOf(workspace.id)
+    const kept = JSON.parse(sessionStorage.getItem(key) ?? 'null') as [Ref, string] | null
+    sessionStorage.removeItem(key)
+    const slot = board.talking()
+    if (!kept || !slot || safe || inApp || !api.localPage) return
+    const [talk, address] = kept
+    if (!isSameTalk(talk, talkOf(board)) || !isLocal(new URL(address))) return
+    const id = board.openWeb(address, slot.id, 'soon')
+    view.show(id)
+    // On a phone, the conversation is the one to show first.
+    view.show(slot.id)
+    setTimeout(() => {
+      const page = board.slots.find((one) => one.id === id)
+      if (page?.returns === 'soon') page.returns = true
+    }, provesItself)
+  })
+})
+$effect(() => {
+  for (const { workspace, board } of rooms) {
+    const [page, talk] = [board.slots.find(({ web }) => web !== undefined), talkOf(board)]
+    if (!broughtBack.has(board)) continue
+    if (page?.returns === true && talk)
+      sessionStorage.setItem(keptPageOf(workspace.id), JSON.stringify([talk, page.web]))
+    else sessionStorage.removeItem(keptPageOf(workspace.id))
+  }
+})
+
 async function keep(workspace: Workspace, board: Board) {
   const { base } = workspace
   if (!base) return
@@ -2831,6 +2877,37 @@ function draftFor(tool: Tool, target: Ref, { text = '', instead }: ActionValues 
     : refused('There is a text in the field already.')
 }
 
+/** "Stop" at one agent below the main one. It asks as little as answering a run does. */
+async function stopAgentFor(
+  tool: Tool,
+  target: Ref,
+  { agent = '' }: ActionValues = {},
+  way: Way,
+): Promise<ActionResult> {
+  const refused = (reason: string): ActionResult => ({ result: 'refused', reason })
+  if (target.kind !== 'flab/conversation' || isThere(target))
+    return refused('Only an agent of a conversation on this computer can be stopped alone.')
+  const id = String(agent)
+  if (tool.from !== 'flab') {
+    const conversation = (await readOnce(target).catch(() => undefined)) as Conversation | undefined
+    const found = conversation?.agents?.find((one) => one.id === id)
+    if (!found) return refused('There is no such agent.')
+    const name = quoted(found.title || 'an agent')
+    const instead = await askOr({
+      title: `Stop ${name}?`,
+      text: `The tool ${quoted(tool.title)} in ${folderOf(tool)} wants to do this. The agent stops, with those that it started. The others go on.`,
+      yes: 'Stop it',
+      no: 'Let it work',
+      line: { would: `stop ${name}` },
+    }, way)
+    if (instead) return instead
+  }
+  const talked = await api.talks.stopAgent(target.id, id)
+  if (talked.result === 'done') return { result: 'done' }
+  if (talked.result === 'refused') return refused(talked.reason)
+  return { result: 'unknown', reason: talked.reason }
+}
+
 /** Someone wrote a comment in a tool, or chose a passage there. It waits at the field, and then the keyboard is there. */
 async function commentFor(
   tool: Tool,
@@ -3030,6 +3107,7 @@ const services: Services = {
       return goForTool(tool, action, target, values, hold)
     if (action === 'flab/conversation.comment') return commentFor(tool, target, values)
     if (action === 'flab/conversation.draft') return draftFor(tool, target, values)
+    if (action === 'flab/conversation.stop_agent') return stopAgentFor(tool, target, values, way)
     if (action === 'flab/factory.save') return saveFactory(tool, target, values)
     if (action === 'flab/note.edit') return noteForTool(tool, target, values)
     if (action === 'flab/panel.make') return panelForTool(values)

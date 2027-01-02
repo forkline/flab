@@ -49,6 +49,7 @@ export {
   countWords,
   keyOf,
   lineage,
+  saidOfStop,
 } from './blocks/agents.ts'
 export * from './blocks/bars.ts'
 export type { Block, BlockOptions } from './blocks/block.ts'

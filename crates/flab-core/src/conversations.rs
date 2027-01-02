@@ -9,9 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, Weak};
 
 use flab_factory::Product;
-use flab_runner::asker::{self, Asker, Who};
+use flab_runner::asker::{self, Asker, Through, Who};
 use flab_runner::git::{self, StartBranch};
 use flab_runner::harness::{self, Check, InRepository, RepositoryFiles, Starts};
+use flab_runner::run::StopState;
 use flab_runner::talk::{
     self, Allowed, Asks, Card, Changed, Choice, Closing, Included, Limited, Long, Look, Makes,
     Open, Picture, Place, Said, ShownMode, Started, State, Usage, What, WithBytes,
@@ -53,6 +54,9 @@ pub struct ConversationSummary {
     pub state: Option<State>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub product: Option<String>,
+    /// The conversation that it went on aside from, by which a list puts it below that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aside_of: Option<talk::AsideOf>,
     /// The address of the repository that it works in. See [`crate::places`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repository: Vec<String>,
@@ -240,9 +244,6 @@ pub struct Details {
     /// Each time that the person went back or undid that, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub backs: Vec<talk::Went>,
-    /// The conversation that this one went on from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub aside_of: Option<talk::AsideOf>,
     /// What going back and going on aside didn't do, if one of them happened.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limits: Vec<String>,
@@ -554,6 +555,14 @@ pub struct Stop {
     pub send: bool,
 }
 
+/// Which agent below the main one is to stop. The others go on.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StopAgent {
+    /// Its `id`, as in the agents of the conversation.
+    pub agent: String,
+}
+
 /// What came of a [`Stop`], or of taking back one message.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Stopping {
@@ -739,7 +748,7 @@ fn given<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
 
 /// For what only a person on Flab's page can ask for.
 fn only_the_person(by: &Asker) -> Result<()> {
-    if by.who == Who::Person {
+    if by.who == Who::Person && by.through == Some(Through::Page) {
         return Ok(());
     }
     let message = "only a person can choose that, on Flab's page";
@@ -1612,6 +1621,27 @@ impl Core {
         })
     }
 
+    /// Asks the engine to stop one agent, and those below it. Returns before it has: `stop` of the
+    /// agent says how far that is.
+    pub async fn stop_agent(&self, id: &str, stop: StopAgent, by: &Asker) -> Result<Conversation> {
+        may_talk(by)?;
+        let all = [What::StopAgent {
+            agent: stop.agent.clone(),
+        }];
+        if let Err(error) = self.say(id, None, &all, by).await {
+            // A second press while the first is under way changes nothing.
+            let report = talk::inspect(&self.conversation_folder(id)?)?;
+            let is_asked = report.agents.iter().any(|one| {
+                let state = one.stop.as_ref().map(|stop| stop.state);
+                one.id == stop.agent && state == Some(StopState::Stopping)
+            });
+            if !matches!(error, Error::Conflict(_)) || !is_asked {
+                return Err(error);
+            }
+        }
+        self.after(id).await
+    }
+
     pub async fn change_conversation(
         &self,
         id: &str,
@@ -2104,6 +2134,7 @@ pub(crate) fn read(
                 title: "Unreadable conversation".to_owned(),
                 state: None,
                 product: None,
+                aside_of: None,
                 folder: None,
                 engine: None,
                 model: None,
@@ -2191,6 +2222,7 @@ pub(crate) fn read(
         title: report.title,
         state: Some(report.state),
         product: about.product,
+        aside_of: report.aside_of.clone(),
         folder,
         engine: Some(about.engine.name),
         model: report.model.or(about.engine.model),
@@ -2257,7 +2289,6 @@ pub(crate) fn read(
         command_descriptions: report.command_descriptions,
         tasks: report.tasks,
         backs: report.backs,
-        aside_of: report.aside_of,
         limits: report.limits.into_iter().map(str::to_owned).collect(),
         elsewhere: flab_runner::talk::elsewhere(dir),
         copy_removed: removal::copy_removed_so_far(dir),
@@ -2289,6 +2320,17 @@ impl Watches {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_person_on_the_page_goes_back_or_aside() {
+        use flab_runner::asker::{Asker, Through, Who};
+        assert!(super::only_the_person(&Asker::page(None)).is_ok());
+        for through in [Some(Through::Api), Some(Through::Command), None] {
+            let who = Who::Person;
+            let other = Asker { who, through };
+            assert!(super::only_the_person(&other).is_err(), "{other:?}");
+        }
+    }
+
     use std::os::unix::fs::DirBuilderExt as _;
 
     use flab_runner::harness::StartKind;
@@ -2398,6 +2440,23 @@ mod tests {
         let same = ask(folder()).await.unwrap();
         assert_eq!(same.summary.reference.id, there.reference.id);
         assert_eq!(starts(), "x\nx\n");
+    }
+
+    /// Said before anything is looked up, as for "Stop".
+    #[tokio::test]
+    async fn only_a_person_stops_one_agent() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        fs::DirBuilder::new().mode(0o700).create(&data).unwrap();
+        let core = Core::open(&data, vec!["true".into()]).unwrap();
+        let tool = Asker::page(Some("board".to_owned()));
+        for by in [tool, Asker::conversation("c1")] {
+            let stop = StopAgent {
+                agent: "a".to_owned(),
+            };
+            let refused = core.stop_agent("c1", stop, &by).await.unwrap_err();
+            assert!(matches!(refused, Error::NotAllowed(_)), "{refused}");
+        }
     }
 
     #[tokio::test]

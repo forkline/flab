@@ -50,6 +50,10 @@ export type Step =
   /** Ends the turn, and goes on with the next steps in the background. */
   | 'end_turn'
   | 'until_cancelled'
+  /** Says that it is OpenCode, which can be asked to close a subagent, and stops one that is closed. */
+  | { closes: object }
+  /** Until so many of them were closed. */
+  | { until_closed: number }
   /** Until so many messages were added to the turn. It needs `busy` before. */
   | { until_added: number }
   /** Works without a sign until this file is there. */

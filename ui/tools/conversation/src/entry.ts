@@ -1,4 +1,5 @@
 import {
+  type AgentStop,
   type Block,
   type Conversation,
   diff,
@@ -8,6 +9,7 @@ import {
   log,
   plain,
   type Ref,
+  saidOfStop,
   sayOperation,
   setPrinted,
   type TextOptions,
@@ -59,6 +61,8 @@ export interface Uses {
   /** Aborts when this conversation isn't shown any more. */
   signal: AbortSignal
   open(address: string): void
+  /** Stops this one agent and those below it. Only for a conversation of this computer. */
+  stop?: ((agent: string) => Promise<{ result: string; reason?: string }>) | undefined
   /** Shows what another agent said and did, until `signal` aborts. */
   agent(place: HTMLElement, id: string, signal: AbortSignal): void
   /** Calls `hear` with what the conversation says beside its entries, now and after each change. */
@@ -685,7 +689,43 @@ function agent(first: Entry, uses: Uses): Drawn {
   })
   /** What asks is open in the conversation, and its own state doesn’t have to say it. */
   let asksNow = false
-  uses.head(({ open = [] }) => {
+  /** "Stop" for this one alone, and what came of it. It stays in sight while the entry is closed. */
+  const control = make('div', 'stop-one')
+  const button = make('button', '', 'Stop')
+  button.type = 'button'
+  const came = make('span', 'small')
+  came.setAttribute('role', 'status')
+  control.append(button, came)
+  element.append(control)
+  button.hidden = control.hidden = true
+  /** Why the latest press came to nothing. */
+  let failed = ''
+  let stop: AgentStop | undefined
+  let mayStop = false
+  function paintStop() {
+    button.hidden = !mayStop
+    setText(came, stop ? saidOfStop(stop) : failed)
+    control.hidden = !mayStop && !came.textContent
+  }
+  button.onclick = async () => {
+    if (first.type !== 'agent' || button.disabled) return
+    button.disabled = true
+    failed = ''
+    paintStop()
+    const answer = await uses.stop?.(first.id)
+    button.disabled = false
+    if (answer?.result === 'refused' || answer?.result === 'unknown')
+      failed = answer.reason ?? 'It didn’t work.'
+    paintStop()
+  }
+  uses.head(({ open = [], agents = [] }) => {
+    const now = first.type === 'agent' ? agents.find(({ id }) => id === first.id) : undefined
+    // The keyboard stays in the entry.
+    const had = button.matches(':focus')
+    mayStop = !!uses.stop && now?.can.includes('stop') === true
+    stop = now?.stop
+    paintStop()
+    if (had && button.hidden) element.focus()
     const asks = first.type === 'agent' && open.some(({ agent }) => agent === first.id)
     if (asks === asksNow) return
     asksNow = asks
@@ -695,6 +735,7 @@ function agent(first: Entry, uses: Uses): Drawn {
     latest = entry
     if (entry.type !== 'agent') return
     const { title } = entry
+    button.setAttribute('aria-label', `Stop ${plain(title || 'Another agent')}`)
     const state = asksNow ? 'asking' : entry.state
     const isBad = state === 'failed' || state === 'unknown'
     say({

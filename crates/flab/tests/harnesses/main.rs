@@ -161,6 +161,7 @@ const SCRIPTED: Harness = Harness {
     only_from_the_start: None,
     shell: |_| Reply::Text(String::new()),
     subagent: |_, _| Reply::Text(String::new()),
+    background: |_, _| Reply::Text(String::new()),
     tasks: |_| Reply::Text(String::new()),
     denies: &[],
     tried_in: "",

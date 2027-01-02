@@ -4,6 +4,7 @@ use std::fs;
 
 use flab_fake_model::Reply;
 use flab_runner::talk::{Choice, State, WentState, What};
+use serde_json::json;
 
 use crate::bench::{Chat, Harness, Running, until};
 
@@ -56,10 +57,10 @@ fn sent(chat: &Chat) -> Vec<String> {
 /// to do then, has ended.
 fn gone(chat: &Chat, runner: &mut Running, count: usize) -> Result<Vec<String>, String> {
     until("the files to go back", || {
-        if let Some(failed) = chat.events("back.failed").pop() {
-            return Err(format!("it failed: {}", failed["reason"]));
-        }
         let look = chat.look()?;
+        if let Some(failed) = look.backs.last().and_then(|one| one.failed.as_ref()) {
+            return Err(format!("it failed: {failed}"));
+        }
         let done = look.backs.iter().filter(|one| one.state == WentState::Done);
         Ok(done.count() == count && look.state == State::Ready)
     })?;
@@ -183,6 +184,61 @@ pub fn go_back(harness: &Harness, can: Result<(), &str>) -> Result<(), String> {
     gone(&chat, &mut runner, 3)?;
     is_before_the_second(&chat)?;
 
+    // Somebody writes a file before going back has ended: it stays, also when that is undone.
+    chat.forget_from_last("back.done")?;
+    write(&chat, "shared.txt", b"written meanwhile\n")?;
+    write(&chat, "meanwhile.txt", b"new\n")?;
+    runner = chat.runner()?;
+    let left = gone(&chat, &mut runner, 3)?;
+    require(
+        left.iter().any(|path| path == "shared.txt"),
+        format!("it left {left:?}"),
+    )?;
+    let back = chat.look()?.backs[2].id.clone();
+    chat.say(What::Undo { back })?;
+    runner = chat.runner()?;
+    gone(&chat, &mut runner, 4)?;
+    require(
+        read(&chat, "shared.txt").as_deref() == Some("written meanwhile\n")
+            && read(&chat, "meanwhile.txt").as_deref() == Some("new\n")
+            && read(&chat, "two.txt").as_deref() == Some("two\n"),
+        "undoing took what was written meanwhile",
+    )?;
+
+    // One that failed after it changed files can be undone too.
+    chat.say(What::Back {
+        before: second.clone(),
+    })?;
+    runner = chat.runner()?;
+    gone(&chat, &mut runner, 5)?;
+    chat.forget_from_last("back.done")?;
+    let failed = chat.look()?.backs[4].id.clone();
+    chat.note(json!({"type": "back.failed", "said": failed, "reason": "made up"}))?;
+    let shown = chat.look()?.backs[4].clone();
+    require(shown.can_undo, format!("it can't be undone: {shown:?}"))?;
+    chat.say(What::Undo { back: failed })?;
+    runner = chat.runner()?;
+    until("the failed one to be undone", || {
+        let look = chat.look()?;
+        let done = look.backs.iter().filter(|one| one.state == WentState::Done);
+        Ok(done.count() == 5 && look.state == State::Ready)
+    })?;
+    runner.exit()?;
+    require(
+        read(&chat, "two.txt").as_deref() == Some("two\n"),
+        "undoing the failed one didn't bring the files back",
+    )?;
+    chat.say(What::Back {
+        before: second.clone(),
+    })?;
+    runner = chat.runner()?;
+    until("the files to go back", || {
+        let look = chat.look()?;
+        let done = look.backs.iter().filter(|one| one.state == WentState::Done);
+        Ok(done.count() == 6 && look.state == State::Ready)
+    })?;
+    runner.exit()?;
+
     // Not while a turn runs, here while it waits for an answer.
     chat.message("Make a third one. MARK-THREE")?;
     runner = chat.runner()?;
@@ -199,13 +255,23 @@ pub fn go_back(harness: &Harness, can: Result<(), &str>) -> Result<(), String> {
     });
     require(refused.is_err(), "it went back while a turn ran")?;
     say_yes(&chat, &mut runner)?;
-    let old = chat.look()?.backs[2].id.clone();
+    let old = chat.look()?.backs[6].id.clone();
     let refused = chat.say(What::Undo { back: old });
     require(refused.is_err(), "it undid after another message")?;
 
     // Back to before the first message, where there is no history to copy.
+    // Not while a step of a commit or a push runs, which holds this lock.
+    let lock = fs::File::create(chat.run_dir().join("outward.lock"));
+    let lock = lock.map_err(|error| error.to_string())?;
+    lock.try_lock().map_err(|error| error.to_string())?;
+    let refused = chat.say(What::Back {
+        before: first.clone(),
+    });
+    require(refused.is_err(), "it went back while a push ran")?;
+    drop(lock);
+
     chat.say(What::Back { before: first })?;
-    gone(&chat, &mut runner, 4)?;
+    gone(&chat, &mut runner, 7)?;
     require(
         read(&chat, "shared.txt").is_none() && read(&chat, "three.txt").is_none(),
         "the files aren't as before the first message",
@@ -226,6 +292,7 @@ pub fn go_aside(harness: &Harness, can: Result<(), &str>) -> Result<(), String> 
         (harness.shell)("echo three > three.txt"),
         text("Aside."),
         text("Third."),
+        (harness.shell)("echo three > three.txt"),
         text("Aside from earlier."),
     ]);
     let mut chat = Chat::new(harness, all)?;
@@ -276,6 +343,10 @@ pub fn go_aside(harness: &Harness, can: Result<(), &str>) -> Result<(), String> 
         !first.0.join("three.txt").exists(),
         "the turn of the first one went on by itself",
     )?;
+    let open = chat.look()?.open;
+    let request = open.first().ok_or("the question is gone")?.id.clone();
+    let answer = Choice::Conversation;
+    chat.say(What::Answer { request, answer })?;
     say_yes(&chat, &mut runner)?;
     require(
         read(&chat, "three.txt").is_some(),
@@ -286,6 +357,14 @@ pub fn go_aside(harness: &Harness, can: Result<(), &str>) -> Result<(), String> 
     chat.go_aside(Some(&second))?;
     chat.message("And from there? MARK-EARLIER")?;
     let mut aside = chat.runner()?;
+    chat.wait(&mut aside, "a question", || {
+        let ended = chat.events("turn.ended").len() > chat.turns();
+        Ok(ended || !chat.look()?.open.is_empty())
+    })?;
+    require(
+        !chat.look()?.open.is_empty(),
+        "a yes for the first conversation counted in the second one",
+    )?;
     say_yes(&chat, &mut aside)?;
     let history = self::history(&chat);
     require(

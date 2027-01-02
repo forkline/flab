@@ -120,7 +120,25 @@ const map = agents(place, {
     if (row.place && row.ref && row.ref.connection !== 'local') open(row.ref)
     else select(keyOf(row))
   },
+  // One alone, and only below the main agent of a conversation of this computer.
+  canStop: (row) =>
+    !row.place &&
+    row.id !== 'main' &&
+    row.can?.includes('stop') === true &&
+    !runOf.has(keyOf(row)) &&
+    conversationOf(row) !== undefined,
+  onStop: (row) => void stop(row),
 })
+
+async function stop(agent: RunRow) {
+  const conversation = conversationOf(agent)
+  if (!conversation) return
+  const answer = await flab.request('flab/conversation.stop_agent', conversation, {
+    agent: agent.id,
+  })
+  if (answer.result === 'refused' || answer.result === 'unknown')
+    note.textContent = answer.reason ?? 'It didn’t work.'
+}
 
 function open({ connection, id }: AgentRef) {
   const source = current()

@@ -8,6 +8,7 @@ requests:
   - flab/conversation.back
   - flab/conversation.comment
   - flab/conversation.draft
+  - flab/conversation.stop_agent
   - flab/note.edit
   - flab/panel.make
 settings:
