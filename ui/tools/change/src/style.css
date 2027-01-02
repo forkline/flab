@@ -638,9 +638,9 @@ button.number:focus-visible {
   }
 }
 
-/* Too narrow for two columns, or for lines that don't break. */
+/* Too narrow for two columns. */
 @media (width < 400px) {
-  #bar :is(.columns, .wraps, .total) {
+  #bar :is(.columns, .total) {
     display: none;
   }
 }
