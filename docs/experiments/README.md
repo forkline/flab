@@ -124,6 +124,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 164 | [Is a change of 10,000 lines as quick to read as a small one?](0164-a-change-of-10000-lines.md) | Yes: 0.15 to 0.18 s from the press to the first lines, and 0.10 s with 100. Going through it is smooth, because only the rows near the ones in view are drawn. |
 | 165 | [Is a long conversation still smooth with folded steps and coloured code?](0165-reading-a-long-conversation.md) | Yes. With 200 turns and 2,000 lines of code, the last message is there after 49 ms, all colours after 65 ms, and no frame is late. The tool grows by 15 kB, 5.7 kB compressed. |
 | 166 | [Can both engines be recorded with a scripted model and played again through Flab?](0166-recordings-of-the-real-engines.md) | Yes, in 190 kB. OpenCode's list of tasks is there with `OPENCODE_FLAGS=todo`. Only a quota that is used up ends its turn: for a rate limit it waits. |
+| 167 | [Does Claude Code give a title for a session?](0167-a-title-from-claude-code.md) | Yes, asked with the control request `generate_session_title`, and not by itself. It makes one request without tools, to the session's model. A refused one gives no title. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 
