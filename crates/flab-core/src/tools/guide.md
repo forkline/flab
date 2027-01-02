@@ -90,7 +90,7 @@ flab.watch('run', async (run, view) => {
 | `view.list(kind, of)` | Everything of a kind, or what belongs to `of`, such as the runs of a product |
 | `view.entries(conversation, { before, limit, agent })` | What was said and done in a `flab/conversation`: the last entries, or those before one. `end` is where `follow` goes on. |
 | `view.follow(conversation, { after, agent }, show)` | Everything after that, as it comes: a new entry, all of one that changed, or `{ entry, add }` with more text. Begin it once, when `view.isUpdate` is false. |
-| `view.changes(conversation, { turn })` | The files that a turn changed, or all turns without `turn`. `patch` is a `flab/evidence`: `view.read(patch)` has the lines. Needs `flab/conversation` and `flab/evidence` in `reads`. |
+| `view.changes(conversation, { turn })` | The files that a turn changed, or all turns without `turn`. `patch` is a `flab/evidence`: `view.read(patch)` has the lines. `whole[path]` is one too, and `view.read` of it gives as `text` all lines that a changed file has after that change. Needs `flab/conversation` and `flab/evidence` in `reads`. |
 | `view.picture(conversation, id)` | A picture of a message. Only Flab's own tool gets it, and for yours it fails. An entry has the picture's name, kind and size: show those. |
 | `view.history(work)` | Every change of a work item, the oldest first |
 | `view.notes(work, before)` | The notes of a goal with their last versions, the newest first. Plain text that agents may have written: show it as text. |
