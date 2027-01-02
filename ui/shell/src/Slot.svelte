@@ -57,7 +57,8 @@ import DayEnd from './DayEnd.svelte'
 import DayFile from './DayFile.svelte'
 import Framed from './Framed.svelte'
 import Words from './form/Words.svelte'
-import { toTalk } from './hands.ts'
+import { withKeyboard } from './frames.ts'
+import { backFrom, toTalk } from './hands.ts'
 import {
   type Consent,
   type Hold,
@@ -575,6 +576,10 @@ function connect(frame: HTMLIFrameElement) {
       onPointed: pointed,
       onFinds: () => {
         finds = true
+      },
+      onGoesOn: () => {
+        // They can have gone elsewhere meanwhile, or into what has opened.
+        if (withKeyboard() === page && !services.isBusy()) backFrom(panel)
       },
       onFind: () => {
         if (searches && !services.isBusy()) find()

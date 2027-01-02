@@ -140,6 +140,8 @@ export interface Findable {
   inside(agent: string, before?: number): ReturnType<View['entries']>
   /** Says how to get back to what one sees now. */
   leave(): () => void
+  /** The person is done finding, and goes on writing. */
+  done(): void
   /** From now on, what comes at the end doesn't move the page. */
   stand(): void
   /** What one sees, from above. */
@@ -182,7 +184,10 @@ export function finder(on: Findable) {
     says,
     icon('The one before', up, () => step(-1)),
     icon('The next one', down, () => step(1)),
-    icon('Close', close, () => end(false)),
+    icon('Close', close, () => {
+      end(false)
+      on.done()
+    }),
   )
   element.append(bar)
   main.before(element)
@@ -572,6 +577,7 @@ export function finder(on: Findable) {
       event.preventDefault()
       event.stopPropagation()
       end(true)
+      on.done()
     }
     if (event.key === 'Enter' && event.target === input) {
       event.preventDefault()

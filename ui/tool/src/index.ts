@@ -231,6 +231,12 @@ export interface Flab<C extends Contract> {
    */
   onGo(hear: (entry: number) => void): void
   /**
+   * Says that the person is done with what takes keys in your tool, such as after a press that did
+   * nothing. Flab then puts the keyboard into the field below, but only for tools of its own: what
+   * somebody types into any other one never goes to an agent.
+   */
+  goOn(): void
+  /**
    * Calls `hear` with the id of a conversation that the person just began from the field below your
    * tool, so they wait for what comes. It can come before or after your input points at it.
    */
@@ -666,6 +672,7 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
       hearingFind = hear
       send({ type: 'finds' })
     },
+    goOn: () => send({ type: 'goes-on' }),
     onGo(hear) {
       hearingGo = hear
     },

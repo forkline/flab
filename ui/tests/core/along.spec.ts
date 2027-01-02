@@ -379,6 +379,12 @@ test('a card that doesn’t come back is named, and the newer one stays', async 
   // And with ten other cards in the field, there is no room.
   await write(page, 'Third')
   await expect(goes(page).getByRole('listitem')).toHaveCount(0)
+  // As long as the third is on its way, this browser keeps it when the page goes, over what is put there below.
+  await expect
+    .poll(() =>
+      page.evaluate(() => Object.values(localStorage).some((kept) => kept.includes('Third'))),
+    )
+    .toBe(false)
   await field(page).fill('Fourth')
   await page.evaluate(() => {
     for (const name of Object.keys(localStorage)) {

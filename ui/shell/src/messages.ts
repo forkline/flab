@@ -25,7 +25,8 @@ export function parseMessage(data: unknown): FromTool | undefined {
     data.type === 'alive' ||
     data.type === 'commands' ||
     data.type === 'terminal' ||
-    data.type === 'finds'
+    data.type === 'finds' ||
+    data.type === 'goes-on'
   )
     return { type: data.type }
   if (data.type === 'new-work') {

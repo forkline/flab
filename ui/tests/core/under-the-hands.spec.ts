@@ -44,6 +44,12 @@ async function hold(page: Page, address: RegExp) {
 const messages = /\/api\/conversations(\/[^/]+\/messages)?$/
 /** The message on its way, which nobody takes for one that Flab has. */
 const pale = (page: Page) => talk(page).locator('article.sending')
+/** With Enter, as soon as the line below the field doesn't say any more that it has to wait. */
+async function sendFirst(page: Page, words: string) {
+  await expect(strip(page)).not.toContainText('Flab is loading')
+  await field(page).fill(words)
+  await page.keyboard.press('Enter')
+}
 const nowhere = (page: Page) =>
   page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
 
@@ -127,7 +133,8 @@ test('no letter comes from a tool, and none while something is asked', async ({ 
 test('keys that were meant for the tool stay out of the field', async ({ page, create }) => {
   await two(page, await create({ talk: [[{ say: 'Hello.' }]] }))
   await choose(page, 'Sort the orders')
-  await talk(page).getByText('Sorted.').click()
+  // What was pressed there has the keyboard, and not mere text.
+  await talk(page).getByRole('button', { name: 'Copy' }).first().click()
   await page.keyboard.type('ab')
   await expect(field(page)).toHaveValue('')
   // A press beside it is a person on Flab's own page.
@@ -135,6 +142,81 @@ test('keys that were meant for the tool stay out of the field', async ({ page, c
   await expect(field(page)).toBeFocused()
   await page.keyboard.type('cd')
   await expect(field(page)).toHaveValue('cd')
+})
+
+test('after a press on the text of the conversation, the next letter is in the field', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'Hello.' }]] })
+  await two(page, bench)
+  await choose(page, 'Sort the orders')
+  const text = talk(page).getByText('Sorted.')
+  await text.click()
+  await expect(field(page)).toBeFocused()
+
+  // What was selected is for copying, also after the first press of two.
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const selected = () => text.evaluate(() => String(getSelection()).trim())
+  const box = await text.boundingBox()
+  if (!box) throw new Error('The answer is not there.')
+  const middle = box.y + box.height / 2
+  // As a hand does it, with a moment between the two. Without one the browser itself may select nothing.
+  await page.mouse.click(box.x + 10, middle)
+  await page.waitForTimeout(120)
+  await page.mouse.down({ clickCount: 2 })
+  await page.mouse.up({ clickCount: 2 })
+  await expect.poll(selected).toBe('Sorted')
+  // Longer than Flab waits for a second press.
+  await page.waitForTimeout(600)
+  await expect(field(page)).not.toBeFocused()
+  await page.keyboard.press('Control+c')
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toMatch(/^Sorted\s*$/)
+  await page.mouse.click(box.x + box.width - 20, middle)
+  await expect(field(page)).toBeFocused()
+  await page.mouse.move(box.x + 1, middle)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 30, middle, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(selected).not.toBe('')
+  await page.waitForTimeout(600)
+  await expect(field(page)).not.toBeFocused()
+  await page.keyboard.type('x')
+  await expect(field(page)).toHaveValue('')
+
+  // Enter counts at once too, as after a press in the field. Last, because the answer moves the text.
+  await page.mouse.click(box.x + box.width - 20, middle)
+  await expect(field(page)).toBeFocused()
+  await page.keyboard.type('ab')
+  await page.keyboard.press('Enter')
+  await expect(field(page)).toHaveValue('')
+  await expect(talk(page).getByText('ab', { exact: true })).toBeVisible()
+  await ended(bench, 1)
+})
+
+test('after finding in the conversation, the next letter is in the field', async ({
+  page,
+  create,
+}) => {
+  await two(page, await create({ talk: [[{ say: 'Hello.' }]] }))
+  await choose(page, 'Sort the orders')
+  const words = talk(page).getByRole('textbox', { name: 'Find in this conversation' })
+  const find = async () => {
+    await page.keyboard.press('Control+f')
+    await expect(words).toBeFocused()
+    await words.fill('sorted')
+  }
+  await find()
+  await page.keyboard.press('Escape')
+  await expect(field(page)).toBeFocused()
+  await page.keyboard.type('ab')
+  await expect(field(page)).toHaveValue('ab')
+  await find()
+  await talk(page).getByRole('button', { name: 'Close' }).click()
+  await expect(field(page)).toBeFocused()
+  await expect(field(page)).toHaveValue('ab')
 })
 
 test('after "Stop" one goes on writing', async ({ page, create }) => {
@@ -251,8 +333,7 @@ test('a message is there before Flab answers, pale until it has it', async ({ pa
   await bench.serve()
   await openTalk(page, bench)
   const first = await hold(page, messages)
-  await field(page).fill('Look at the cart')
-  await page.keyboard.press('Enter')
+  await sendFirst(page, 'Look at the cart')
   await expect(pale(page)).toContainText('Look at the cart')
   await expect(pale(page).getByText('Sending…', { exact: true })).toBeVisible()
   await expect(field(page)).toHaveValue('')
@@ -264,7 +345,7 @@ test('a message is there before Flab answers, pale until it has it', async ({ pa
   await expect(talk(page).getByText('Hello.')).toBeVisible()
   await expect(pale(page)).toHaveCount(0)
   await expect(talk(page).getByRole('article', { name: /^You, / })).toHaveCount(1)
-  expect(Math.abs((await top()) - at)).toBeLessThan(2)
+  expect(await top()).toBe(at)
   await expect(field(page)).toBeFocused()
   await ended(bench, 1)
 
@@ -290,8 +371,7 @@ test('Enter on the next one, while the first is on its way, counts too', async (
   await bench.serve()
   await openTalk(page, bench)
   const sent = await hold(page, messages)
-  await field(page).fill('Look at the cart')
-  await page.keyboard.press('Enter')
+  await sendFirst(page, 'Look at the cart')
   await expect(pale(page)).toBeVisible()
   await page.keyboard.type('And the orders')
   await page.keyboard.press('Enter')
@@ -309,8 +389,7 @@ test('a message that fails is in the field again, and nowhere else', async ({ pa
   await bench.serve()
   await openTalk(page, bench)
   const sent = await hold(page, messages)
-  await field(page).fill('Look at the cart')
-  await page.keyboard.press('Enter')
+  await sendFirst(page, 'Look at the cart')
   await expect(pale(page)).toBeVisible()
   await page.keyboard.type('And the orders')
   sent.fails()
@@ -326,8 +405,7 @@ test('a message on its way is in the field again after a reload', async ({ page,
   await bench.serve()
   await openTalk(page, bench)
   await hold(page, messages)
-  await field(page).fill('Look at the cart')
-  await page.keyboard.press('Enter')
+  await sendFirst(page, 'Look at the cart')
   await expect(pale(page)).toBeVisible()
   await page.reload()
   await expect(field(page)).toHaveValue('Look at the cart')

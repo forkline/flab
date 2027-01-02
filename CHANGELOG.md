@@ -28,7 +28,7 @@ The first release.
 - The magnifier above the list finds in the list itself: first titles, at once, and then what was said, with the passage. Arrows and Enter open one.
 - After “Stop”, “Go on” is there also when the page was loaded again.
 - The bar at the left is as narrow in every workspace, unless you choose another place for it in “Settings”.
-- After you choose a conversation, close a list or a dialog, stop or go back, the keyboard is in the field, and a letter that you type where nothing takes it goes there.
+- After you choose a conversation, close a list or a dialog, stop, go back, press on the text of a conversation or end finding in it, the keyboard is in the field, and a letter that you type where nothing takes it goes there.
 - “Queue” brings you one conversation after the other, the one that needs you most first, and says why in words. After you answer, send, or press “Done” or “Skip”, the next one is there, and nothing in the middle changes before that.
 - “Stop” at one of the agents that another one started ends it and those below it, and the others go on. It is at the agent in the conversation and in the list of agents, and says “You stopped it” once the engine has said so.
 - Before the first message, the field says the mode that the conversation will have, as far as Flab knows, and says so if it doesn't know. No conversation begins in a freer one than the field said: if the engine does, the message waits until you send it in that mode or choose one.
