@@ -106,7 +106,7 @@ test('five states can be told apart, and each is done, put off or pinned, and ta
 
   await settled(page)
   await openMore(page, 'Some work')
-  await expect(page.getByRole('menuitem')).toHaveText(['Pin'])
+  await expect(page.getByRole('menuitem')).toHaveText([/^Pin/, /^Rename/])
   await item(page, 'Pin').click()
   await expect(titles(page, 'Pinned')).toHaveText(['Some work'])
   await expect(group(page, 'Pinned')).toContainText('Works')

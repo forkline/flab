@@ -48,7 +48,7 @@ test('a joined workspace has lines for frames, and its row is in the menus', asy
   // What is open for now is kept or put back from any panel, with the keyboard.
   await command(page, 'Open Agents')
   await expect(slot(page, 'Agents')).toBeVisible()
-  await slot(page, 'Runs').getByRole('button', { name: 'More about Runs' }).focus()
+  await slot(page, 'Work items').getByRole('button', { name: 'More about Work items' }).focus()
   await page.keyboard.press('Enter')
   await menu(page).getByRole('button', { name: 'Put back what was here' }).press('Enter')
   await expect(slot(page, 'Agents')).toHaveCount(0)

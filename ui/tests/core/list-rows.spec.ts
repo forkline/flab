@@ -14,7 +14,7 @@ test('what was begun and not sent has a pen in its row', async ({ page, create }
   await bench.serve()
   await openTalk(page, bench)
   await choose(page, 'The first')
-  await write(page, 'And then')
+  await field(page).fill('And then')
   await expect(item(page, 'The first')).not.toHaveAttribute('data-mark', 'draft')
   await choose(page, 'The second')
   await expect(item(page, 'The first')).toHaveAttribute('data-mark', 'draft')
