@@ -17,6 +17,8 @@ import Along from './Along.svelte'
 import AskCard from './AskCard.svelte'
 import AskForm from './AskForm.svelte'
 import { agentIn, askedOf } from './asks.ts'
+import ChangedHere from './ChangedHere.svelte'
+import ChangedWords from './ChangedWords.svelte'
 import { isOldIn } from './context.ts'
 import { mostCards, newOne } from './drafts.svelte.ts'
 import EngineModel from './EngineModel.svelte'
@@ -71,6 +73,8 @@ interface Props {
   making?: Making | undefined
   /** Shows another one, or the form for a new one. */
   onChoose(conversation: Ref | null): void
+  /** Shows what it changed, beside it. Missing where there is no room for that. */
+  onChange?: (() => void) | undefined
   /** What the bar of the panel says of it, and offers. */
   about?: TalkAbout | undefined
 }
@@ -84,6 +88,7 @@ let {
   asksBelowTool = false,
   making,
   onChoose,
+  onChange,
   about = $bindable(),
 }: Props = $props()
 const { talks, drafts } = untrack(() => services)
@@ -1662,8 +1667,7 @@ $effect(() => {
               {:else}
                 {#if inCopy.files > 0}
                   <!-- Nothing between them: without lines, a comma follows the words. -->
-                  <b>{inCopy.files === 1 ? '1 file changed' : `${inCopy.files} files changed`}</b
-                  >{inCopy.added || inCopy.removed ? ` +${inCopy.added} −${inCopy.removed}` : ''}{whereItIs}
+                  <ChangedWords files={inCopy.files} {onChange} />{inCopy.added || inCopy.removed ? ` +${inCopy.added} −${inCopy.removed}` : ''}{whereItIs}
                 {/if}
                 {#if inCopy.blocked}
                   {#if inCopy.files > 0}<br />{/if}<b>No branch can be made of it</b>: {visibly(inCopy.blocked)}
@@ -1684,6 +1688,8 @@ $effect(() => {
               </button>
             {/if}
           </div>
+        {:else if talk && onChange && open.length === 0 && (!copied || counts[copied]?.sign === countSign)}
+          {#key talk.ref.id}<ChangedHere {api} {talk} {isWorking} {onChange} />{/key}
         {/if}
       {/if}
     </div>
@@ -2211,7 +2217,7 @@ $effect(() => {
     font-weight: 600;
   }
 
-  .strip :global(.one button:not(.thumb)) {
+  .strip :global(.one button:not(.thumb, .inline)) {
     flex: none;
     min-height: 36px;
     padding: 0 14px;
@@ -2435,7 +2441,7 @@ $effect(() => {
     .here,
     .point,
     .turns button,
-    .strip :global(.one button) {
+    .strip :global(.one button:not(.inline)) {
       min-height: 44px;
     }
 

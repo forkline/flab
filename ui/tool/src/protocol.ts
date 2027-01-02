@@ -162,6 +162,8 @@ export type Request =
     }
   /** The bytes of a picture of a message, as a `PictureData`. Only for Flab's own tool. */
   | { type: 'picture'; id: number; input: string; binding: number; ref: Ref; picture: string }
+  /** What a turn of a conversation changed, or without `turn` all of it. */
+  | { type: 'changes'; id: number; input: string; binding: number; ref: Ref; turn?: number }
   | { type: 'list'; id: number; binding: number; kind: string; of: Ref | null }
   /** Every change of a work item. */
   | { type: 'history'; id: number; binding: number; ref: Ref }

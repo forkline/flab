@@ -1019,10 +1019,15 @@ async function askAgent(what: SetUp, product?: string) {
 async function showMap(by: number) {
   const asks = document.querySelector(`#slot-${by} iframe`)
   if (!asks || !(await isActivated(asks))) return false
+  return showBeside(by, 'flab/agents', ['run'])
+}
+
+/** Opens one of Flab's tools about the conversation of a panel, beside it. */
+async function showBeside(by: number, name: string, without: string[] = []) {
   const board = rooms.find(({ workspace }) => workspace.id === current)?.board
-  const tool = own.find(({ name }) => name === 'flab/agents')
+  const tool = own.find((one) => one.name === name)
   const before = board?.slots.length
-  const id = tool && board?.openMap(tool, by)
+  const id = tool && board?.openBeside(tool, by, without)
   if (id === undefined) return false
   const isNew = board?.slots.length !== before
   views.get(current)?.show(id)
@@ -1030,7 +1035,7 @@ async function showMap(by: number) {
   const panel = document.getElementById(`slot-${id}`)
   panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   const frame = panel?.querySelector('iframe') ?? undefined
-  // The press was in the panel that wanted the map.
+  // The press was in the panel that wanted it.
   brings(frame)
   frame?.focus({ preventScroll: true })
   // A tool that is still loading gets it again, unless the person has gone elsewhere since.
@@ -2561,6 +2566,7 @@ const services: Services = {
     await openThing(ref, true)
     return true
   },
+  onChange: (by) => (isBusy() ? Promise.resolve(false) : showBeside(by, 'flab/change')),
   // After they agreed to the action, this is about what they just did.
   onAllow: allowCommand,
   describe(kind) {

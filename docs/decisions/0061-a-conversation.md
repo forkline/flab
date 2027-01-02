@@ -233,7 +233,21 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 
 **They go with the conversation,** and with its private copy, which they borrow from. "Remove the copy" keeps the patch of all changes, and no longer the one of each turn.
 
-**Who reads it:** the patch is `flab/evidence` of the conversation, so a tool needs both `flab/evidence` and `flab/conversation`, as for [other evidence of it](../extensions.md#following-something-that-grows). `GET /api/conversations/{id}/changes`, with `turn` or without, lists the files and names the patch. A file whose content is gone has `gone`, and no numbers of lines. It is refused to a page that names a tool. A patch is at most 4 MB and a list 1,000 files, and both say when there is more.
+**Who reads it:** the patch is `flab/evidence` of the conversation, so a tool needs both `flab/evidence` and `flab/conversation`, as for [other evidence of it](../extensions.md#following-something-that-grows). `GET /api/conversations/{id}/changes`, with `turn` or without, lists the files and names the patch. A file whose content is gone has `gone`, and no numbers of lines. It is refused to a page that names a tool: a tool gets it with `view.changes`. A patch is at most 4 MB and a list 1,000 files, and both say when there is more.
+
+### The change beside it
+
+**Built with W6.** The words "2 files changed" at the field are a button. It opens the tool **Change** directly after the conversation, and a second press leads to the one that is open. It is a tool like any other, in `ui/tools/change`: it reads `flab/conversation` and `flab/evidence`, and has nothing that a tool of yours can't have.
+
+- **The files are open at first.** What one came for are the lines. A press on a file folds it, and its head stays in view while one reads it.
+- **"This turn" follows the newest one.** While that one works, the change of the turn before stays there, with a sentence that says so. An earlier turn is in a list beside "All".
+- **One or two columns, broken lines and white space** are buttons, and stay as somebody chose them. In two columns, a line stands beside the one that replaced it, which is the one that has most words in common, and the words that differ are marked.
+- **Without white space** the tool itself compares the lines. So it holds for the change that is there, and nothing is read again.
+- **What was added has a solid edge and what was removed a broken one,** so nobody has to tell the two by their colour.
+- **Code has the colours of the theme's groups,** mixed with that of its text, so they can be read in each theme. A small reader in `@forkline/flab-tool/syntax` knows comments, texts, numbers and the words of about twenty languages, and no grammar. It can be wrong in a rare line, such as a regular expression with a quote in it.
+- **Lines that are as before are left out,** with how many. They can't be unfolded: the patch has three of them around each change, and the tool gets no whole files.
+
+**Only the lines near the ones in view are on the page.** The rest has its place and no content, so 10,000 lines can be read 0.15 to 0.18 s after the press, and 100 after 0.10 s ([measured](../experiments/0164-a-change-of-10000-lines.md)).
 
 ### How full the context is
 

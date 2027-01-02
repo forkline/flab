@@ -851,6 +851,7 @@ $effect(() => {
             onSelectByUser={(name) => showFollower(slot, name)}
             onTogglePin={(name) => board.togglePin(slot, name)}
             onTalk={(ref) => board.setTalk(slot, ref)}
+            onChange={() => void services.onChange(slot.id)}
             picked={slot.tool.talks ? board.picked() : []}
             onList={isTalking && slot === shown && list ? () => show(list.id) : undefined}
             hasList={list !== undefined && !phone && !givesWay.includes(list)}

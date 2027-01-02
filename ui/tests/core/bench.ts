@@ -71,7 +71,7 @@ stages:
   ship: { ask: Accept this change?, next: { accept: done, reject: build } }
 `
 
-interface Options {
+export interface Options {
   builder?: Turns
   reviewer?: Turns
   /** Makes tools when somebody asks for one. Without it, that would be a real engine. */

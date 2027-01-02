@@ -91,6 +91,13 @@ export function parseMessage(data: unknown): FromTool | undefined {
         ? { type, id, input, binding, ref, picture }
         : undefined
     }
+    case 'changes': {
+      const ref = parseRef(data.ref)
+      const { input, binding, turn } = data
+      if (!ref || !isText(input) || !isNumber(binding)) return
+      if (turn === undefined) return { type, id, input, binding, ref }
+      return isNumber(turn) ? { type, id, input, binding, ref, turn } : undefined
+    }
     case 'list': {
       const of = data.of === null ? null : parseRef(data.of)
       const { binding, kind } = data

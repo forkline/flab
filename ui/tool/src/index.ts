@@ -3,6 +3,7 @@ import type {
   ActionResult,
   Actions,
   AddedActionResult,
+  Changes,
   CommandResult,
   Entries,
   EntryPart,
@@ -134,6 +135,14 @@ export interface View {
    * for any other it fails: a picture can show more than somebody meant to say.
    */
   picture(conversation: Ref<'flab/conversation'>, id: string): Promise<Blob>
+  /**
+   * What the turn with this number changed in the files, or without `turn` the whole conversation.
+   * Needs `flab/evidence` in `reads` too, which the patch is. Only for a conversation on this
+   * computer.
+   *
+   * The answer also arrives if only something about the same conversation changed meanwhile.
+   */
+  changes(conversation: Ref<'flab/conversation'>, options?: { turn?: number }): Promise<Changes>
   /** Everything of one kind, or what belongs to `of`, such as the runs of a product. */
   list<K extends string>(kind: K, of?: Ref): Promise<Listed<K>[]>
   /** Every change of a work item with the values before it, the oldest first. */
@@ -618,6 +627,8 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
             })
             return new Blob([read.data], { type: read.mime })
           },
+          changes: (ref, options) =>
+            ask({ type: 'changes', input: name, binding, ref, ...options }),
           history: (ref) => ask({ type: 'history', binding, ref }),
           notes: (ref, before) => ask({ type: 'notes', binding, ref, before }),
           list: (kind, of) => ask({ type: 'list', binding, kind, of: of ?? null }),

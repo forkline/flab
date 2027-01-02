@@ -584,6 +584,7 @@ export function createData(source: Source): FlabApi {
         : source.entries(ref, which),
     follow: following.follow,
     picture: source.picture,
+    changes: source.changes,
     load: source.load,
     save: source.save,
   }

@@ -121,6 +121,7 @@ export const inPreview = {
   pointed: 'happens',
   stop: 'happens',
   // Reading, with the rights of its file
+  changes: 'happens',
   describe: 'happens',
   entries: 'happens',
   events: 'happens',
@@ -459,6 +460,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         request.type === 'follow' ||
         request.type === 'entries' ||
         request.type === 'picture' ||
+        request.type === 'changes' ||
         (request.type === 'read' && request.ref.kind === 'flab/evidence')
       if (lasts && request.input !== undefined)
         return !((begins[request.input] ?? Infinity) <= request.binding)
@@ -677,6 +679,15 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         if (ref.kind !== 'flab/conversation' || isThere(ref))
           throw new Error('Only a conversation on this computer has pictures.')
         return api.picture(ref, picture)
+      }
+      case 'changes': {
+        const { ref, turn } = request
+        declared(manifest.reads.includes(ref.kind), 'reads', ref.kind)
+        // It has the lines of files, which is what evidence is for.
+        declared(manifest.reads.includes('flab/evidence'), 'reads', 'flab/evidence')
+        if (ref.kind !== 'flab/conversation' || isThere(ref))
+          throw new Error('Only a conversation on this computer has changes.')
+        return api.changes(ref, turn)
       }
       case 'list':
         declared(manifest.reads.includes(request.kind), 'reads', request.kind)

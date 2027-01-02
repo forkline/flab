@@ -120,6 +120,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 160 | [Why didn't a place stay chosen that was chosen right after the page opened?](0160-a-place-chosen-right-after-the-page-opens.md) | The first look at the folder cleared the choice, and it waited for Flab's events. Now a choice belongs to its product, and only another product clears it. |
 | 161 | [What does a Git tree before and after each turn cost?](0161-what-a-tree-after-each-turn-costs.md) | At most 0.1 s with 200 files, and 0.3 to 0.5 s with 50,000, for 7.6 MB in all. Only the first one of 50,000 takes longer: 0.8 s in a private copy, and 5.4 to 5.8 s in an own folder, so the first message goes without it. |
 | 163 | [Where does the time of a page job go, and would a cache help?](0163-where-the-time-of-a-page-job-goes.md) | Mostly into the tests, and about a quarter into compiling Rust. A cache would save at most 2 of a job's 6 to 16 minutes. |
+| 164 | [Is a change of 10,000 lines as quick to read as a small one?](0164-a-change-of-10000-lines.md) | Yes: 0.15 to 0.18 s from the press to the first lines, and 0.10 s with 100. Going through it is smooth, because only the rows near the ones in view are drawn. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

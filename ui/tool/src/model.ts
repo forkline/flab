@@ -1052,6 +1052,41 @@ export interface ConversationSummary {
  */
 export interface Conversation extends ConversationSummary, Partial<ConversationDetails> {}
 
+/**
+ * What a turn changed in the files, or the whole conversation. A change that isn't kept has no files
+ * and says why in `missing`.
+ */
+export interface Changes {
+  files: ChangedFile[]
+  /** How many more there are, if Flab lists not all. */
+  more_files: number
+  /** Whether the patch ends before the change does. */
+  cut?: boolean
+  /** What the folder has that Flab leaves out, such as large files. */
+  left_out?: { path: string }[]
+  /** Why Flab can't tell, such as `the turn isn't over`. */
+  missing?: string
+  /** What one has to know to read it right, in Flab's words. */
+  notes?: string[]
+  /** The change as Git writes it. It can be large, and `view.read` gives it in parts. */
+  patch?: Ref<'flab/evidence'>
+}
+
+export interface ChangedFile {
+  path: string
+  change: 'added' | 'changed' | 'removed'
+  added?: number
+  removed?: number
+  /** Each of these has no lines in the patch. */
+  binary?: boolean
+  /** Its content wasn't kept, such as of a large file. */
+  not_shown?: boolean
+  /** A content of it was kept once, and isn't there any more. */
+  gone?: boolean
+  /** It changed also while no turn ran. */
+  between_turns?: boolean
+}
+
 /** What goes along with a message, as the person saw it. */
 export interface Card {
   about?: Ref
