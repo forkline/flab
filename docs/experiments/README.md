@@ -126,6 +126,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 166 | [Can both engines be recorded with a scripted model and played again through Flab?](0166-recordings-of-the-real-engines.md) | Yes, in 190 kB. OpenCode's list of tasks is there with `OPENCODE_FLAGS=todo`. Only a quota that is used up ends its turn: for a rate limit it waits. |
 | 167 | [Can Flab copy a history from before a message into another folder?](0167-going-on-from-a-copy-of-a-history.md) | Yes. OpenCode over one command that ends by itself, and Claude Code when it starts, kept once it got a prompt. |
 | 168 | [Does Claude Code give a title for a session?](0168-a-title-from-claude-code.md) | Yes, asked with the control request `generate_session_title`, and not by itself. It makes one request without tools, to the session's model. A refused one gives no title. |
+| 169 | [Do stopping one agent, titles, going back and added messages hold with real engines?](0169-one-batch-with-real-engines.md) | With Claude Code yes: the other agent finishes, the model knows nothing after the point that you go back to, and a message doesn't wait for the title. With OpenCode's free model only the title was seen, before its limit. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

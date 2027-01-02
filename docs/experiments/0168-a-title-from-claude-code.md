@@ -21,7 +21,7 @@ A conversation with Claude Code was called by the first words of its first messa
 - **A refused request gives `{"title": null}`,** as a success, after a `rate_limit_event` that says `rejected`.
 - **`description` is required.** Without it the answer is an error.
 
-**Not tried:** a real model, so neither how good the titles are nor how long they take, and whether a message that is sent while the title is made has to wait for it.
+**Not tried here:** a real model. [Experiment 169](0169-one-batch-with-real-engines.md) did that later.
 
 ## What follows
 
