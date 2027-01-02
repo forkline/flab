@@ -15,7 +15,13 @@ On 31 December 2026 both were used side by side for the first time ([record 151]
 
 ## What parity means here
 
-**It's the same work, not the same screens.** A row of the table is finished when it is in one of these states, or "Later" with its version:
+**In Work, it's the same way of working.** Agreed on 2 January 2027: whoever works in Work has the same things in the same places, the same order of steps and the same calm as in T3 Code. It isn't equal in everything, because Flab has more: tools, factories, private copies. What only Flab has stays out of the way until somebody wants it.
+
+- **Where the two differ and no reason is written down, Flab does it as T3 Code does.** Until then the rule was the other way round: the same work was enough, on other screens.
+- The other workspaces aren't measured by T3 Code.
+- Flab keeps its own themes, words and code.
+
+A row of the table is finished when it is in one of these states, or "Later" with its version:
 
 | State | Means |
 | --- | --- |
@@ -254,6 +260,19 @@ Each part follows the [rules for every step](README.md#rules-for-every-step).
 
 The parts of the next milestone don't wait for this. What it finds is repaired beside them.
 
+### The last step: side by side, until it feels the same
+
+**When the parts of all milestones are merged,** the whole of Work is compared once more, and repaired in rounds. The walks at the milestones look at their own tasks. This step looks at a day.
+
+1. **Compare.** Somebody who built none of it works in both programs with the same repository, the same tasks and both real engines: all tasks of [the tables](#the-tasks-and-their-targets), in the order of a day, with at least ten conversations, a long one and a large change. They take a picture of each state in both, at 1440 and 1024 pixels.
+2. **Write down each difference** in where things are, in the order of steps, in presses, in what is seen without a press, in words and notices on the screen, in keys, and in how fast it feels. Each one is "repair", or "on purpose" with its reason.
+3. **Repair,** beginning with what one meets most often.
+4. **Compare again,** by somebody else, until a round finds nothing more to repair.
+
+**It's done** when somebody who knows T3 Code does the day in Work without looking for anything, no task takes longer, and each difference that is left has its reason. What is still open after five rounds goes to a person, with pictures of both.
+
+Each round is a record in `docs/experiments/`.
+
 ### The tasks and their targets
 
 "T3 Code" is what [the walk through both](../experiments/0151-a-walk-through-t3-code-and-flab.md) needed there. A dash means that it wasn't measured. A press is a click or a key, without the typing of a text.
@@ -304,13 +323,13 @@ The parts of the next milestone don't wait for this. What it finds is repaired b
 
 What T3 Code released since then is read too, and is no part of this plan until that is decided.
 
-**The plan is finished** when every part is merged or dropped, each row of high or medium value is "Has", "Otherwise" or "No", or "Later" with its version, and both engines pass the same set of tests or name their reason.
+**The plan is finished** when every part is merged or dropped, [the last step](#the-last-step-side-by-side-until-it-feels-the-same) is done, each row of high or medium value is "Has", "Otherwise" or "No", or "Later" with its version, and both engines pass the same set of tests or name their reason.
 
 ## Risks
 
 | Risk | What we do |
 | --- | --- |
-| We copy a product and lose our own | What only Flab does stays first: your own tools and factories. A row may end as "No". |
+| We copy a product and lose our own | Only Work is like T3 Code. Your own tools and factories stay, and open beside a conversation. A row may end as "No". |
 | The page is rebuilt by several people at once | Milestone 1 begins after the open branches are merged. Until then only 0a, 0c, the core of W3 and the window's side of W4. |
 | Engines change under us | Recordings, tried versions, and unknown messages are kept and counted |
 | A long list and a large diff are slow | Both are measured with 1,000 conversations and 10,000 changed lines before they are merged |
