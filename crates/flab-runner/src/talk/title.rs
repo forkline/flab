@@ -9,6 +9,8 @@ const LONGEST: usize = 200;
 const SHORT: usize = 80;
 /// Less than this says too little alone, so the next line comes along.
 const FEW: usize = 20;
+/// As long as the name of a commit or a branch should be.
+const NAME: usize = 60;
 
 /// Yours or the engine's, as a title: one line, without what can't be seen, cut at a word if it is
 /// long. Nothing if nothing is left.
@@ -32,9 +34,33 @@ pub(super) fn of_message(text: &str) -> Option<String> {
     cut(title, SHORT)
 }
 
-/// Only the first line of a message that says something, so never more than that.
-pub(super) fn first_line(text: &str) -> Option<String> {
-    cut(lines(text).next()?, SHORT)
+/// A short name from the first line of a message that says something, and never more than that line:
+/// its first sentence, or the beginning of that, where it is long.
+pub(super) fn name_of(text: &str) -> Option<String> {
+    let line = lines(text).next()?;
+    let signs = line.char_indices();
+    let ends = signs.filter(|(at, sign)| {
+        matches!(sign, '.' | '!' | '?' | ';' | ':')
+            && line[at + 1..].starts_with(' ')
+            && line[..*at].chars().count() >= FEW
+    });
+    let end = ends.map(|(at, _)| at).next().unwrap_or(line.len());
+    let sentence = line[..end].trim_end_matches('.');
+    // Three dots say that something follows.
+    let sentence = match line[..end].ends_with("..") {
+        true => &line[..end],
+        false => sentence,
+    };
+    if sentence.chars().count() <= NAME {
+        return (!sentence.is_empty()).then(|| sentence.to_owned());
+    }
+    // A part up to a comma is whole in itself, unlike one that ends at any word.
+    let commas = sentence.match_indices(", ").map(|(at, _)| &sentence[..at]);
+    let fits = |part: &&str| (FEW..=NAME).contains(&part.chars().count());
+    match commas.filter(fits).last() {
+        Some(part) => Some(part.to_owned()),
+        None => cut(sentence.to_owned(), NAME),
+    }
 }
 
 /// The lines of a message that say something, as a title has them. Where none does, as in a message
@@ -125,29 +151,50 @@ mod tests {
             message("Do these:\n- round totals\n- print receipts"),
             "Do these: - round totals"
         );
-        assert_eq!(first_line("## Hi\nRound the totals").as_deref(), Some("Hi"));
+        assert_eq!(name_of("## Hi\nRound the totals").as_deref(), Some("Hi"));
         assert_eq!(of_message(" \n\u{200b}\n"), None);
+    }
+
+    #[test]
+    fn a_name_is_the_first_sentence_or_the_beginning_of_a_long_one() {
+        let name = |text: &str| name_of(text).unwrap_or_default();
+        let off = "The total on a receipt is off by a cent";
+        assert_eq!(name(&format!("{off}. Find out why, and fix it.")), off);
+        assert_eq!(name(&format!("{off}.")), off);
+        assert_eq!(
+            name("Is the total of a receipt right? I doubt it"),
+            "Is the total of a receipt right"
+        );
+        // Too little alone.
+        assert_eq!(name("Hi. Round the totals."), "Hi. Round the totals");
+        assert_eq!(name("Use v1.2 of the library"), "Use v1.2 of the library");
+        assert_eq!(name("Round the totals..."), "Round the totals...");
+        let long =
+            "Round the totals of a receipt once, at the end, because a sum of rounded lines is off";
+        assert_eq!(name(long), "Round the totals of a receipt once, at the end");
+        assert_eq!(
+            name("Round the totals of all receipts at the end and not for each of their lines"),
+            "Round the totals of all receipts at the end and not for…"
+        );
+        assert_eq!(name("."), "");
     }
 
     #[test]
     fn a_fence_is_passed_over_and_a_message_of_only_that_still_has_a_title() {
         let code = "```rust\nfn total()\n```";
-        assert_eq!(first_line(code).as_deref(), Some("fn total()"));
+        assert_eq!(name_of(code).as_deref(), Some("fn total()"));
         assert_eq!(message("~~~\nboom\n~~~"), "boom");
         assert_eq!(message("```ls```"), "```ls```");
-        assert_eq!(
-            first_line("```ls``` fails").as_deref(),
-            Some("```ls``` fails")
-        );
+        assert_eq!(name_of("```ls``` fails").as_deref(), Some("```ls``` fails"));
         assert_eq!(message("\n```rust\n```"), "```rust");
-        assert_eq!(first_line(" \n```\n").as_deref(), Some("```"));
+        assert_eq!(name_of(" \n```\n").as_deref(), Some("```"));
         assert_eq!(message("# \n"), "#");
     }
 
     #[test]
     fn only_the_marks_of_a_heading_are_left_out() {
         assert_eq!(message("#318 rounding"), "#318 rounding");
-        assert_eq!(first_line("  ### Rounding").as_deref(), Some("Rounding"));
+        assert_eq!(name_of("  ### Rounding").as_deref(), Some("Rounding"));
         assert_eq!(message("#!/bin/sh fails"), "#!/bin/sh fails");
     }
 
@@ -155,7 +202,9 @@ mod tests {
     fn a_long_title_is_cut_at_a_word_and_only_then_says_that_there_is_more() {
         let long = "word ".repeat(100);
         assert_eq!(message(&long), format!("{}word…", "word ".repeat(15)));
-        assert_eq!(first_line(&long), of_message(&long));
+        // What is named after it is shorter.
+        let name = Some(format!("{}word…", "word ".repeat(11)));
+        assert_eq!(name_of(&long), name);
         // Yours and the engine's can be longer.
         assert_eq!(short(&long), Some(format!("{}word…", "word ".repeat(39))));
         // Just as long as it can be, so nothing is cut.

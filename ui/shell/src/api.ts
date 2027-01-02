@@ -1,6 +1,7 @@
 import type {
   AddedActionResult as ActionResult,
   Asker,
+  Changes,
   CheckedBranch,
   CommandResult,
   Day,
@@ -769,6 +770,131 @@ export interface Attending extends Attention {
   onChange(tell: () => void): () => void
 }
 
+/*
+ * From a conversation to a pull request. No screen has it yet. All of it is only for Flab's own page:
+ * no tool gets any of it. Each is under `/api/conversations/{id}/repository`, and refused with
+ * `{"error": "..."}`, with 409 when something changed since the look: look again then.
+ *
+ *   GET  ''              → { steps: GitStep[] }, without asking anybody
+ *   POST /look           { branch? }                                → GitLook
+ *   POST /commit         { branch, files, message, seen }           → GitStep
+ *   POST /push           { branch, seen }                           → GitStep
+ *   POST /pull-request   { branch, title, body, draft, seen }       → GitStep
+ *   POST /checks         { press }                                  → PullRequestChecks
+ *   POST /send           { items, text, key }                       → the conversation
+ */
+
+/** A file that differs. */
+export interface GitFile {
+  /** From the top of the repository. */
+  path: string
+  change: 'added' | 'changed' | 'removed'
+}
+
+/** Everything that a press would do, and why one can't be pressed. */
+export interface GitLook {
+  /** The person’s repository on this computer. */
+  folder: string
+  /** `copy`: the files are those of the private copy. `folder`: the checkout itself. */
+  place: 'copy' | 'folder'
+  /** Where a commit goes and what a push sends. Another one can be named in the next look. */
+  branch: string
+  /** The branch that the checkout is on, in `folder`. */
+  current?: string
+  new_branch: boolean
+  /** The remote’s default branch, which a pull request goes into. Flab never pushes to it. */
+  base?: string
+  remote?: {
+    name: string
+    /** Without who signs in there. */
+    address: string
+    /** `owner/name`. Missing for another Git host, where Flab opens no pull request. */
+    github?: string
+  }
+  remote_problem?: string
+  /** Not committed yet. Choose among these. */
+  files: GitFile[]
+  more_files: number
+  /** What a push would send. `commits` has the newest first, at most 50. */
+  outgoing: { count: number; commits: { commit: string; title: string }[]; files: GitFile[] }
+  /** The remote’s branch has commits that this one hasn’t, so it will refuse a push. */
+  behind: boolean
+  pull_request?: PullRequestAbout
+  pull_request_problem?: string
+  /** To begin the commit message and the title of a pull request with. */
+  title: string
+  /** Who the commit would be from. */
+  identity?: string
+  signs: boolean
+  /** They run at the press. `of_the_work`: a file of the folder that the agent worked in. */
+  hooks: { name: string; of_the_work: boolean }[]
+  /** Why each can’t be pressed. Missing where it can. */
+  no_commit?: string
+  no_push?: string
+  no_pull_request?: string
+  /** Send the one of the step back with its press. */
+  seen: { commit: string; push: string; pull_request: string }
+  steps: GitStep[]
+}
+
+export interface PullRequestAbout {
+  number: number
+  url: string
+  title: string
+  state: 'open' | 'closed' | 'merged'
+  draft: boolean
+}
+
+/** One press and what came of it. It is kept with the conversation. */
+export interface GitStep {
+  id: string
+  kind: 'commit' | 'push' | 'pull_request'
+  at: string
+  by: Asker
+  branch: string
+  remote?: string
+  address?: string
+  files?: string[]
+  /** `interrupted`: Flab stopped meanwhile. Look what happened. It is never tried again by itself. */
+  state: 'running' | 'done' | 'failed' | 'interrupted'
+  commit?: string
+  ended?: string
+  /** What Git, the hooks, the remote or `gh` answered. Others wrote parts of it. */
+  said?: string
+  /** The pull request, or the address at which another host says that one opens it. */
+  url?: string
+}
+
+export interface PullRequestChecks {
+  /** Missing if the branch has none. */
+  pull_request?: PullRequestAbout
+  checks: {
+    id: string
+    name: string
+    state: 'passed' | 'failed' | 'pending' | 'skipped'
+    url?: string
+    /** The last lines of one that failed. A stranger’s text. */
+    log?: string
+  }[]
+  /** The newest last, at most 30. `body` is a stranger’s text: never HTML. */
+  comments: {
+    id: string
+    author: string
+    body: string
+    path?: string
+    line?: number
+    url?: string
+  }[]
+  more_comments: number
+  read_at?: string
+  /**
+   * While the conversation is open, ask again with `press: false` after so many seconds. Missing
+   * once only a press reads.
+   */
+  again_after?: number
+  problem?: string
+}
+
 /** Where the data comes from: the core in `core.ts`, or the sample data in `fixtures.ts`. */
 export interface Source {
   /** `onlyOfRuns`: evidence of anything else is refused, as if it weren't there. */
@@ -782,6 +908,8 @@ export interface Source {
   entries(ref: Ref, which: WhichEntries & { before?: number | undefined }): Promise<Entries>
   /** The bytes of a picture that a message of this conversation names. */
   picture(ref: Ref, id: string): Promise<PictureData>
+  /** What a turn of this conversation changed in the files, or without a turn all of it. */
+  changes(ref: Ref, turn?: number): Promise<Changes>
   /** What came after an earlier answer. */
   news(ref: Ref, followed: Followed, signal: AbortSignal): Promise<News>
   /** Answers a question about many things of one kind. */
@@ -1090,6 +1218,7 @@ export interface FlabApi {
   events: Source['events']
   entries(ref: Ref, which: Parameters<Source['entries']>[1], signal?: AbortSignal): Promise<Entries>
   picture: Source['picture']
+  changes: Source['changes']
   /**
    * Gives everything that comes after an earlier answer, one after the other: the next parts wait
    * for the promise. Ends when the signal aborts.

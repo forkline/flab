@@ -1,6 +1,6 @@
 # 0055. A conversation works in a private copy unless you choose your own folder, and a yes there counts for what the engine itself would remember
 
-**Accepted** on 24 December 2026. **Accepted** on 28 December 2026, and not built: [Only Flab](#only-flab). **Changed** on 29 December 2026: [what "Allow here" is for](#what-allow-here-is-for). **Changed** on 31 December 2026: [how it reads](#what-you-see-before-you-answer).
+**Accepted** on 24 December 2026. **Accepted** on 28 December 2026, and not built: [Only Flab](#only-flab). **Changed** on 29 December 2026: [what "Allow here" is for](#what-allow-here-is-for). **Changed** on 31 December 2026: [how it reads](#what-you-see-before-you-answer). **Changed** on 2 January 2027: [what prepares a copy](#commands-that-prepare-a-private-copy), and [the branch that it starts from](#the-branch-that-a-copy-starts-from). **Changed** on 2 January 2027: [you can commit, push and open a pull request](#out-of-your-computer) by a press. The core is built, the page isn't.
 
 ## Context
 
@@ -57,13 +57,66 @@ The record says that it is your Flab repository (`flab` in its place), so an old
 - They become one commit on top of yours, only in the copy: "Your changes that weren't committed". So what the engine changes stays apart from what you had changed.
 - Your checkout, its index and its `.git` aren't written to, and no content changes. Not even the dates of files in `.git` change when files are taken along. Making a branch sets some, and so does an engine that uses Git in the copy, as in runs. See [experiment 25](../experiments/0025-what-a-conversation-needs.md) and [the plan](../plans/wave-4-the-working-day.md#4-its-place).
 
-**Ignored files,** such as `.env` and `node_modules`, stay behind. If the repository has a `.worktreeinclude`, Flab copies the ignored files that it names. Claude Code and Codex read the same file ([research](../research/conversations-in-other-tools.md)). Flab shows their names together with the uncommitted files, because they can be secrets. Links are never followed or copied. In the copy, Flab adds the names to Git's list of ignored files, so that they don't get into a branch. If a rule in the commit says that one of them isn't ignored, that one stays behind. Flab installs no packages. The engine can, when you ask it to.
+**Ignored files,** such as `.env` and `node_modules`, stay behind. If the repository has a `.worktreeinclude`, Flab copies the ignored files that it names. Claude Code and Codex read the same file ([research](../research/conversations-in-other-tools.md)). Flab shows their names together with the uncommitted files, because they can be secrets. Links are never followed or copied. In the copy, Flab adds the names to Git's list of ignored files, so that they don't get into a branch. If a rule in the commit says that one of them isn't ignored, that one stays behind. Flab installs no packages by itself. [The product can name commands](#commands-that-prepare-a-private-copy) for it, and the engine can when you ask it to.
+
+### The branch that a copy starts from
+
+A copy starts at the commit that your checkout is on, as before. Where the repository has other branches, the line below the field also says "from `main`", and before the first message you can choose another one.
+
+- The list has your branches, and then those that only a remote has, named as the remote's and said to be as they were last fetched. **Flab fetches nothing.**
+- Files that you didn't commit go along only from the branch that your folder is on. They are changes of that one.
+- The branch is turned into its commit when you choose it, and the conversation records the commit.
+
+### Commands that prepare a private copy
+
+A copy has no installed packages and nothing that is built. A product can name the commands for that, in `product.yaml`:
+
+```yaml
+prepare:
+  commands: [pnpm install, just generate]
+  timeout: 15m   # for each; 10 minutes if left out
+```
+
+They run with `sh` at the top of the copy, as you, in their order, before the agent's first turn, and in each new copy of a run. In a conversation their output is one step, which is folded. Each has its time limit, and Flab ends only the process that it started.
+
+**Nothing runs without your yes.** It is asked and kept like the yes to a [named command](0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands):
+
+- **Only a page that is signed in can allow them.** A program with Flab's token can't, and neither can an agent or a page in the name of a tool.
+- The yes is to the text of the commands, their order, the time limit and the repository's folder on your computer. **If one of these changes, Flab asks again**, and shows what you allowed before. So whoever can write into your Flab repository or pull into it gets no command run by that.
+- It is kept in Flab's data folder, in `approvals/prepare/`, never in Git. You take it back where you choose the place of a new conversation.
+- You are asked above the field of a new conversation. "Don't allow" starts this one without them. Without an answer, nothing starts, and neither does a run or an automation of that product.
+- **Where the commit is on none of your branches,** such as a branch that only a remote has, Flab asks once more in the conversation before it runs them. The yes is to the commands, and what they run is what that commit says.
+
+**If one fails,** the agent doesn't start. The conversation says which command and why, and shows its last lines. Your message waits, and "Try again" runs all of them again, as the product names them then, and asked first if they changed. "Go on anyway" starts the agent in the copy as it is. A run ends with an error that names the command and its last lines, and going on with it makes the copy anew.
+
+What these commands write and Git doesn't ignore is part of the copy's changes, like anything else in it. The runs of checks on [a branch that somebody else may have written](0008-one-runner-per-run.md#a-branch-that-somebody-else-may-have-written) prepare nothing.
 
 ### What comes out of a copy
 
-A branch `flab/<name>` or a run, when you ask for it ([0057](0057-the-field-is-flabs.md)). Flab never merges, pushes or changes the checkout.
+A branch `flab/<name>` or a run, when you ask for it ([0057](0057-the-field-is-flabs.md)), and [commits and a pull request](#out-of-your-computer). Flab never merges. By itself it never pushes and never changes the checkout.
 
 A branch is one commit of the files as they are then, on top of your commit, without the commits of the copy. So what you took along and what the engine changed are together in that one commit, and Flab says so before. The engine's commits, and the one of your changes, stay in the copy: something that was committed there and removed again, such as a key, would otherwise get into your repository although nothing showed it.
+
+### Out of your computer
+
+**Accepted on 2 January 2027:** from a conversation you commit, push, open a pull request, see its checks and comments, and send what failed to the agent. **Each is a press of yours on Flab's page, and Flab never merges.** No tool, agent or run can press, nor a program with the token, nor anything that Flab does by itself, such as a wish that you saved.
+
+**Before a press you see what goes where:** the branch, the branch that it goes into, the remote and its address without who signs in there, the files, the commits that a push would send, whether a pull request is there already, and the hooks that will run. If the branch, the remote or the files changed since, nothing happens and you look again. Nothing is committed while the agent works.
+
+| Step | What happens |
+| --- | --- |
+| **Commit** | The files that you chose, **as your `git commit` would:** your name, your hooks, your signing. The settings of the repository count here, unlike [everywhere else](0008-one-runner-per-run.md#the-settings-of-a-folder-start-nothing). In a private copy, the commit gets a branch in your repository, on top of the commit that the copy began at, and your checkout stays as it is. The commits of the engine don't come along, as with a branch. In "my folder", the checkout follows to a new branch, and other changes stay as they are. |
+| **Push** | Your `git push` of that commit to a branch of that name. Never with force, never a tag, and **never to the default branch of the remote**. Which one that is, Flab asks the remote. What the remote answers is shown. |
+| **Pull request** | On GitHub, with your own `gh`. On another host the push works, and the address that the host names in its answer is shown. |
+| **Checks and comments** | Read with `gh` when you press, and while the conversation is open for 30 minutes after that, less and less often. A failed check has its last lines. |
+| **Send to the agent** | An ordinary message of yours. What you chose goes as cards, between marks that say that others wrote it and that it isn't an instruction. Its length is limited. |
+
+- **Nothing asks a question on the way.** A commit or a push that doesn't end within five minutes is stopped, and Flab says that a signing or a hook may wait for something. SSH asks your program for passwords if you have one, and never a terminal. A dialog of your desktop for a key can still come up. Flab stops only the `git` that it started: what a hook or a signing started can still run.
+- **The commit doesn't lock your checkout.** It has an index of its own, so a hook that Flab stops leaves nothing behind there.
+- **Each step is kept** with the conversation, when it begins and when it ends. One that Flab's stop cut off says so, and is never tried again by itself.
+- **A look starts nothing.** It reads the repository as everywhere, writes nothing into it, and asks the remote and `gh`. Of the settings of the checkout, only the address and what signs you in counts.
+
+**What you risk:** your hooks run files, and in a private copy those are the files that the agent wrote. A hook folder inside the repository, such as `.husky`, or a check that the hook starts, can be one of the agent's own. That is the same as committing its work in a terminal. The look says which hooks run, and which of them are files of that folder. In "my folder", the agent could also have changed the settings of the repository, which your own `git` follows too.
 
 ### In "my folder"
 
@@ -79,7 +132,7 @@ If nobody answers for a first message, the page sends it again by itself only wh
 
 The page also sends the folder that it shows. The core never works there because of that: the folder is always the one that your settings name. If that is another one than the page showed, the core says both and begins nothing, and the page looks again.
 
-It keeps its key, also after the page was opened again, so the core knows a message that had arrived. The core keeps what each conversation was asked for with: the place with its repository, folder, commit and files, the engine, the model, the mode and the workspace, as they came. It compares that, and not what became of it, because a default or the checkout can have moved on since. What the field [said about a mode](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field) that you didn't choose isn't compared either, because Flab can learn it between two tries. What it said at the first one counts.
+It keeps its key, also after the page was opened again, so the core knows a message that had arrived. The core keeps what each conversation was asked for with: the place with its repository, folder, commit and files, the engine, the model, the mode and the workspace, as they came. It compares that, and not what became of it, because a default or the checkout can have moved on since. What the field [said about a mode](0057-the-field-is-flabs.md#the-mode-has-a-button-of-its-own) that you didn't choose isn't compared either, because Flab can learn it between two tries. What it said at the first one counts.
 
 | The same key comes with | What the core does |
 | --- | --- |
@@ -110,7 +163,7 @@ On the second answer, the page says in which conversation the message had arrive
 
 Flab never chooses an engine's "always". If an engine offers no "once", or two of them, Flab says so and offers only "No".
 
-**No limits and no sandbox.** Which requests come at all is up to the engine and its configuration ([0007](0007-acp-for-engines.md)). OpenCode asks about very little unless you set it up. How much is chosen [where the model is](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field).
+**No limits and no sandbox.** Which requests come at all is up to the engine and its configuration ([0007](0007-acp-for-engines.md)). OpenCode asks about very little unless you set it up. How much is chosen [beside the model](0057-the-field-is-flabs.md#the-mode-has-a-button-of-its-own).
 
 ### What "Allow here" is for
 
@@ -193,6 +246,12 @@ All of it: the whole command or path, with hidden characters made visible, and t
 
 | Option | Why not |
 | --- | --- |
+| **Out of your computer** | |
+| Let the agent push and open the pull request | It has your rights already, if you let its command run. A button that it can press too would make that the normal way, without you seeing what goes where. |
+| Commit in the private copy, and bring the commit over | No hooks of yours would run there, and what the engine committed and removed again would come along |
+| Ask before every step, and again to confirm | The press is the yes. What it does is in view before it. |
+| A GitHub connector that can also write | A connection has to be set up and allowed first, and `gh` is signed in already ([0070](0070-providers-and-connections.md)) |
+| Merge from Flab | The host's own page does it, with its rules |
 | **The place** | |
 | Your folder as the default, as in a terminal | The engine and you would change the same files, and nothing can be taken back |
 | Take uncommitted files along without asking, as Codex does | A new file can be a secret or 2 GB of data |
@@ -200,7 +259,10 @@ All of it: the whole command or path, with hidden characters made visible, and t
 | Start from the main branch on the server, as Claude Code does unless you change it | It needs the network, and it isn't what you are looking at |
 | Copy the whole folder, ignored files included | Gigabytes of packages, secrets, and nothing to compare with |
 | Link `node_modules` to yours | An `install` in the copy would change your folder |
-| Commands in the product that prepare a copy, as Cursor has | Useful, also for runs. It needs a decision for both, because a run records everything that affects its result. |
+| A script in the repository that Flab runs by its name, as some tools do | Whoever writes the repository would choose what runs on your computer |
+| Commands for conversations only | A run would work in another copy than a conversation, and its checks would fail on what isn't installed |
+| One yes for the product that lasts when the commands change, as for a tool | These run without anybody choosing to run them, so a pulled change would run at your next message |
+| Go on by yourself after a failed command | The agent would work in a copy that nobody can rely on, and spend time finding out |
 | Move a conversation between your folder and a copy, as Codex can | ACP ties a session to its folder. Starting a new one with a summary gives the same. |
 | Refuse a second conversation in "my folder" | Flab would forbid what it can't prevent in your editor or terminal |
 | A copy of your Flab repository, and a branch of it | Flab reads products, tools and drafts from the folder, so nothing would show until you merge |

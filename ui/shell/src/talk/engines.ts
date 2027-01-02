@@ -34,6 +34,7 @@ const OPERATIONS = {
   list_tasks: 'Show a list of its tasks',
   tell_summaries: 'Say when it shortens what it remembers',
   tell_limits: 'Say that a limit is reached',
+  add_to_turn: 'Take a message while it works',
 }
 
 /** What it says that it can't do. One that this page has no words for is left out. */
@@ -51,6 +52,10 @@ export function noPicturesWith(harness: Described | undefined) {
   const why = visibly(reason ?? '').trim()
   return `This engine takes no pictures${why ? `: ${why.replace(/[.\s]+$/, '')}` : ''}.`
 }
+
+/** It says that it takes a message into the turn that works. */
+export const canAddTo = (harness: Described | undefined) =>
+  harness?.operations?.add_to_turn?.state === 'can'
 
 /** `harness` is what the session of a conversation says, which can be older than the engine. */
 export const shownAs = (

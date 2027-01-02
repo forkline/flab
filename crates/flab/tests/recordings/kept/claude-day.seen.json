@@ -83,6 +83,13 @@
       "id": "r2",
       "state": "answered",
       "title": "Which color?",
+      "questions": [
+        {
+          "name": "q0",
+          "own": "q0_own",
+          "question": "Which color?"
+        }
+      ],
       "values": {
         "q0": "Red"
       }
@@ -237,6 +244,7 @@
   },
   "engine": "Claude Code",
   "operations": {
+    "add_to_turn": "can",
     "choose_mode": "can",
     "choose_model": "can",
     "continue_session": "can",
@@ -244,6 +252,7 @@
     "list_tasks": "can",
     "say_if_working": "cannot",
     "show_agents": "can",
+    "take_back_added": "can",
     "take_pictures": "can",
     "tell_limits": "can",
     "tell_summaries": "can"

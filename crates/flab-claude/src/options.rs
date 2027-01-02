@@ -19,6 +19,16 @@ const MODES: [(&str, &str, Option<&str>); 6] = [
     (BYPASS, "Asks nothing", Some("never")),
 ];
 
+/// What Claude Code does in a mode of which Flab has no words for how much it asks.
+fn does(mode: &str) -> Option<&'static str> {
+    match mode {
+        PLAN => Some("Looks around and writes a plan, which you allow before it begins"),
+        "auto" => Some("Claude Code decides by itself what it may do without you"),
+        "dontAsk" => Some("Refuses what it would have to ask you"),
+        _ => None,
+    }
+}
+
 /// What Claude Code does after plan mode, for the person who decides about the plan.
 pub fn after_plan(mode: &str) -> String {
     match mode {
@@ -79,7 +89,7 @@ impl Options {
             if self.paid {
                 about["flab/paidByUse"] = true.into();
             }
-            json!({"value": value, "name": name, "_meta": about})
+            json!({"value": value, "name": name, "description": does(value), "_meta": about})
         });
         let mut all = vec![option("mode", "Mode", &self.mode, modes.collect())];
         let model = self.model.as_deref().unwrap_or("default");
@@ -87,7 +97,12 @@ impl Options {
             let value = one["value"].as_str()?;
             let name = one["displayName"].as_str().unwrap_or(value);
             let description = one["description"].as_str().map(without_price);
-            Some(json!({"value": value, "name": name, "description": description}))
+            let mut about = json!({});
+            // ACP has only those of the one that is used.
+            if let Some(levels) = one["supportedEffortLevels"].as_array() {
+                about["flab/efforts"] = levels.clone().into();
+            }
+            Some(json!({"value": value, "name": name, "description": description, "_meta": about}))
         });
         all.push(option("model", "Model", model, models.collect()));
         let levels = self

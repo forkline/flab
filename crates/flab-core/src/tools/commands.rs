@@ -178,9 +178,9 @@ pub enum CountsFor {
 
 /// What a person allowed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(super) struct Approval {
+pub(crate) struct Approval {
     /// See [`Current::content`].
-    pub(super) content: String,
+    pub(crate) content: String,
     /// For a connection, what it can get at. The yes holds as long as this is the same. See
     /// `reach` in `connections.rs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -220,6 +220,15 @@ pub(super) struct Current {
 }
 
 impl Approval {
+    /// For what isn't a command of a tool, such as what prepares a copy: a yes to this text, in
+    /// this folder.
+    pub(crate) fn of_text(folder: PathBuf, content: String, by: Asker) -> Self {
+        Self {
+            content,
+            ..Self::of_all(folder, by)
+        }
+    }
+
     /// For all commands of the tool in this folder, now and later, or for its links to a server.
     pub(super) fn of_all(folder: PathBuf, by: Asker) -> Self {
         Self {
@@ -815,14 +824,14 @@ fn file_of(data: &Path, name: &str) -> PathBuf {
     data.join("approvals").join(format!("{name}.json"))
 }
 
-fn approvals_in(data: &Path, tool: &str) -> BTreeMap<String, Approval> {
+pub(crate) fn approvals_in(data: &Path, tool: &str) -> BTreeMap<String, Approval> {
     let file = fs::read(file_of(data, tool)).ok();
     let approvals = file.and_then(|json| serde_json::from_slice(&json).ok());
     approvals.unwrap_or_default()
 }
 
 /// Whether it changed something. Without a change, the file stays as it is.
-pub(super) fn change_approvals_in(
+pub(crate) fn change_approvals_in(
     core: &Core,
     tool: &str,
     event: (&str, &Ref),

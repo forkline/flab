@@ -70,8 +70,24 @@ enum Step {
     Busy(bool),
     /// Takes so many milliseconds to answer the next time the runner asks that.
     SlowToAnswer(u64),
+    /// What it does from now on with a message for the running turn.
+    Adds(Adds),
+    /// Works until it has so many of them, of all turns.
+    UntilAdded(usize),
     Exit(i32),
     Hang,
+}
+
+/// Without any of these, it takes one while a turn works, and answers at once.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Adds {
+    /// Whether it takes one, whatever works.
+    takes: Option<bool>,
+    /// It answers only when this file is there.
+    until: Option<String>,
+    /// It ends instead of an answer.
+    exit: Option<i32>,
 }
 
 /// From `session/new` or `session/load`.
@@ -83,6 +99,8 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 static CANCELLED: AtomicBool = AtomicBool::new(false);
 static SLOW: AtomicU64 = AtomicU64::new(0);
 static LISTED: AtomicBool = AtomicBool::new(false);
+static ADDS: Mutex<Option<Adds>> = Mutex::new(None);
+static ADDED: AtomicUsize = AtomicUsize::new(0);
 
 /// What survives a restart. A new session starts without calls, but goes on with the script.
 #[derive(Default, Serialize, Deserialize)]
@@ -96,6 +114,9 @@ struct Session {
     prompts: Vec<String>,
     #[serde(default)]
     loads: usize,
+    /// What the messages said that it took into a turn that was going on.
+    #[serde(default)]
+    added: Vec<String>,
     /// The pictures that the prompts had, as they came.
     #[serde(default)]
     pictures: Vec<Value>,
@@ -115,6 +136,8 @@ fn main() {
     // One that says it is OpenCode for another reason lists them at once.
     // With `models=<file>`, it has the models that the file says, read each time: `current` and
     // `choices`, as ACP has them, or `null` for an engine without a choice. It refuses any other.
+    // `efforts` in it has the levels of some of the models. Like Claude Code, it says yes to another
+    // level, and changes nothing. Until one is chosen, it uses the second.
     // `modes=<file>` is the same for its modes, with the one that some models bring in `with`. A folder that has this file too has modes of its own.
     let named = |prefix: &str| {
         let mut more = args.iter().skip(3);
@@ -135,6 +158,10 @@ fn main() {
     let listed = move || -> Option<Value> {
         let file = models.as_ref()?;
         Some(serde_json::from_slice(&fs::read(file).unwrap()).unwrap())
+    };
+    let levels_of = |chosen: &Value| {
+        let model = chosen["model"].as_str()?;
+        listed()?["efforts"][model].as_array().cloned()
     };
     let current = listed().map_or_else(|| json!("default"), |all| all["current"].clone());
     let modes = modes.map(|file| {
@@ -184,6 +211,18 @@ fn main() {
                     "currentValue": chosen["model"], "options": listed["choices"],
                 })),
             }
+            if let Some(levels) = levels_of(chosen) {
+                let current = match &chosen["effort"] {
+                    Value::Null => &levels[1],
+                    effort => effort,
+                };
+                let choices = levels.iter().map(|one| json!({"value": one, "name": one}));
+                all.push(json!({
+                    "id": "effort", "name": "effort", "category": "thought_level",
+                    "type": "select", "currentValue": current,
+                    "options": choices.collect::<Vec<_>>(),
+                }));
+            }
             Value::from(all)
         };
         // With this word in the script, opening a session says nothing about settings.
@@ -222,13 +261,45 @@ fn main() {
                 if takes_in.is_some() {
                     about["agentInfo"] = json!({"name": "OpenCode", "version": "0"});
                 }
-                if listed().is_some() {
+                if listed().is_some() && !args[2].contains(r#""busy""#) {
                     about["agentInfo"] = json!({"name": "Fake", "version": "1.0"});
                 }
                 reply(id, about);
             }
+            Some("_session/steering") if params["prompt"][0]["data"] != "" => {
+                let adds = ADDS.lock().unwrap().clone().unwrap_or_default();
+                let takes = adds.takes.unwrap_or_else(|| BUSY.load(Ordering::SeqCst));
+                if takes {
+                    let mut session = load(&file);
+                    let parts = params["prompt"].as_array().unwrap();
+                    let text = parts.iter().find_map(|part| part["text"].as_str());
+                    session.added.push(text.unwrap_or_default().to_owned());
+                    let pictures = parts.iter().filter(|part| part["type"] == "image");
+                    session.pictures.extend(pictures.cloned());
+                    save(&file, &session);
+                    ADDED.store(session.added.len(), Ordering::SeqCst);
+                }
+                if let Some(code) = adds.exit {
+                    exit(code);
+                }
+                let id = id.clone();
+                thread::spawn(move || {
+                    if let Some(path) = adds.until {
+                        until_exists(&path);
+                    }
+                    reply(
+                        &id,
+                        match takes {
+                            true => json!({"outcome": "injected"}),
+                            false => {
+                                json!({"outcome": "promptRequired", "reason": "noRunningTurn"})
+                            }
+                        },
+                    );
+                });
+            }
+            // Something that nobody could add, so the answer says only whether it works.
             Some("_session/steering") => {
-                assert_eq!(params["prompt"][0]["data"], "");
                 // It said that it can be asked, and then it can't.
                 if args[2].contains("refuses_to_say") {
                     refuse(id, "nobody knows");
@@ -308,7 +379,11 @@ fn main() {
                     );
                     continue;
                 }
-                chosen[params["configId"].as_str().unwrap()] = params["value"].clone();
+                let is_unknown = params["configId"] == "effort"
+                    && !levels_of(&chosen).is_some_and(|levels| levels.contains(wanted));
+                if !is_unknown {
+                    chosen[params["configId"].as_str().unwrap()] = params["value"].clone();
+                }
                 let brings = modes.as_ref().map(|modes| &modes["with"]);
                 if params["configId"] == "model"
                     && let Some(mode) = brings.and_then(|with| with.get(wanted.as_str()?))
@@ -469,10 +544,11 @@ fn perform(step: Step, file: &str, permission: &Mutex<Receiver<Value>>) {
             send(json!({"jsonrpc": "2.0", "method": method, "params": params}));
         }
         Step::Think(time) => thread::sleep(Duration::from_millis(time)),
-        Step::UntilExists(path) => {
-            // It ends by itself, so nothing is left behind if a test fails.
+        Step::UntilExists(path) => until_exists(&path),
+        Step::Adds(adds) => *ADDS.lock().unwrap() = Some(adds),
+        Step::UntilAdded(count) => {
             for _ in 0..6000 {
-                if fs::exists(&path).unwrap() {
+                if ADDED.load(Ordering::SeqCst) >= count {
                     break;
                 }
                 thread::sleep(Duration::from_millis(10));
@@ -488,6 +564,16 @@ fn perform(step: Step, file: &str, permission: &Mutex<Receiver<Value>>) {
         Step::SlowToAnswer(time) => SLOW.store(time, Ordering::SeqCst),
         Step::Exit(code) => exit(code),
         Step::Hang => thread::sleep(Duration::MAX),
+    }
+}
+
+/// It ends by itself, so nothing is left behind if a test fails.
+fn until_exists(path: &str) {
+    for _ in 0..6000 {
+        if fs::exists(path).unwrap() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
     }
 }
 

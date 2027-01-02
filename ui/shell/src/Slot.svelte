@@ -12,11 +12,15 @@ export interface Services {
   onCommands(): void
   /** The same for a new work item. */
   onNewWork(below?: Ref): void
+  /** The same for the terminal of the conversation in front. */
+  onTerminal(): void
   /** Goes to where Flab shows this. True if it did. */
   /** A question or a form of Flab's is open, and nothing switches below it. */
   isBusy(): boolean
   /** `by` is the panel whose tool asks. */
   onShow(ref: Ref, by?: number): Promise<boolean>
+  /** Shows what the conversation of this panel changed, beside it. */
+  onChange(by: number): Promise<boolean>
   /** Gives back why it doesn't happen, or how it can go on. */
   onConfirm(
     tool: Tool,
@@ -59,6 +63,7 @@ import {
   type Would,
 } from './host.ts'
 import Icon from './Icon.svelte'
+import { chosenKeys } from './keys.svelte.ts'
 import { kindName } from './kinds.ts'
 import { whileSeen } from './opened.ts'
 import Panel from './Panel.svelte'
@@ -73,8 +78,11 @@ import OpenFolder from './talk/OpenFolder.svelte'
 import Popped from './talk/Popped.svelte'
 import Strip from './talk/Strip.svelte'
 import type { TalkServices } from './talk/services.ts'
+import TerminalButton from './talk/TerminalButton.svelte'
+import TerminalPane from './talk/TerminalPane.svelte'
 import ThereStrip from './talk/ThereStrip.svelte'
 import type { TalkAbout } from './talk/talk-about.ts'
+import { terminalsOf } from './talk/terminals.svelte.ts'
 import { isThere } from './talk/there.ts'
 import { yourEditor } from './talk/your-editor.svelte.ts'
 import { type Asked, CommandRuns } from './tool-commands.svelte.ts'
@@ -108,6 +116,8 @@ interface Props {
   /** The user selected it. A tool can also select something by itself, such as when it opens. */
   onSelectByUser(name: string): void
   onTogglePin(name: string): void
+  /** Shows what the conversation of this panel changed, beside it. */
+  onChange?: () => void
   /** The person wants to talk in this conversation, or in a new one. `isBegun`: they just began it. */
   onTalk?: (conversation: Ref | null, isBegun?: boolean) => void
   /** On a phone: to the list that this panel came from. */
@@ -170,6 +180,7 @@ const {
   onSelectByUser,
   onTogglePin,
   onTalk,
+  onChange,
   onList,
   isBare = false,
   hasList = false,
@@ -282,6 +293,21 @@ $effect(() => {
   if (folder) untrack(() => void yours.read())
 })
 
+/** The same there: a shell is for no code that nobody has read. */
+const terminals = $derived(
+  isTalk && talked && !preview ? terminalsOf(services.api.talks, talked) : undefined,
+)
+/** After the terminal, the person goes on with their message. */
+function toMessage() {
+  const field = panel?.querySelector<HTMLElement>('[data-draft]')
+  // On a phone that would open the keyboard, over what they want to see.
+  const isRoomy = !matchMedia('(width < 760px)').matches
+  const target =
+    isRoomy && field?.checkVisibility() ? field : panel?.querySelector<HTMLElement>('[data-terminal]')
+  target?.focus({ preventScroll: true })
+  target?.dispatchEvent(new Event('flab:chosen', { bubbles: true }))
+}
+
 const commands = untrack(() => new CommandRuns(services.api.commands, tool.name))
 const asked = $derived(commands.asked[0])
 /** The names of the commands that take a while. */
@@ -292,6 +318,10 @@ const slow = $derived([...new Set(commands.slow.map(({ command }) => command))].
  */
 let looking = $state.raw<Asked>()
 let page = $state<HTMLIFrameElement>()
+/** The tool finds words in what it shows. */
+let finds = $state(false)
+/** There is something to look through: a panel for a conversation can have none yet. */
+const searches = $derived(finds && !(isTalk && !conversation))
 let panel = $state<HTMLElement>()
 /** Whether the person set their own end of the day. Missing until Flab has looked. */
 let ownDay = $state<boolean>()
@@ -459,6 +489,7 @@ const known = untrack(() => ({ ...selections }))
 function connect(frame: HTMLIFrameElement) {
   return untrack(() => {
     let isHere = true
+    finds = false
     const connected = hostTool(frame, {
       manifest: tool,
       api: services.api,
@@ -489,6 +520,8 @@ function connect(frame: HTMLIFrameElement) {
       onChoose: (input, ref) => !services.isBusy() && (onChoose?.(input, ref) ?? false),
       onCommands: services.onCommands,
       onNewWork: services.onNewWork,
+      // One of somebody else could move what a person types into a shell.
+      onTerminal: tool.from === 'flab' && !preview ? services.onTerminal : undefined,
       onShow: (ref) => services.onShow(ref, id),
       onConfirm: (...what) => services.onConfirm(tool, ...what),
       onAllow: services.onAllow,
@@ -497,6 +530,12 @@ function connect(frame: HTMLIFrameElement) {
       onOpen: (address, link) => services.onOpen(tool, address, link),
       onFailed,
       onPointed: pointed,
+      onFinds: () => {
+        finds = true
+      },
+      onFind: () => {
+        if (searches && !services.isBusy()) find()
+      },
     })
     host = connected
     return () => {
@@ -507,12 +546,31 @@ function connect(frame: HTMLIFrameElement) {
   })
 }
 
+const isHereNow = () => status === 'ready' && page?.checkVisibility() === true
+function find() {
+  bringTo(page)
+  host?.find()
+}
+/**
+ * The keys for finding look through the conversation, also from the field. In a tool, Flab's script
+ * there takes them, and where no tool finds anything, they are the browser's.
+ */
+function findHere(event: KeyboardEvent) {
+  if (event.defaultPrevented || !searches || chosenKeys.actionFor(event) !== 'find') return
+  if (!isHereNow() || services.isBusy()) return
+  const at = event.target instanceof Element ? event.target.closest('section:has(> iframe)') : null
+  if (at ? at !== panel : !isTalk) return
+  event.preventDefault()
+  find()
+}
+
 // For who wants the keyboard in the tool: before now, its frame couldn't take it.
 $effect(() => {
   if (status === 'ready') page?.dispatchEvent(new Event('flab:ready', { bubbles: true }))
 })
 $effect(() => host?.setTheme(theme))
 $effect(() => host?.setSettings(settings))
+$effect(() => host?.setKeys(chosenKeys.inTools(searches)))
 $effect(() => {
   if (!onPointed || status !== 'ready') return
   host?.point(pointing)
@@ -523,6 +581,14 @@ $effect(() => {
 })
 $effect(() => {
   for (const { name, ref } of inputs) host?.setInput(name, ref)
+})
+/** What somebody wrote in this tool, and which waits at the field. A preview gets nobody's words. */
+$effect(() => {
+  if (preview || !tool.requests.includes('flab/conversation.comment')) return
+  for (const { name, ref } of inputs) {
+    if (ref !== null && ref.kind !== 'flab/conversation') continue
+    host?.setComments(name, ref ? services.talk.drafts.commentsOf(ref.id, tool.name) : [])
+  }
 })
 $effect(() => {
   for (const [name, ref] of Object.entries(selections)) {
@@ -593,6 +659,7 @@ function togglePins() {
     {#if folder && talked}
       <OpenFolder id="slot-{id}-editor" conversation={talked} {folder} {yours} />
     {/if}
+    {#if terminals}<TerminalButton {terminals} />{/if}
     <!-- Nothing of what it has is there before a conversation that makes something begins. -->
     {#if isTalk && (conversation || !making)}
       <div class="menu">
@@ -625,6 +692,7 @@ function togglePins() {
               {/if}
               {#if isHere && about?.isThere}{@render row('Rename…', () => ask('rename'))}{/if}
               {#if about?.isThere}{@render row('About this conversation', () => ask('about'))}{/if}
+              {#if finds && isHereNow()}{@render row('Find in it', find)}{/if}
               {@render row('New conversation', () => onTalk?.(null))}
             {/if}
             {#if folder && yours.here?.problem && yours.here.editors.length === 0}
@@ -846,8 +914,21 @@ function togglePins() {
       asksBelowTool={idsAsked}
       {making}
       onChoose={onTalk}
+      {onChange}
+      onGo={(at) => host?.go(at)}
       bind:about
     />
+  {/if}
+  {#if terminals}
+    {#key terminals}
+      <TerminalPane
+        id="slot-{id}-terminal"
+        {terminals}
+        talks={services.api.talks}
+        {theme}
+        onLeave={toMessage}
+      />
+    {/key}
   {/if}
 </Panel>
 
@@ -860,7 +941,7 @@ function togglePins() {
   />
 {/if}
 
-<svelte:window onfocus={() => folder && void yours.read()} />
+<svelte:window onfocus={() => folder && void yours.read()} onkeydown={findHere} />
 
 <style>
   button {

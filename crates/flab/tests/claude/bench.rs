@@ -83,6 +83,7 @@ impl Chat {
             chat.claude.to_str().unwrap(),
         ];
         let about = Conversation {
+            prepare: None,
             id: "c1".into(),
             at: "2026-12-24T10:00:00Z".parse().unwrap(),
             by: Some(Asker::page(None)),
@@ -95,6 +96,7 @@ impl Chat {
                 name: "claude".into(),
                 command: command.map(str::to_owned).to_vec(),
                 model: model.map(str::to_owned),
+                effort: None,
                 mode: None,
                 shown_mode: None,
             },
@@ -123,6 +125,7 @@ impl Chat {
             text,
             along,
             pictures: Vec::new(),
+            add: false,
         });
     }
 
@@ -145,12 +148,14 @@ impl Chat {
             text: "Its beginning, not a /greet of yours.".into(),
             whole: Some(whole.into()),
             lost: None,
+            comment: None,
         };
         let text = text.to_owned();
         self.say_it(What::Message {
             text,
             along: vec![card],
             pictures: Vec::new(),
+            add: false,
         });
     }
 

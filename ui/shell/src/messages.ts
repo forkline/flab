@@ -21,7 +21,13 @@ const maxValue = 100_000
 /** Copies the fields we know from an untrusted message. Returns undefined if any is wrong. */
 export function parseMessage(data: unknown): FromTool | undefined {
   if (!isObject(data)) return
-  if (data.type === 'alive' || data.type === 'commands') return { type: data.type }
+  if (
+    data.type === 'alive' ||
+    data.type === 'commands' ||
+    data.type === 'terminal' ||
+    data.type === 'finds'
+  )
+    return { type: data.type }
   if (data.type === 'new-work') {
     if (data.below === undefined) return { type: data.type }
     const below = parseRef(data.below)
@@ -90,6 +96,13 @@ export function parseMessage(data: unknown): FromTool | undefined {
       return ref && isText(input) && isNumber(binding) && isText(picture)
         ? { type, id, input, binding, ref, picture }
         : undefined
+    }
+    case 'changes': {
+      const ref = parseRef(data.ref)
+      const { input, binding, turn } = data
+      if (!ref || !isText(input) || !isNumber(binding)) return
+      if (turn === undefined) return { type, id, input, binding, ref }
+      return isNumber(turn) ? { type, id, input, binding, ref, turn } : undefined
     }
     case 'list': {
       const of = data.of === null ? null : parseRef(data.of)

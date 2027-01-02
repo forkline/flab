@@ -5,6 +5,8 @@ import { quoted, visibly } from './visibly.ts'
 
 const requests: Record<string, string> = {
   'flab/branch.check': 'open the form to run a pull request’s code here',
+  'flab/conversation.comment':
+    'put what you write or choose in it at the field of a conversation, which you can send',
   'flab/conversation.draft': 'put a text into the field of a conversation, which you can send',
   'flab/conversation.start': 'open the form for a conversation on a work item',
   'flab/panel.make': 'open the form for a new panel',

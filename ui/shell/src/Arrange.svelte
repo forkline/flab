@@ -8,6 +8,7 @@ import type { FileColumn } from './api.ts'
 import { type Arranger, followsWords, type Here, idOf, nameOf, slotOf } from './arranging.svelte.ts'
 import { type Opened, type Tool, titleOf } from './board.svelte.ts'
 import Icon from './Icon.svelte'
+import { chosenKeys } from './keys.svelte.ts'
 import { type Direction, type Edge, itemsAt, type Spot } from './layout.ts'
 import Place from './Place.svelte'
 import type { Adds } from './shared.ts'
@@ -164,11 +165,13 @@ function onkeydown(event: KeyboardEvent) {
     event.preventDefault()
     arranger.putBack(here)
     end()
-  } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-    event.preventDefault()
-    if (event.shiftKey) arranger.redo(here)
-    else arranger.undo(here)
+    return
   }
+  const action = chosenKeys.actionFor(event)
+  if (action !== 'arrange_undo' && action !== 'arrange_redo') return
+  event.preventDefault()
+  if (action === 'arrange_redo') arranger.redo(here)
+  else arranger.undo(here)
 }
 
 // What is opened while arranging is a part of the layout, like the rest.

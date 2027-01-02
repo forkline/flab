@@ -205,7 +205,7 @@ impl Core {
     }
 
     /// The full path of the folder in which a conversation works, without links.
-    fn folder_to_open(&self, id: &str) -> Result<PathBuf> {
+    pub(crate) fn folder_to_open(&self, id: &str) -> Result<PathBuf> {
         let conversation = self.conversation(id)?;
         let more = conversation.more.ok_or_else(|| {
             Error::Failed("the folder of this conversation can't be read".to_owned())
@@ -822,6 +822,7 @@ mod tests {
         // With the folder in which it works, inside its own.
         let conversation = |id: &str, works_in: talk::Place| {
             let about = talk::Conversation {
+                prepare: None,
                 id: id.to_owned(),
                 at: Timestamp::now(),
                 by: Some(Asker::page(None)),
@@ -831,6 +832,7 @@ mod tests {
                     name: "fake".to_owned(),
                     command: vec!["fake".to_owned()],
                     model: None,
+                    effort: None,
                     mode: None,
                     shown_mode: None,
                 },

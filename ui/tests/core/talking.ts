@@ -27,6 +27,26 @@ export async function openChoice(page: Page) {
   await pressToOpen(choice(page), menu(page))
 }
 
+/** How much the engine asks, beside them, and the modes that open there. */
+export const modeButton = (page: Page) => press(page, /^Mode: /)
+export const modes = (page: Page) => strip(page).getByRole('dialog', { name: 'Mode', exact: true })
+/** One of them, by the name that the engine gives it. */
+export const modeRow = (page: Page, name: string) =>
+  modes(page)
+    .getByRole('menuitemradio')
+    .filter({ has: page.locator('.name').getByText(name, { exact: true }) })
+/** The one that counts. */
+export const chosenMode = (page: Page) =>
+  modes(page).getByRole('menuitemradio', { checked: true }).locator('.name')
+
+export const openModes = (page: Page) => pressToOpen(modeButton(page), modes(page))
+
+export async function chooseMode(page: Page, name: string) {
+  await openModes(page)
+  await modeRow(page, name).click()
+  await expect(modes(page)).toHaveCount(0)
+}
+
 /** Before the first message. */
 export async function chooseEngine(page: Page, name: string) {
   await openChoice(page)
@@ -221,3 +241,27 @@ export const portIsLate = (page: Page) =>
       },
     })
   })
+
+/**
+ * What Flab's script tells the window about a press in a tool comes this late. In Chromium that is some
+ * milliseconds after the keyboard went there, and more on a busy computer. Call it before the page opens.
+ */
+export const wordIsLate = (page: Page, by: number) =>
+  page.addInitScript((by) => {
+    if (window !== top) return
+    const late = new WeakSet<Event>()
+    addEventListener(
+      'message',
+      (event) => {
+        const { data, source } = event
+        // The secret, when the page told it, and when the press was.
+        const isPress = Array.isArray(data) && data.length === 3 && typeof data[2] === 'number'
+        if (!isPress || late.has(event)) return
+        event.stopImmediatePropagation()
+        const again = new MessageEvent('message', { data, source })
+        late.add(again)
+        setTimeout(() => dispatchEvent(again), by)
+      },
+      true,
+    )
+  }, by)

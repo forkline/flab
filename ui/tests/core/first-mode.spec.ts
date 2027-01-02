@@ -5,19 +5,25 @@ import type { Locator, Page } from '@playwright/test'
 import { command, resize } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { Bench, type Turns } from './bench.ts'
-import { line, offers, uses, whatTheyDo } from './contexts.ts'
+import { line, offers, uses } from './contexts.ts'
 import { choosePictures, png } from './making-pictures.ts'
 import { withModels } from './setup-states.ts'
 import {
   choice,
   choose,
+  chooseMode,
   choosePlace,
+  chosenMode,
   click,
   ended,
   field,
   gated,
   menu,
+  modeButton,
+  modeRow,
+  modes,
   openChoice,
+  openModes,
   openTalk,
   press,
   sendsIn,
@@ -48,8 +54,8 @@ function engine(bench: Bench, current: string | null, starts = false, turns: Tur
   if (starts) gated(bench, command)
 }
 
-const how = (page: Page) => choice(page).locator('.how')
-const says = (page: Page, words: string) => expect(how(page)).toHaveText(`· ${words}`)
+const how = (page: Page) => modeButton(page).locator('.how')
+const says = (page: Page, words: string) => expect(how(page)).toHaveText(words)
 const waiting = (page: Page) =>
   strip(page).getByRole('list', { name: 'Messages that wait to be sent' })
 const answers = (page: Page) => talk(page).getByRole('article', { name: /^Answer/ })
@@ -67,9 +73,9 @@ async function isWhole(page: Page) {
         ),
       )
       .toBe(true)
-    // What stands before it is a name that can be read, or nothing.
+    // What stands before it is a name that can be read.
     const name = (await choice(page).locator('.what').boundingBox())?.width ?? 0
-    expect(name <= 1 || name > 30, `${width}: ${name}`).toBe(true)
+    expect(name, `${width}`).toBeGreaterThan(30)
   }
   await resize(page, before)
 }
@@ -83,12 +89,12 @@ async function ask(page: Page) {
   await page.keyboard.press('Escape')
 }
 
-/** What the list says about the mode, below the models. */
+/** What the list of the modes says. */
 async function inList(page: Page, ...words: string[]) {
-  await openChoice(page)
-  for (const one of words) await expect(menu(page)).toContainText(one)
+  await openModes(page)
+  for (const one of words) await expect(modes(page)).toContainText(one)
   await page.keyboard.press('Escape')
-  await expect(menu(page)).toHaveCount(0)
+  await expect(modes(page)).toHaveCount(0)
 }
 
 test('the first conversation with an engine says that its mode isn’t known, and waits if it doesn’t ask', async ({
@@ -128,7 +134,7 @@ test('the first conversation with an engine says that its mode isn’t known, an
   await isWhole(page)
   await inList(
     page,
-    'As in its settings: Asks nothing',
+    'As in its settings Asks nothing',
     'Asks nothing: it began so here the last time. If it begins in another mode, your message waits for you.',
   )
   await write(page, 'Again')
@@ -171,9 +177,9 @@ for (const [current, words, button] of [
     engine(bench, current, false, [[{ say: 'takes_pictures' }, Bench.until('go')], ...four])
     await bench.serve()
     await openTalk(page, bench)
-    const add = press(page, 'Add a picture')
+    const add = press(page, 'Add a picture or a file')
     const along = strip(page).getByRole('list', { name: 'Pictures that go along' })
-    const inRow = [add, choice(page), press(page, 'Send')]
+    const inRow = [add, choice(page), modeButton(page), press(page, 'Send')]
     await choosePictures(page, [png('till.png', 80, 40)])
     await expect(along).toContainText('80 × 40')
     await says(page, 'Mode not known yet')
@@ -243,7 +249,7 @@ test('asking an engine for its models says its mode too, and another folder can 
   await says(page, 'Asks before changes')
   await inList(
     page,
-    'As in its settings: Asks before changes',
+    'As in its settings Asks before changes',
     'Asks before changes: it began so the last time that Flab heard it, in another place. A project can have settings of its own.',
   )
 
@@ -254,12 +260,8 @@ test('asking an engine for its models says its mode too, and another folder can 
     'the engine began in the mode “Accept edits”, which changes files without asking, and the field said “Asks before changes”',
   )
   await expect(answers(page)).toHaveCount(0)
-  await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await mode.selectOption({ label: 'Ask' })
-  await page.keyboard.press('Escape')
-  // A conversation that is there leaves out the one that asks before changes.
-  await expect(how(page)).toHaveCount(0)
+  await chooseMode(page, 'Ask')
+  await says(page, 'Asks before changes')
   await click(page, 'Send it in “Ask” (asks before changes)')
   await expect(answers(page)).toHaveText('One.')
 
@@ -268,17 +270,9 @@ test('asking an engine for its models says its mode too, and another folder can 
   await choosePlace(page, /^In my own folder/)
   await says(page, 'Changes files without asking')
   await isWhole(page)
-  await openChoice(page)
-  await expect(mode.locator('option:checked')).toHaveText(
-    'As in its settings: Changes files without asking',
-  )
-  const isCut = await mode.evaluate((one) => {
-    const { width } = one.getBoundingClientRect()
-    one.style.flex = 'none'
-    one.style.maxWidth = 'none'
-    return width < one.getBoundingClientRect().width - 1
-  })
-  expect(isCut).toBe(false)
+  await openModes(page)
+  await expect(chosenMode(page)).toHaveText('As in its settings')
+  await expect(modeRow(page, 'As in its settings')).toContainText('Changes files without asking')
   await page.keyboard.press('Escape')
   await choosePlace(page, /^In a private copy/)
   await says(page, 'Asks before changes')
@@ -321,13 +315,13 @@ test('a mode that says nothing about asking is said as unknown, with its name as
   await isWhole(page)
   await inList(
     page,
-    'As in its settings: unknown how much it asks',
+    'As in its settings Unknown how much it asks',
     `${silent('Careful')}: it began so the last time`,
   )
   await write(page, 'First')
   await expect(answers(page)).toHaveText('One.')
   await says(page, silent('Careful'))
-  await inList(page, 'OpenCode doesn’t say how much it asks in this mode.')
+  await inList(page, 'Unknown how much it asks')
 })
 
 for (const [what, name, seen] of [
@@ -355,8 +349,8 @@ for (const [what, name, seen] of [
     await expect(answers(page)).toHaveCount(0)
     // In the field Flab has quotes of its own, so only what stands around the name counts.
     const text = (await how(page).textContent()) ?? ''
-    expect(text).toMatch(/^· Unknown how much it asks \(its mode “[^“”]+”\)$/)
-    if (!name.includes('”')) expect(text).toBe(`· ${silent(seen)}`)
+    expect(text).toMatch(/^Unknown how much it asks \(its mode “[^“”]+”\)$/)
+    if (!name.includes('”')) expect(text).toBe(silent(seen))
     await expect(press(page, sendsIn)).toHaveText(
       /^\s*Send it in “[^“”]+” \(unknown how much it asks\)\s*$/,
     )
@@ -454,16 +448,14 @@ test('while the engine starts for a message, no key on the list of modes reaches
     const said = request.postData() ?? ''
     if (/\/api\/conversations\//.test(request.url()) && said.includes('"mode"')) chosen.push(said)
   })
-  await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await mode.focus()
-  // In one browser the arrow chooses at once, and in another the first letter does.
+  await openModes(page)
   await page.keyboard.press('ArrowDown')
-  await page.keyboard.press('f')
-  await expect(mode).toBeDisabled()
-  await expect(menu(page)).toContainText(wait)
+  await page.keyboard.press('Enter')
+  await expect(modeRow(page, 'Full access')).toBeDisabled()
+  await modeRow(page, 'Full access').click({ force: true })
+  await expect(modes(page)).toContainText(wait)
   await page.keyboard.press('Escape')
-  await expect(menu(page)).toHaveCount(0)
+  await expect(modes(page)).toHaveCount(0)
   bench.let('go')
   await expect(press(page, sendsIn)).toHaveText('Send it in “Full access” (asks nothing)')
   expect(chosen).toEqual([])
@@ -471,10 +463,9 @@ test('while the engine starts for a message, no key on the list of modes reaches
   await expect(answers(page)).toHaveCount(0)
 
   // Now it can be chosen, and the button sends it.
-  await openChoice(page)
-  await expect(menu(page)).not.toContainText(wait)
-  await mode.selectOption({ label: 'Accept edits' })
-  await page.keyboard.press('Escape')
+  await openModes(page)
+  await expect(modes(page)).not.toContainText(wait)
+  await modeRow(page, 'Accept edits').click()
   await click(page, 'Send it in “Accept edits” (changes files without asking)')
   await expect(answers(page)).toHaveText('One.')
   await says(page, 'Changes files without asking')
@@ -489,12 +480,7 @@ test('a message that waits for the engine can be taken back, to choose a mode fi
   await click(page, /^Take back /)
   await expect(waiting(page)).toHaveCount(0)
   await expect(field(page)).toHaveValue('First')
-  await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await expect(mode).toBeEnabled()
-  await expect(menu(page)).not.toContainText(wait)
-  await mode.selectOption({ label: 'Accept edits' })
-  await page.keyboard.press('Escape')
+  await chooseMode(page, 'Accept edits')
   await says(page, 'Changes files without asking')
   await click(page, 'Send')
   bench.let('go')
@@ -509,9 +495,8 @@ test('a model that is chosen after a mode sends nothing that waits', async ({ pa
   await openTalk(page, bench)
   await write(page, 'First')
   await expect(press(page, sendsIn)).toBeVisible()
+  await chooseMode(page, 'Accept edits')
   await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await mode.selectOption({ label: 'Accept edits' })
   await menu(page)
     .getByRole('option', { name: /^Anthropic Large/ })
     .click()
@@ -522,9 +507,11 @@ test('a model that is chosen after a mode sends nothing that waits', async ({ pa
   await expect(button).toBeEnabled()
   expect(await kept(bench)).toEqual({ waiting: 1, turn: 0 })
   await expect(answers(page)).toHaveCount(0)
-  await openChoice(page)
-  await expect(mode).toHaveValue('edits')
-  await expect(menu(page)).toContainText('Your message still waits. The button beside it sends it.')
+  await openModes(page)
+  await expect(chosenMode(page)).toHaveText('Accept edits')
+  await expect(modes(page)).toContainText(
+    'Your message still waits. The button beside it sends it.',
+  )
   await page.keyboard.press('Escape')
 
   // The button sends it with both.
@@ -548,14 +535,13 @@ test('while Flab takes a message, the list of modes is off', async ({ page, crea
     await route.fallback()
   })
   await write(page, 'First')
-  await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await expect(mode).toBeDisabled()
+  await openModes(page)
+  await expect(modeRow(page, 'Accept edits')).toBeDisabled()
   await page.keyboard.press('Escape')
   answer()
   await expect(answers(page)).toHaveText('One.')
-  await openChoice(page)
-  await expect(mode).toBeEnabled()
+  await openModes(page)
+  await expect(modeRow(page, 'Accept edits')).toBeEnabled()
 })
 
 test('sending again after no answer keeps the mode that was chosen since', async ({
@@ -570,10 +556,7 @@ test('sending again after no answer keeps the mode that was chosen since', async
   bench.write('modes', settings('edits'))
   await write(page, 'First')
   await expect(press(page, sendsIn)).toBeVisible()
-  await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await mode.selectOption({ label: 'Full access' })
-  await page.keyboard.press('Escape')
+  await chooseMode(page, 'Full access')
   await expect(waiting(page)).toContainText('If you send another message, what waits goes too.')
 
   // Flab gets the mode and the message, and its answer to the message doesn’t arrive.
@@ -589,21 +572,19 @@ test('sending again after no answer keeps the mode that was chosen since', async
   await expect(field(page)).toHaveValue('Second')
   await says(page, 'Asks nothing')
 
-  await openChoice(page)
-  await mode.selectOption({ label: 'Ask' })
+  await chooseMode(page, 'Ask')
   const counts = async () => {
     const [{ ref }] = (await bench.flab('conversations')).conversations
     const { chosen_mode, mode } = await bench.flab('show', ref.id)
     return chosen_mode ?? mode.mode
   }
   await expect.poll(counts).toBe('ask')
-  await page.keyboard.press('Escape')
   isLost = false
   await click(page, 'Send')
   await expect(field(page)).toHaveValue('')
   expect(await counts()).toBe('ask')
-  await openChoice(page)
-  await expect(mode).toHaveValue('ask')
+  await openModes(page)
+  await expect(chosenMode(page)).toHaveText('Ask')
   await page.keyboard.press('Escape')
   await write(page, 'Third')
   // It went once, or this would be the fourth.
@@ -611,7 +592,7 @@ test('sending again after no answer keeps the mode that was chosen since', async
   await expect(answers(page)).toHaveCount(3)
 })
 
-test('a key on the closed list of modes chooses one, and sends nothing that waits', async ({
+test('the keys choose a mode in its list, and send nothing that waits', async ({
   page,
   create,
 }) => {
@@ -625,15 +606,22 @@ test('a key on the closed list of modes chooses one, and sends nothing that wait
   await expect(press(page, sendsIn)).toHaveText(
     'Send it in “Accept edits” (changes files without asking)',
   )
-  await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await expect(mode).toHaveValue('edits')
-  await mode.focus()
-  // The first letter chooses in a closed list in every browser. An arrow opens it in some.
-  await page.keyboard.press('f')
-  await expect(mode).toHaveValue('free')
-  await expect(menu(page)).toContainText('Your message still waits. The button beside it sends it.')
+  await openModes(page)
+  await expect(chosenMode(page)).toHaveText('Accept edits')
+  // The one that counts has the keyboard. The arrows go through the modes, and choose none.
+  await expect(modeRow(page, 'Accept edits')).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(modeRow(page, 'Full access')).toBeFocused()
+  await expect(chosenMode(page)).toHaveText('Accept edits')
+  await says(page, 'Changes files without asking')
+  await page.keyboard.press('Enter')
+  await expect(modes(page)).toHaveCount(0)
+  await expect(modeButton(page)).toBeFocused()
   await says(page, 'Asks nothing')
+  await openModes(page)
+  await expect(modes(page)).toContainText(
+    'Your message still waits. The button beside it sends it.',
+  )
   await page.keyboard.press('Escape')
   await expect(press(page, sendsIn)).toHaveText('Send it in “Full access” (asks nothing)')
   // Flab has heard nothing of it, and nothing went out.
@@ -666,16 +654,13 @@ test('the button says how many messages it sends, and another message goes in th
   await expect(answers(page)).toHaveCount(0)
 
   // “Send” names the mode beside it, as the button does.
-  await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await mode.selectOption({ label: 'Ask' })
-  await page.keyboard.press('Escape')
+  await chooseMode(page, 'Ask')
   await expect(press(page, 'Send all 3 in “Ask” (asks before changes)')).toBeVisible()
   await expect(answers(page)).toHaveCount(0)
   await write(page, 'Fourth')
   await expect(answers(page).last()).toHaveText('Four.')
-  await openChoice(page)
-  await expect(mode).toHaveValue('ask')
+  await openModes(page)
+  await expect(chosenMode(page)).toHaveText('Ask')
 })
 
 test('a mode chosen for a message that is taken back counts for the next one', async ({
@@ -688,16 +673,13 @@ test('a mode chosen for a message that is taken back counts for the next one', a
   await openTalk(page, bench)
   await write(page, 'First')
   await expect(press(page, sendsIn)).toBeVisible()
-  await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await mode.selectOption({ label: 'Ask' })
-  await page.keyboard.press('Escape')
+  await chooseMode(page, 'Ask')
   await click(page, /^Take back /)
   await expect(waiting(page)).toHaveCount(0)
   await expect(field(page)).toHaveValue('First')
-  await expect(how(page)).toHaveCount(0)
-  await openChoice(page)
-  await expect(mode).toHaveValue('ask')
+  await says(page, 'Asks before changes')
+  await openModes(page)
+  await expect(chosenMode(page)).toHaveText('Ask')
   await page.keyboard.press('Escape')
   await click(page, 'Send')
   await expect(answers(page)).toHaveText('One.')
@@ -720,17 +702,16 @@ test('a message for an engine that lost its modes can be taken back', async ({ p
   // Those that it had before can't be chosen.
   await openChoice(page)
   await expect(menu(page).getByRole('button', { name: 'Ask again' })).toBeVisible()
-  await expect(menu(page).getByRole('combobox', { name: /^Mode\b/ })).toHaveCount(0)
   await page.keyboard.press('Escape')
+  await offersNoModes(page)
   await click(page, /^Take back /)
   await expect(field(page)).toHaveValue('First')
 })
 
 /** The list is there, without a mode to choose. */
 async function offersNoModes(page: Page) {
-  await openChoice(page)
-  await expect(menu(page).getByRole('listbox', { name: 'Model' })).toBeVisible()
-  await expect(menu(page).getByRole('combobox', { name: /^Mode\b/ })).toHaveCount(0)
+  await openModes(page)
+  await expect(modes(page).getByRole('menuitemradio')).toHaveCount(0)
   await page.keyboard.press('Escape')
 }
 
@@ -743,10 +724,7 @@ test('an engine that lost its modes before it was given the chosen one offers no
   await bench.serve()
   await openTalk(page, bench)
   await ask(page)
-  await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await mode.selectOption({ label: 'Accept edits' })
-  await page.keyboard.press('Escape')
+  await chooseMode(page, 'Accept edits')
   bench.write('modes', settings(null))
   await write(page, 'First')
   await expect(waiting(page)).toContainText("the engine doesn't take the mode “edits”")
@@ -830,10 +808,9 @@ test('a conversation of an older Flab, which kept no list of modes, offers those
   await bench.serve()
   await openTalk(page, bench)
   await choose(page, 'First')
-  await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await expect(mode).toHaveValue('ask')
-  await expect(mode.getByRole('option')).toHaveCount(choices.length)
+  await openModes(page)
+  await expect(chosenMode(page)).toHaveText('Ask')
+  await expect(modes(page).getByRole('menuitemradio')).toHaveCount(choices.length)
 })
 
 test('a model that is chosen after a mode says nothing of the context before Flab has it', async ({
@@ -856,9 +833,8 @@ test('a model that is chosen after a mode says nothing of the context before Fla
   bench.write('modes', JSON.stringify({ current: 'edits', choices: others }))
   await write(page, 'Second')
   await expect(waiting(page)).toContainText("doesn't go back to the mode “Ask”")
+  await chooseMode(page, 'Accept edits')
   await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await mode.selectOption({ label: 'Accept edits' })
   await expect(menu(page)).toContainText('Context: 82% full')
   await menu(page)
     .getByRole('option', { name: /^Local Large/ })
@@ -877,10 +853,7 @@ const fades = (page: Page) =>
   menu(page).evaluate((list) => Number(getComputedStyle(list, '::after').opacity))
 const toItsEnd = (page: Page) => menu(page).evaluate((list) => list.scrollTo(0, list.scrollHeight))
 
-test('the list fades where more is below, as the mode is in a low window', async ({
-  page,
-  create,
-}) => {
+test('the list fades where more is below, in a low window', async ({ page, create }) => {
   const bench = await create()
   engine(bench, 'free')
   const opencode = [...withModels(bench, 'opencode', four), `modes=${bench.path('modes')}`]
@@ -890,13 +863,13 @@ test('the list fades where more is below, as the mode is in a low window', async
   await ask(page)
   await resize(page, { width: 320, height: 600 })
   await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await expect(mode).not.toBeInViewport()
+  const last = menu(page).getByRole('button', { name: 'Ask again' })
+  await expect(last).not.toBeInViewport()
   await expect.poll(() => fades(page)).toBe(1)
   // It begins at its top.
   await expect(menu(page).getByRole('radio', { name: 'OpenCode' })).toBeInViewport({ ratio: 1 })
   await toItsEnd(page)
-  await expect(mode).toBeInViewport({ ratio: 1 })
+  await expect(last).toBeInViewport({ ratio: 1 })
   await expect.poll(() => fades(page)).toBe(0)
 })
 
@@ -946,11 +919,16 @@ test('a longer name on the button beside the mode moves neither the field nor th
     Object.assign(window, { waits })
   })
   await chooseItem(page, /^Send the receipt/)
-  await expect(press(page, /^Add (?!a picture)/)).toHaveAccessibleName(/Send the receipt/)
+  await expect(press(page, /^Add (?!a (?:picture|file)\b)/)).toHaveAccessibleName(
+    /Send the receipt/,
+  )
   // That name gives way, and the words of the mode stay as they are.
   expect(await places(page)).toEqual(before)
   // Once “Add” counts again, “Remove” would have waited too, if it had moved.
-  await expect(press(page, /^Add (?!a picture)/)).toHaveAttribute('aria-disabled', 'false')
+  await expect(press(page, /^Add (?!a (?:picture|file)\b)/)).toHaveAttribute(
+    'aria-disabled',
+    'false',
+  )
   expect(await page.evaluate(() => (window as unknown as { waits: unknown[] }).waits)).toEqual([])
 })
 
@@ -963,10 +941,10 @@ const every = [
   ['Careful, and as it was agreed', 'Unknown how much it asks'],
 ] as const
 
-/** The heights of the row, and where something in it is cut or stands over something else. */
+/** The height of the row at each width, and where something in it is cut or stands over something else. */
 const atEach = (page: Page, windows: boolean) =>
   strip(page).evaluate(async (strip, windows) => {
-    const heights = new Set<number>()
+    const heights: Record<number, number> = {}
     const wrong: string[] = []
     const row = strip.querySelector('.row') as HTMLElement
     const widths = windows
@@ -974,7 +952,7 @@ const atEach = (page: Page, windows: boolean) =>
       : Array.from({ length: 63 }, (_, index) => 280 + index * 10)
     for (const width of widths) {
       if (!windows) strip.style.width = `${width}px`
-      heights.add(row.getBoundingClientRect().height)
+      heights[width] = row.getBoundingClientRect().height
       const words = strip.querySelector('.how') as HTMLElement
       // In a panel of 280 px with everything in the row, there isn’t room for all of it.
       if (width >= 320 && words.scrollHeight > words.clientHeight)
@@ -993,12 +971,12 @@ const atEach = (page: Page, windows: boolean) =>
             wrong.push(`${width}: one button is over another`)
     }
     strip.style.width = ''
-    return { heights: [...heights], wrong }
+    return { heights, wrong }
   }, windows)
 
 const phones = [320, 360, 390, 430, 600, 740]
 
-test('the row of the field is as high at every width, whatever it says of the mode', async ({
+test('the row of the field keeps its height at each width, whatever it says of the mode', async ({
   page,
   create,
 }) => {
@@ -1013,14 +991,14 @@ test('the row of the field is as high at every width, whatever it says of the mo
   await expect(press(page, /^Add Work item/)).toBeVisible()
   await says(page, 'Mode not known yet')
 
-  const all = { panel: new Set<number>(), phone: new Set<number>() }
+  const all = { panel: new Set<string>(), phone: new Set<number>() }
   const look = async () => {
     const { heights, wrong } = await atEach(page, false)
-    for (const height of heights) all.panel.add(height)
+    all.panel.add(JSON.stringify(heights))
     for (const width of phones) {
       await resize(page, { width, height: 740 })
       const seen = await atEach(page, true)
-      for (const height of seen.heights) all.phone.add(height)
+      for (const height of Object.values(seen.heights)) all.phone.add(height)
       wrong.push(...seen.wrong)
     }
     await resize(page, { width: 1360, height: 820 })
@@ -1037,17 +1015,13 @@ test('the row of the field is as high at every width, whatever it says of the mo
       )
       await ask(page)
     }
-    if (name) {
-      await openChoice(page)
-      await menu(page)
-        .getByRole('combobox', { name: /^Mode\b/ })
-        .selectOption({ label: name })
-      await page.keyboard.press('Escape')
-    }
-    await expect(how(page)).toContainText(`· ${words}`)
+    if (name) await chooseMode(page, name)
+    await expect(how(page)).toContainText(words)
     expect(await look(), words).toEqual([])
   }
   expect([...all.panel]).toHaveLength(1)
+  // In a narrow panel the model and the mode have a line of their own, and in a wide one none.
+  expect(new Set(Object.values(JSON.parse([...all.panel][0] as string))).size).toBe(2)
   expect([...all.phone]).toHaveLength(1)
 })
 
@@ -1073,7 +1047,7 @@ test('“Stop” takes no word of the mode and no height, with something selecte
   for (const width of phones) {
     await resize(page, { width, height: 740 })
     const { heights, wrong } = await atEach(page, true)
-    seen.push(...heights)
+    seen.push(...Object.values(heights))
     panel.wrong.push(...wrong)
   }
   await resize(page, { width: 1360, height: 820 })
@@ -1110,7 +1084,7 @@ test('on a phone the field is as high with the words of the mode on one line as 
   }
 })
 
-test('the list has the engine, the context, the models, the mode and the commands in this order', async ({
+test('the list has the engine, the context, the models and the commands in this order', async ({
   page,
   create,
 }) => {
@@ -1137,9 +1111,7 @@ test('the list has the engine, the context, the models, the mode and the command
     menu(page).getByText('Context: 64% full'),
     menu(page).getByRole('combobox', { name: 'Model', exact: true }),
     menu(page).getByRole('listbox', { name: 'Model' }),
-    menu(page).getByRole('combobox', { name: /^Mode\b/ }),
     menu(page).getByRole('button', { name: /^Ask (OpenCode for its models|again)$/ }),
-    whatTheyDo(page),
   ]
   for (const [width, height] of [
     [1280, 800],
@@ -1155,7 +1127,7 @@ test('the list has the engine, the context, the models, the mode and the command
     // There is room to choose a model, and everything can be reached.
     expect((await parts[3]?.boundingBox())?.height, `${width}`).toBeGreaterThanOrEqual(96)
     expect(await menu(page).evaluate((list) => list.scrollWidth - list.clientWidth)).toBe(0)
-    for (const part of [parts[0], parts[1], parts[4], parts[6]]) {
+    for (const part of [parts[0], parts[1], parts[4]]) {
       await part?.scrollIntoViewIfNeeded()
       await expect(part as Locator).toBeInViewport({ ratio: 0.99 })
     }
@@ -1164,20 +1136,16 @@ test('the list has the engine, the context, the models, the mode and the command
     // The keyboard goes the same way. A browser can stop at the list of models too, to move it.
     await parts[2]?.focus()
     const stops: string[] = []
-    for (let presses = 0; presses < 4; presses += 1) {
+    for (let presses = 0; presses < 3; presses += 1) {
       await page.keyboard.press('Tab')
       const at = await page.evaluate(() => {
         const now = document.activeElement
-        return now?.tagName === 'SELECT' ? 'Mode' : now?.tagName === 'BUTTON' && now.textContent
+        return now?.tagName === 'BUTTON' && now.textContent
       })
       if (at) stops.push(at.trim())
-      if (at && /commands do/.test(at)) break
+      if (at && /^Ask /.test(at.trim())) break
     }
-    expect(stops, `${width}`).toEqual([
-      'Mode',
-      expect.stringMatching(/^Ask /),
-      expect.stringContaining('What its commands do'),
-    ])
+    expect(stops, `${width}`).toEqual([expect.stringMatching(/^Ask /)])
     await page.keyboard.press('Escape')
     await expect(menu(page)).toHaveCount(0)
   }

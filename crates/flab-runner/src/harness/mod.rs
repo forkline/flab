@@ -69,10 +69,15 @@ impl Limit {
         }
     }
 }
+/// Take a message into the turn that is going on.
+pub const ADD_TO_TURN: &str = "add_to_turn";
+/// Take one of those back with "Stop", as long as the model didn't get it.
+pub const TAKE_BACK_ADDED: &str = "take_back_added";
 
 const CANT_CONTINUE: &str = "this engine can't continue a session";
 const CANT_DELETE: &str = "this engine doesn't offer to delete a session";
 const CANT_SEE: &str = "this engine doesn't say that it takes pictures";
+const CANT_ADD: &str = "this engine doesn't say that it takes a message into a running turn";
 const NOT_KNOWN: &str = "Flab doesn't know whether this engine can do that";
 const CANNOT: &str = "this engine can't do that";
 
@@ -435,6 +440,12 @@ pub(crate) trait Harness: Sync {
         description.version = info.and_then(|info| shown(&info.version, LONGEST_VERSION));
     }
 
+    /// The method that adds a message to the running turn. ACP has none. It takes what a prompt takes,
+    /// and says `outcome`, which is `injected`, or `promptRequired` if there is no turn to add it to.
+    fn steering(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Fills in what it says in its answer to opening a session.
     fn opened(&self, _meta: Option<&Meta>, _description: &mut Description) {}
 
@@ -670,6 +681,9 @@ pub(crate) fn describe(about: &InitializeResponse) -> (&'static dyn Harness, Des
     description.set(DELETE_SESSION, can(delete, CANT_DELETE));
     let pictures = capabilities.prompt_capabilities.image;
     description.set(TAKE_PICTURES, can(pictures, CANT_SEE));
+    if harness.steering().is_none() {
+        description.set(ADD_TO_TURN, Err(CANT_ADD));
+    }
     harness.initialized(about, &mut description);
     (harness, description)
 }
@@ -957,14 +971,19 @@ mod tests {
             DELETE_SESSION,
             SAY_IF_WORKING,
             SHOW_AGENTS,
+            ADD_TO_TURN,
         ] {
             assert_eq!(description.require(operation), Ok(()), "{operation}");
         }
+        let why = description.cannot(TAKE_BACK_ADDED).unwrap();
+        assert!(why.contains("next message"), "{why}");
 
         let (_, other) = describe(&opencode("3.0.0", false));
         assert_eq!(other.tried.state, Trial::Other);
         let why = other.require(SAY_IF_WORKING).unwrap_err();
         assert!(why.contains("asked"), "{why}");
+        let why = other.cannot(ADD_TO_TURN).unwrap();
+        assert!(why.contains("running turn"), "{why}");
         let (_, unsaid) = describe(&opencode(" ", true));
         assert_eq!((unsaid.version, unsaid.tried.state), (None, Trial::Unknown));
     }
@@ -1022,6 +1041,8 @@ mod tests {
         assert_eq!(description.require(CONTINUE_SESSION), Err(CANT_CONTINUE));
         assert_eq!(description.require(DELETE_SESSION), Err(CANT_DELETE));
         assert_eq!(description.require(SAY_IF_WORKING), Err(NOT_KNOWN));
+        assert_eq!(description.cannot(ADD_TO_TURN), Some(CANT_ADD));
+        assert_eq!(harness.steering(), None);
         assert!(!description.operations.contains_key(SHOW_AGENTS));
         assert_eq!(harness.question("s"), None);
 

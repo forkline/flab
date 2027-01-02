@@ -133,6 +133,7 @@ These are the rules for runs of Flab's factories. What a foreman delegates with 
 # products/billing/product.yaml
 name: billing
 repositories: [github.com/acme/billing]
+prepare: { commands: [pnpm install] }   # in each private copy, once you allowed it
 checks: { test: just test, lint: just lint }
 factory: feature@4f1c2ab
 automations:

@@ -15,7 +15,7 @@ test:
     @{{ if webkit == "here" { limits + " && cargo test --package flab-app" } else { "echo " + quote(no_webkit) } }}
 
 # Record again what the real OpenCode and Claude Code say, which the tests play. Needs both programs,
-# and no account (docs/experiments/0165-recordings-of-the-real-engines.md)
+# and no account (docs/experiments/0166-recordings-of-the-real-engines.md)
 record-engines:
     cargo build --package flab --example tape
     cargo test --package flab --test recordings record -- --ignored --nocapture

@@ -11,6 +11,7 @@ use std::env;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use anyhow::Context as _;
 use flab_core::Core;
 use flab_core::desktop::has_desktop;
 use flab_core::telling::{Action, Kind, Telling};
@@ -31,7 +32,7 @@ const SERVICE: &str = "org.freedesktop.Notifications";
 const SERVICE_PATH: &str = "/org/freedesktop/Notifications";
 /// For each call, and for all of connecting.
 const TO_ANSWER: Duration = Duration::from_secs(5);
-/// Until Flab tries again, where it couldn't show anything.
+/// Until Flab tries again, where there is no message bus or no service to show anything.
 const AGAIN: Duration = Duration::from_secs(60);
 /// Between two looks at the conversations.
 const PACE: Duration = Duration::from_secs(2);
@@ -55,8 +56,7 @@ pub async fn run(core: Core, port: u16, mut ended: oneshot::Receiver<()>) {
         if let Ok(Ok(mut desktop)) = desktop {
             tokio::select! {
                 _ = &mut ended => return desktop.close_all().await,
-                // What it couldn't show isn't told once more.
-                _ = desktop.keep_telling(&core, port, &mut telling) => {}
+                () = desktop.keep_telling(&core, port, &mut telling) => {}
             }
         }
         tokio::select! {
@@ -96,13 +96,10 @@ impl Desktop {
         })
     }
 
-    /// Goes on until something can't be shown.
-    async fn keep_telling(
-        &mut self,
-        core: &Core,
-        port: u16,
-        telling: &mut Telling,
-    ) -> zbus::Result<()> {
+    /// Goes on as long as the connection to the message bus is there. A call that fails, or is
+    /// answered too late, loses only what it was for: the notifications that stand can still be
+    /// pressed and closed.
+    async fn keep_telling(&mut self, core: &Core, port: u16, telling: &mut Telling) {
         loop {
             let read = {
                 let core = core.clone();
@@ -113,7 +110,8 @@ impl Desktop {
                 Ok((Ok(true), Ok(all), looking)) => {
                     for action in telling.step(&all, &looking, Instant::now()) {
                         match action {
-                            Action::Tell { id, kind } => self.show(core, id, kind).await?,
+                            // What it couldn't show isn't told once more.
+                            Action::Tell { id, kind } => drop(self.show(core, id, kind).await),
                             Action::Close(id) => self.close(&id).await,
                         }
                     }
@@ -131,10 +129,11 @@ impl Desktop {
                 tokio::select! {
                     biased;
                     () = &mut next => break,
-                    said = self.signals.next() => {
-                        let gone = || zbus::Error::Failure("the message bus is gone".to_owned());
-                        self.hear(&said.ok_or_else(gone)??, core, port).await;
-                    }
+                    // It ends, or says an error and then ends, once the connection is gone.
+                    said = self.signals.next() => match said {
+                        Some(Ok(said)) => self.hear(&said, core, port).await,
+                        _ => return,
+                    },
                 }
             }
         }
@@ -254,7 +253,7 @@ async fn call<B: serde::Serialize + zbus::DynamicType>(
 /// Opens Flab as `flab` does, at this conversation: in its window, or in the browser with a link that
 /// leads there.
 fn open_flab(core: &Core, port: u16, id: String, token: Option<String>) -> anyhow::Result<()> {
-    let place = place_of_conversation(&id);
+    let place = place_of_conversation(&id).context("this isn't the id of a conversation")?;
     if let Shown::Not(_) = window::show_with(core, Some(port), None, Some(id), token)? {
         let mut link = core.new_link(port)?;
         link.url = format!("{}/{place}", link.url);

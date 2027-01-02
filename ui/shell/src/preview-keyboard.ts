@@ -77,13 +77,14 @@ let forgets: (() => void)[] = []
 
 /**
  * So that {@link isPressedIn} can tell for this tool. What `hear` gets first has to be the port and the
- * secret of `server/first.js`, which runs before anything of the tool and keeps both to itself.
+ * secret of `server/first.js`, which runs before anything of the tool and keeps both to itself. Over
+ * the port that script also gets the keys of Flab's actions, and says which one was pressed.
  *
  * It tells of a press with a mouse or a finger twice: over the port, and with a message to this window,
  * which `told` gets. In WebKit only the second is here before Flab would take the keyboard back. See
  * `docs/experiments/0155-the-words-typed-after-a-press-in-a-tool.md`.
  */
-export function notePresses(frame: Element) {
+export function notePresses(frame: Element, onAction: (action: string) => void) {
   if (noted.size === 0) {
     // What was pressed before nobody noted.
     last = { time: performance.now(), isKey: false, isTab: false }
@@ -94,6 +95,8 @@ export function notePresses(frame: Element) {
   noted.add(frame)
   let port: MessagePort | undefined
   let secret: string | undefined
+  /** Keys and their action in turn. */
+  let keys: string[] = []
   // Each page has a clock of its own. The message that took the shortest tells best how far this
   // one is ahead, and never too little. So a press can seem later than it was only by that.
   let ahead = Infinity
@@ -109,7 +112,13 @@ export function notePresses(frame: Element) {
       if (port) return
       port = first
       if (typeof itsSecret === 'string' && itsSecret) secret = itsSecret
-      port.onmessage = ({ data }: MessageEvent<[number, number?, boolean?]>) => learn(...data)
+      port.onmessage = ({ data }: MessageEvent<string | [number, number?, boolean?]>) =>
+        typeof data === 'string' ? onAction(data) : learn(...data)
+      port.postMessage(keys)
+    },
+    keys(now: string[]) {
+      keys = now
+      port?.postMessage(keys)
     },
     /** Whether this message to the window is from the script. The tool can send any other. */
     told(data: unknown) {

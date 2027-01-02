@@ -153,3 +153,19 @@ fn every_example_worker_names_a_mode_that_both_engines_have() {
         }
     }
 }
+
+#[test]
+fn a_product_says_what_prepares_a_copy_in_its_order_and_for_how_long() {
+    let folder = tempfile::tempdir().unwrap();
+    let write = |prepare: &str| {
+        let text = format!("name: shop\nrepositories: [github.com/acme/shop]\n{prepare}");
+        std::fs::write(folder.path().join("product.yaml"), text).unwrap();
+        Product::load(folder.path()).unwrap().prepare
+    };
+    assert_eq!(write(""), None);
+    let usual = write("prepare:\n  commands:\n    - pnpm install\n    - just generate\n").unwrap();
+    assert_eq!(usual.commands, ["pnpm install", "just generate"]);
+    assert_eq!(usual.timeout_seconds, 600);
+    let long = write("prepare: { commands: [make], timeout: 1h }\n").unwrap();
+    assert_eq!(long.timeout_seconds, 3600);
+}

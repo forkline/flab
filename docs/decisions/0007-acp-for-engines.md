@@ -53,6 +53,8 @@ The description of a session says:
 
 **Whether it takes pictures** is `take_pictures`, from `promptCapabilities.image` in the answer to `initialize` ([0061](0061-a-conversation.md#pictures-in-a-message)). Without it, a message with pictures isn't sent.
 
+**Whether it takes a message into a running turn** is `add_to_turn`, and whether "Stop" takes that back is `take_back_added` ([0061](0061-a-conversation.md#a-message-for-the-turn-that-works)). Without the first, the message waits. The engine's own method for it takes what a prompt takes, and its answer has `outcome`: `injected`, or `promptRequired` if no turn works.
+
 **Flab asks an engine to continue a session, to delete one, or whether it works only if the description says that it can.** Otherwise it is refused with the reason, also if that isn't known.
 
 It comes from the command, the answer to `initialize` and the answer that opens a session. A new event, `session.described`, keeps it in the record right after `session.opened`. Older records don't have it. The API gives it for the latest session of a conversation, and for each engine: from the latest conversation that had the command which the engine has now, and otherwise as far as that command says.
@@ -99,7 +101,7 @@ It comes from the command, the answer to `initialize` and the answer that opens 
 
 Each thing that isn't as described is one line, with the engine, its version and the operation. The checks name no engine.
 
-**What both engines say in a whole conversation is kept as a recording,** in `crates/flab/tests/recordings/`, and the ordinary tests play it again without an engine. What is compared is what a person would see: the entries of the conversation and what Flab says about it. `just record-engines` makes them again with the installed programs, a scripted model and no account, so a change of an engine shows as a change of what is seen. Paths, ids and times are replaced, long texts are cut, and a test fails if a recording holds anything that looks private ([experiment 165](../experiments/0165-recordings-of-the-real-engines.md)).
+**What both engines say in a whole conversation is kept as a recording,** in `crates/flab/tests/recordings/`, and the ordinary tests play it again without an engine. What is compared is what a person would see: the entries of the conversation and what Flab says about it. `just record-engines` makes them again with the installed programs, a scripted model and no account, so a change of an engine shows as a change of what is seen. Paths, ids and times are replaced, long texts are cut, and a test fails if a recording holds anything that looks private ([experiment 166](../experiments/0166-recordings-of-the-real-engines.md)).
 
 - **What each engine says about itself is asked of the real one too,** through `flab serve`, without a sign-in and with a made-up key, before and after a press: its version, what Flab says about the sign-in, that nothing it started still runs and that nothing was written beside the temporary home in the test's own folder.
 - **A new harness** needs its adapter, its file in `harness/` and its entry in `crates/flab/tests/harnesses/main.rs`: how to start it, its settings for a scripted model, and how that model calls its tools.

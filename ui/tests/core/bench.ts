@@ -50,6 +50,8 @@ export type Step =
   /** Ends the turn, and goes on with the next steps in the background. */
   | 'end_turn'
   | 'until_cancelled'
+  /** Until so many messages were added to the turn. It needs `busy` before. */
+  | { until_added: number }
   /** Works without a sign until this file is there. */
   | { until_exists: string }
   | { fail: string | object }
@@ -71,7 +73,7 @@ stages:
   ship: { ask: Accept this change?, next: { accept: done, reject: build } }
 `
 
-interface Options {
+export interface Options {
   builder?: Turns
   reviewer?: Turns
   /** Makes tools when somebody asks for one. Without it, that would be a real engine. */

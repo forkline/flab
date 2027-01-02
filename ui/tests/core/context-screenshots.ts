@@ -3,9 +3,9 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from '@playwright/test'
 import { Bench, type Step } from './bench.ts'
-import { line, offers, unsure, uses, whatTheyDo } from './contexts.ts'
+import { line, offers, unsure, uses } from './contexts.ts'
 import { withModels } from './setup-states.ts'
-import { asked, asks, ended, menu, openChoice, openTalk, press, write } from './talking.ts'
+import { asked, asks, ended, openChoice, openTalk, press, write } from './talking.ts'
 
 const folder = join(
   process.env.SCREENSHOTS ?? join(import.meta.dirname, '../../screenshots'),
@@ -81,13 +81,6 @@ async function take(theme: string, width: number, state: string, steps: Step[]) 
     }
     await openChoice(page)
     await shot(`${state}-list`)
-    if (state === 'known') {
-      await whatTheyDo(page).click()
-      await menu(page).getByRole('listitem').first().waitFor()
-      await shot('commands')
-      await menu(page).getByRole('listitem').last().scrollIntoViewIfNeeded()
-      await shot('commands-end')
-    }
   }
   await context.close()
   await bench.close()

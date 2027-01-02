@@ -180,6 +180,20 @@ export interface Actions {
     values: { text: string; instead?: string }
   }
   /**
+   * Puts what the person wrote about something at the field of this conversation, such as on some
+   * lines of a change. They see it there, and it goes with their next message. Nothing is sent. Call it
+   * right after they pressed something for it. Another one with the same `key` takes its place, and an
+   * empty `comment` takes it away. Without a `comment`, only `text` goes along, such as a passage that
+   * they chose. `title` is one line that says what it is about, such as a file and its line, and `text`
+   * has what it is on. `at` is the number of the entry of the conversation that it is from, and a press
+   * there leads to it. `flab.watchComments` says which comments are still there.
+   * Needs `flab/conversation` in `reads`, or an input of that kind.
+   */
+  'flab/conversation.comment': {
+    target: 'flab/conversation'
+    values: { key: string; title: string; text: string; comment?: string; at?: number }
+  }
+  /**
    * Opens Flab's form for a new panel, with this `query` and `show` as JSON. Only runs, work items and
    * products. Only the person can save there.
    */
@@ -943,6 +957,8 @@ export interface ConversationSummary {
     /** The engine's own word for it. */
     mode: string
     name?: string
+    /** What the engine says that it does, in one line. */
+    description?: string
     /** How much it asks, if the engine says it in Flab's words. */
     asks?: string
     /** It uses an API key, so the person pays for what is used. */
@@ -971,6 +987,8 @@ export interface ConversationSummary {
    * Flab’s own gets `yes`.
    */
   failed?: string
+  /** A limit of the engine is why it failed, until this time if the engine named one. */
+  limit?: { until?: string }
   /**
    * A message of yours waits and can’t be sent, and why. In a list and a query, a tool that isn’t
    * Flab’s own gets `yes`.
@@ -1056,6 +1074,41 @@ export interface ConversationSummary {
  */
 export interface Conversation extends ConversationSummary, Partial<ConversationDetails> {}
 
+/**
+ * What a turn changed in the files, or the whole conversation. A change that isn't kept has no files
+ * and says why in `missing`.
+ */
+export interface Changes {
+  files: ChangedFile[]
+  /** How many more there are, if Flab lists not all. */
+  more_files: number
+  /** Whether the patch ends before the change does. */
+  cut?: boolean
+  /** What the folder has that Flab leaves out, such as large files. */
+  left_out?: { path: string }[]
+  /** Why Flab can't tell, such as `the turn isn't over`. */
+  missing?: string
+  /** What one has to know to read it right, in Flab's words. */
+  notes?: string[]
+  /** The change as Git writes it. It can be large, and `view.read` gives it in parts. */
+  patch?: Ref<'flab/evidence'>
+}
+
+export interface ChangedFile {
+  path: string
+  change: 'added' | 'changed' | 'removed'
+  added?: number
+  removed?: number
+  /** Each of these has no lines in the patch. */
+  binary?: boolean
+  /** Its content wasn't kept, such as of a large file. */
+  not_shown?: boolean
+  /** A content of it was kept once, and isn't there any more. */
+  gone?: boolean
+  /** It changed also while no turn ran. */
+  between_turns?: boolean
+}
+
 /** What goes along with a message, as the person saw it. */
 export interface Card {
   about?: Ref
@@ -1068,6 +1121,15 @@ export interface Card {
   whole?: string
   /** How many bytes of the thing are in neither, because it is too long. */
   lost?: number
+  /** What the person says about it. It is a part of their message. */
+  comment?: string
+}
+
+/** What the person wrote on something in a tool, and hasn't sent yet. */
+export interface WaitingComment {
+  /** The one that the tool gave it. */
+  key: string
+  comment: string
 }
 
 /** A picture that a person sent with a message. `view.picture` gives it to Flab's own tool. */
@@ -1103,6 +1165,10 @@ export interface ConversationDetails {
    * says it uses, which can still be the one before.
    */
   chosen_model?: string
+  /** How much effort that model takes, as the engine calls the level. Nothing if it has no levels. */
+  effort?: string
+  /** The level that was chosen for it, from the next message on. */
+  chosen_effort?: string
   /** The mode that was chosen for it, if its engine only gets it with the next message. */
   chosen_mode?: string
   /** What the person read about its mode before the first message, if they chose none. */
@@ -1114,7 +1180,11 @@ export interface ConversationDetails {
    * The mode that its latest session was opened with, and what it can be changed to. `modes` is only
    * for Flab's own tools.
    */
-  opened?: { at: string; mode: string; modes?: { mode: string; name?: string }[] }
+  opened?: {
+    at: string
+    mode: string
+    modes?: { mode: string; name?: string; description?: string }[]
+  }
   /**
    * The messages that weren't sent yet. They become entries when they are. Their cards by name only:
    * who takes a message back gets all of them. `text` and `along` are only for Flab's own tools.
@@ -1124,8 +1194,12 @@ export interface ConversationDetails {
     at: string
     by?: Asker
     text?: string
-    along?: Pick<Card, 'about' | 'title'>[]
+    along?: Pick<Card, 'about' | 'title' | 'comment'>[]
     pictures?: Picture[]
+    /** It is to go into the turn that works. */
+    add?: boolean
+    /** Why it waits although it is to be added. Without this, it goes in soon. */
+    why?: string
   }[]
   /**
    * What an agent asks for. Only the person can answer, in Flab's own part of the page. A tool that
@@ -1170,6 +1244,12 @@ export interface ConversationDetails {
   }
   /** The changes that the copy had, as a patch. */
   kept_diff?: Ref<'flab/evidence'>
+  /**
+   * The private copy isn't prepared, and no agent begins in it before a person says how to go on.
+   * `command` is the one that failed, with the end of what it printed, and `commands` what another
+   * try would run.
+   */
+  unprepared?: { command?: string; reason: string; output?: string; commands?: string[] }
   /** Made out of the copy, when somebody asked for it. */
   branches: { id: string; name?: string; commit?: string; failed?: string }[]
   /** Messages that may have arrived. Nobody knows. */
@@ -1344,7 +1424,21 @@ export type Entry = {
       said?: string
       by?: Asker
       text: string
-      along?: { title: string; about: Ref | null; evidence: Ref<'flab/evidence'> }[]
+      /**
+       * How long its turn took. Not there while the turn goes on, and never elsewhere or in one that
+       * was added to a turn.
+       */
+      seconds?: number
+      /** Somebody added it to a turn that worked, and this is what became of it. */
+      added?: 'added' | 'read' | 'next' | 'taken_back' | 'kept' | 'unsure'
+      along?: {
+        title: string
+        about: Ref | null
+        /** What it is, word for word. */
+        evidence: Ref<'flab/evidence'>
+        /** What the person says about it. */
+        comment?: string
+      }[]
       pictures?: Picture[]
       /**
        * Only elsewhere: the service lists no turn of it yet, or nobody knows whether it arrived.
@@ -1405,6 +1499,7 @@ export type Entry = {
       type: 'form'
       id: string
       title: string
+      questions?: FormQuestion[]
       state: 'open' | 'answered' | 'skipped' | 'cancelled' | 'lost'
       by?: Asker
       values?: Record<string, unknown> | null
@@ -1427,6 +1522,8 @@ export type Entry = {
         | 'summary'
         /** The turn ran into a limit of the engine. */
         | 'limit'
+        /** A person chose to go on without the commands that prepare the private copy. */
+        | 'unprepared'
         /** Only elsewhere: what it was given to do. */
         | 'task'
       text?: string
@@ -1435,6 +1532,16 @@ export type Entry = {
       until?: string
     }
 )
+
+/** What a form asked. Its answer is in the `values` of the form, under `name`. */
+export interface FormQuestion {
+  name: string
+  question: string
+  /** The value with the answer in the person’s own words, for a question with choices. */
+  own?: string
+  /** What a choice was called, if that isn’t its value. */
+  choices?: { value: string; title: string }[]
+}
 
 export interface FileChange {
   path: string

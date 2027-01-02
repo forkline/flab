@@ -12,7 +12,7 @@
       "n": 2,
       "agent": "main",
       "type": "answer",
-      "text": "You've hit your 5-hour limit · resets 1:58pm (Europe/Madrid)"
+      "text": "You've hit your 5-hour limit · resets 2:26pm (Europe/Madrid)"
     },
     {
       "n": 3,
@@ -31,6 +31,7 @@
   },
   "engine": "Claude Code",
   "operations": {
+    "add_to_turn": "can",
     "choose_mode": "can",
     "choose_model": "can",
     "continue_session": "can",
@@ -38,6 +39,7 @@
     "list_tasks": "can",
     "say_if_working": "cannot",
     "show_agents": "can",
+    "take_back_added": "can",
     "take_pictures": "can",
     "tell_limits": "can",
     "tell_summaries": "can"

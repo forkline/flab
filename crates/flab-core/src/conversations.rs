@@ -9,13 +9,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, Weak};
 
 use flab_runner::asker::{self, Asker, Who};
-use flab_runner::git;
+use flab_runner::git::{self, StartBranch};
 use flab_runner::harness::{self, Check, InRepository, RepositoryFiles, Starts};
 use flab_runner::talk::{
-    self, Allowed, Asks, Card, Changed, Choice, Closing, Included, Long, Look, Makes, Open,
-    Picture, Place, Said, ShownMode, Started, State, Usage, What, WithBytes,
+    self, Allowed, Asks, Card, Changed, Choice, Closing, Included, Limited, Long, Look, Makes,
+    Open, Picture, Place, Said, ShownMode, Started, State, Usage, What, WithBytes,
 };
-use flab_runner::{Begins, Spot, offered};
+use flab_runner::{Begins, Preparation, Spot, is_model, offered};
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
@@ -31,7 +31,7 @@ use crate::pictures::about as about_pictures;
 use crate::removal::{self, CopyRemoved, LeftOver};
 use crate::tools::{self, ShownTool, TalkWorkspace, WorkspaceWish};
 use crate::work::WorkFilter;
-use crate::{Core, Error, Result, along, new_id, runner, works_on};
+use crate::{Core, Error, Preparing, Result, along, new_id, runner, works_on};
 
 /// The engines that are being asked about themselves, by their command, each with the answer that
 /// all who ask meanwhile get.
@@ -104,6 +104,9 @@ pub struct ConversationSummary {
     /// The latest turn ended without an answer, and why. Not if the person stopped it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
+    /// A limit of the engine is why it failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<Limited>,
     /// Why a message that waits can't be sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<String>,
@@ -174,19 +177,29 @@ pub struct Details {
     /// that the engine says it uses, which can still be the one before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chosen_model: Option<String>,
+    /// How much effort the model takes, as the engine says. Nothing if that model has no levels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// The level that was chosen for it, from the next message on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_effort: Option<String>,
     /// The mode that was chosen for it, if the engine only gets it with the next message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chosen_mode: Option<String>,
     /// What the person read about its mode before the first message, if they chose none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shown_mode: Option<ShownMode>,
-    /// The messages that weren't sent yet. They aren't entries before they are.
+    /// The messages that weren't sent yet, and one that is just on its way into the turn. They
+    /// aren't entries before they are in it.
     pub waiting: Vec<Waiting<Named>>,
     pub open: Vec<Open>,
     pub allowed: Vec<Allowed>,
     pub place: Place,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+    /// Why the private copy waits for a person before it is prepared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unprepared: Option<talk::Unprepared>,
     pub branches: Vec<Asks>,
     pub unsure: Vec<String>,
     /// How many lines of what was said this version of Flab can't read.
@@ -265,6 +278,12 @@ pub struct Waiting<C = Card> {
     pub along: Vec<C>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pictures: Vec<Picture>,
+    /// It is to go into the turn that works, and not to wait for its end.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub add: bool,
+    /// Why it waits although it is to be added, in words to show. Without this, it goes in soon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 /// Which conversations to list. Without a filter, the newest of all.
@@ -316,6 +335,8 @@ pub struct NewConversation {
     /// As the engine calls it. By default, the usual one of the engine in the settings, and without
     /// one the engine picks.
     pub model: Option<String>,
+    /// How much effort that model takes, as the engine calls the level. By default the engine picks.
+    pub effort: Option<String>,
     /// One that the engine offers, as it calls it. By default the engine's own.
     pub mode: Option<String>,
     /// What the person read about the mode of the settings, if they chose none. If the engine then
@@ -325,8 +346,8 @@ pub struct NewConversation {
     pub title: Option<String>,
     /// Any text that is new for each conversation a person wants. Asking twice with the same key
     /// makes one, so a client that got no reply can safely ask again. With another message, place,
-    /// engine, model, mode or workspace it is refused, and the refusal names the conversation that
-    /// is there.
+    /// engine, model, effort, mode or workspace it is refused, and the refusal names the
+    /// conversation that is there.
     pub key: Option<String>,
     /// The id of the work item that it works on. Only a person on Flab's page can say that.
     pub works_on: Option<String>,
@@ -361,6 +382,9 @@ pub enum NewPlace {
         /// if the settings name another one now, nothing starts.
         #[serde(default)]
         seen: Option<PathBuf>,
+        /// Go on without the commands that the product names to prepare the copy.
+        #[serde(default)]
+        unprepared: bool,
     },
     /// The person's own checkout.
     Folder {
@@ -378,6 +402,26 @@ pub enum NewPlace {
         seen: Option<PathBuf>,
     },
     Empty {},
+}
+
+/// How to go on with a private copy that isn't prepared.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChoosePreparing {
+    /// Without the commands.
+    #[serde(default)]
+    pub without: bool,
+}
+
+/// What became of that choice.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "result", rename_all = "snake_case")]
+pub enum Chosen {
+    Goes,
+    /// The product's commands aren't allowed as they are now, so a person has to allow them first.
+    Asks {
+        prepare: Preparing,
+    },
 }
 
 /// Where a conversation about a product could work, or without one in the Flab repository.
@@ -403,6 +447,12 @@ pub struct Where {
     /// Why there can't be a private copy.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub no_copy: Option<String>,
+    /// The branches that a private copy can start from, besides what the checkout is on.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<StartBranch>,
+    /// What would prepare a private copy, and whether a person allowed it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prepare: Option<Preparing>,
     /// The conversations that work in the folder itself, or can at any moment.
     pub in_folder: Vec<ConversationSummary>,
     /// What a harness would start or use from this repository without asking, by its files as they
@@ -464,6 +514,9 @@ pub struct NewMessage {
     pub pictures: Vec<String>,
     /// As in [`NewConversation`].
     pub key: Option<String>,
+    /// If a turn works, add the message to it. Without this, or if the engine can't do that, it waits
+    /// for the end of the turn. Then [`Waiting::why`] says why.
+    pub add: bool,
 }
 
 /// An answer to an open request for permission or to a form.
@@ -511,6 +564,9 @@ pub struct ChangeConversation {
     /// and the engine goes on with what it has.
     #[serde(default, deserialize_with = "given")]
     pub model: Option<Option<String>>,
+    /// How much effort the model takes, from the next message on, as the engine calls the level. It is
+    /// for the model that is given with it, or for the one before. Another model takes it back.
+    pub effort: Option<String>,
     /// How much the engine does without a question, from the next message on, as it calls it.
     pub mode: Option<String>,
     /// The id of a message that waits.
@@ -983,6 +1039,17 @@ impl Core {
 
     /// Where a conversation about this product could work, and what would go along.
     pub async fn place_of(&self, product: &str, repository: Option<&str>) -> Result<Where> {
+        self.place_from(product, repository, None).await
+    }
+
+    /// The same for a private copy that starts from the commit `from` and not from the one that
+    /// the checkout is on.
+    pub(crate) async fn place_from(
+        &self,
+        product: &str,
+        repository: Option<&str>,
+        from: Option<&str>,
+    ) -> Result<Where> {
         let settings = self.settings()?;
         let product = settings.product(product)?;
         let (repository, folder) = settings.one_repository_of(&product, repository)?;
@@ -1003,8 +1070,15 @@ impl Core {
             Some(checkout) => (Some(checkout.commit), checkout.changed, checkout.included),
             None => (None, Vec::new(), Vec::new()),
         };
-        let starts = repository_starts(harness::repositories(), &folder, commit.as_deref()).await;
+        let from = match from {
+            Some(from) => Some(git::resolve(&folder, from).await?),
+            None => commit.clone(),
+        };
+        let starts = repository_starts(harness::repositories(), &folder, from.as_deref()).await;
+        let branches = git::start_branches(&folder).await.unwrap_or_default();
         Ok(Where {
+            branches,
+            prepare: self.preparing(&product, repository, &folder),
             starts,
             begins,
             repository: repository.to_owned(),
@@ -1064,6 +1138,8 @@ impl Core {
         let (commit, changed) = checkout.map(|one| (one.commit, one.changed)).unzip();
         let starts = repository_starts(harness::repositories(), &folder, commit.as_deref()).await;
         Ok(Where {
+            branches: Vec::new(),
+            prepare: None,
             starts,
             begins,
             repositories: Vec::new(),
@@ -1217,23 +1293,70 @@ impl Core {
             Some(model) => Some(checked_model(model)?),
             None => settings.model_for(engine, &chosen),
         };
+        let place = self.place(&settings, new).await?;
         Ok(talk::Conversation {
+            prepare: self.preparation_for(new, &place).await?,
             id: id.to_owned(),
             at: Timestamp::now(),
             by: Some(by.clone()),
             product: new.product.clone(),
-            place: self.place(&settings, new).await?,
+            place,
             automation: None,
             engine: talk::Engine {
                 name: engine.to_owned(),
                 command: command.clone(),
                 model,
+                effort: checked_effort(new.effort.as_deref())?,
                 mode: new.mode.clone(),
                 shown_mode: new.shown_mode.clone(),
             },
             makes: new.makes.clone(),
             asked: Some(asked(new)),
         })
+    }
+
+    /// What runs in a new private copy before the first turn. Refused while a person hasn't
+    /// allowed it, unless the conversation is to go on without it.
+    async fn preparation_for(
+        &self,
+        new: &NewConversation,
+        place: &Place,
+    ) -> Result<Option<Preparation>> {
+        let (
+            Some(product),
+            Place::Copy {
+                repository: top,
+                commit,
+                ..
+            },
+        ) = (&new.product, place)
+        else {
+            return Ok(None);
+        };
+        let (repository, skips) = match &new.place {
+            Some(NewPlace::Copy {
+                repository,
+                unprepared,
+                ..
+            }) => (repository.as_deref(), *unprepared),
+            _ => (None, false),
+        };
+        if skips {
+            return Ok(None);
+        }
+        let (product, _, folder) = self.product_folder(product, repository)?;
+        let Some(mut preparation) = self.preparation(&product, &folder)? else {
+            return Ok(None);
+        };
+        // The commands run what is in the repository, and this may be somebody else's.
+        if !git::is_own(top, commit).await {
+            preparation.ask = Some(
+                "this commit is on none of your own branches, so the commands would run what \
+                 somebody else may have written"
+                    .to_owned(),
+            );
+        }
+        Ok(Some(preparation))
     }
 
     async fn place(&self, settings: &Settings, new: &NewConversation) -> Result<Place> {
@@ -1259,6 +1382,7 @@ impl Core {
             taken: Vec::new(),
             included: None,
             seen: None,
+            unprepared: false,
         };
         let (repository, commit, taken, included, seen) = match new.place.clone().unwrap_or(copy) {
             NewPlace::Empty {} => return Ok(Place::Empty),
@@ -1278,6 +1402,7 @@ impl Core {
                 taken,
                 included,
                 seen,
+                unprepared: _,
             } => (repository, commit, taken, included, seen),
         };
         let (name, folder) = settings.one_repository_of(&product, repository.as_deref())?;
@@ -1309,7 +1434,7 @@ impl Core {
         })
     }
 
-    /// Another message. If something works, it waits for the end of the turn.
+    /// Another message. If a turn works, it is added to it or waits for its end, as the person says.
     pub async fn write_message(
         &self,
         id: &str,
@@ -1321,7 +1446,12 @@ impl Core {
         along::check_message(&new.text, &new.along)?;
         let dir = self.conversation_folder(id)?;
         let pictures = self.pictures_for(&new.pictures, Some(&dir))?;
-        let wanted = vec![message(new.text, new.along, about_pictures(&pictures))];
+        let wanted = vec![What::Message {
+            text: new.text,
+            along: new.along,
+            pictures: about_pictures(&pictures),
+            add: new.add,
+        }];
         let key = new.key.as_deref();
         let said = self.say_with(id, key, &wanted, pictures, by).await?;
         if said.into_iter().map(|said| said.what).ne(wanted) {
@@ -1360,22 +1490,34 @@ impl Core {
         let mut tries = 0;
         let taken_back = loop {
             tries += 1;
-            let waiting = if stop.send {
-                Vec::new()
+            let (waiting, adding) = if stop.send {
+                Default::default()
             } else {
-                self.waiting(id)?
+                let look = talk::Watch::default().look(&self.conversation_folder(id)?)?;
+                (look.waiting, look.adding)
             };
             let mut all = vec![What::Stop { turn: stop.turn }];
-            let take_back = |one: &Waiting| What::TakeBack {
+            // One that is on its way never goes out later, if the turn doesn't take it.
+            let back = waiting.iter().chain(&adding);
+            all.extend(back.map(|one| What::TakeBack {
                 message: one.id.clone(),
-            };
-            all.extend(waiting.iter().map(take_back));
+            }));
             match self.say(id, None, &all, by).await {
                 Ok(_) => break waiting,
                 // One of them went out since then, or somebody took it back.
-                Err(Error::Conflict(_)) if tries < 3 && !waiting.is_empty() => {}
+                Err(Error::Conflict(_)) if tries < 3 && all.len() > 1 => {}
                 Err(error) => return Err(error),
             }
+        };
+        // One can have gone into the turn in the moment before. Its entry says what became of it.
+        let taken_back = if taken_back.is_empty() {
+            Vec::new()
+        } else {
+            let sent = talk::Watch::default()
+                .look(&self.conversation_folder(id)?)?
+                .sent;
+            let back = taken_back.into_iter().filter(|one| !sent.contains(&one.id));
+            back.filter_map(waiting_of).collect()
         };
         Ok(Stopping {
             conversation: self.after(id).await?,
@@ -1394,11 +1536,12 @@ impl Core {
             let others = (
                 &change.title,
                 &change.model,
+                &change.effort,
                 &change.mode,
                 &change.take_back,
                 &change.forget,
             );
-            if others != (&None, &None, &None, &None, &None) {
+            if others != (&None, &None, &None, &None, &None, &None) {
                 let message = "change `works_on` alone, and the rest with another request";
                 return Err(Error::Invalid(message.to_owned()));
             }
@@ -1412,8 +1555,10 @@ impl Core {
             None => Vec::new(),
         };
         taken_back.retain(|one| Some(&one.id) == change.take_back.as_ref());
-        // Another model or mode can be what a message needs that couldn't be sent.
-        let tries_again = change.model.is_some() || change.mode.is_some();
+        // Another model, effort or mode can be what a message needs that couldn't be sent.
+        let tries_again =
+            change.model.is_some() || change.effort.is_some() || change.mode.is_some();
+        let effort = checked_effort(change.effort.as_deref())?;
         let model = match change.model {
             Some(Some(model)) => Some(Some(checked_model(&model)?)),
             model => model,
@@ -1421,14 +1566,15 @@ impl Core {
         let all = [
             change.title.map(|title| What::Title { title }),
             model.map(|model| What::Model { model }),
+            effort.map(|effort| What::Effort { effort }),
             change.mode.map(|mode| What::Mode { mode }),
             change.take_back.map(|message| What::TakeBack { message }),
             change.forget.map(|answer| What::Forget { answer }),
         ];
         let all: Vec<_> = all.into_iter().flatten().collect();
         if all.is_empty() {
-            let message =
-                "give a `title`, a `model`, a `mode`, `take_back`, `forget` or `works_on`";
+            let message = "give a `title`, a `model`, an `effort`, a `mode`, `take_back`, `forget` \
+                 or `works_on`";
             return Err(Error::Invalid(message.to_owned()));
         }
         self.say(id, None, &all, by).await?;
@@ -1505,6 +1651,66 @@ impl Core {
         self.after(id).await
     }
 
+    /// Runs the commands that prepare the private copy, as the product names them now, or goes on
+    /// without them. Only for a conversation that waits for one of the two.
+    pub async fn prepare_copy(
+        &self,
+        id: &str,
+        choice: ChoosePreparing,
+        by: &Asker,
+    ) -> Result<Chosen> {
+        if by.who != Who::Person {
+            let message = "only a person can choose that, on Flab's page";
+            return Err(Error::NotAllowed(message.to_owned()));
+        }
+        let run = if choice.without {
+            None
+        } else {
+            let conversation = self.conversation(id)?;
+            let place = conversation.more.map(|more| more.place);
+            let (
+                Some(product),
+                Some(Place::Copy {
+                    repository: top, ..
+                }),
+            ) = (conversation.summary.product, place)
+            else {
+                let message = "this conversation has no private copy of a product";
+                return Err(Error::Invalid(message.to_owned()));
+            };
+            match self.preparing_of(&product, &top)? {
+                Some(preparing) if !preparing.allowed => {
+                    return Ok(Chosen::Asks { prepare: preparing });
+                }
+                // Nothing if the product names none any more.
+                preparing => preparing.map(|preparing| preparing.preparation()),
+            }
+        };
+        self.say(id, None, &[What::Prepare { run }], by).await?;
+        self.after(id).await?;
+        Ok(Chosen::Goes)
+    }
+
+    /// What prepares a copy of the repository at `top`, as the product names it now.
+    fn preparing_of(&self, product: &str, top: &Path) -> Result<Option<Preparing>> {
+        let settings = self.settings()?;
+        let product = settings.product(product)?;
+        for name in &product.repositories {
+            let (_, folder) = settings.one_repository_of(&product, Some(name))?;
+            let within = folder
+                .canonicalize()
+                .is_ok_and(|folder| folder.starts_with(top));
+            if within {
+                return Ok(self.preparing(&product, name, folder));
+            }
+        }
+        Err(Error::Conflict(format!(
+            "no repository of `{}` is in {} any more",
+            product.name,
+            top.display()
+        )))
+    }
+
     pub(crate) async fn after(&self, id: &str) -> Result<Conversation> {
         let begun = self.have_runner(id).await;
         begun.map_err(|error| {
@@ -1538,7 +1744,7 @@ impl Core {
 }
 
 /// The Flab repository as a full path without links, if it is there.
-fn flab_folder_of(settings: &Settings) -> Result<PathBuf> {
+pub(crate) fn flab_folder_of(settings: &Settings) -> Result<PathBuf> {
     let folder = settings.flab_folder().ok_or_else(|| {
         let message = "Flab doesn't know your Flab repository yet. Choose one on Flab's page, or \
                        write `flab_repository` into settings.json";
@@ -1588,6 +1794,7 @@ fn waiting_of(said: Said) -> Option<Waiting> {
             text,
             along,
             pictures,
+            add,
         } => Some(Waiting {
             id: said.id,
             at: said.at,
@@ -1595,6 +1802,8 @@ fn waiting_of(said: Said) -> Option<Waiting> {
             text,
             along,
             pictures,
+            add,
+            why: None,
         }),
         _ => None,
     }
@@ -1609,6 +1818,7 @@ fn message(text: String, along: Vec<Card>, pictures: Vec<Picture>) -> What {
         text,
         along,
         pictures,
+        add: false,
     }
 }
 
@@ -1623,27 +1833,49 @@ fn asked(new: &NewConversation) -> Value {
             taken,
             included,
             seen,
-        } => json!({
-            "type": "copy",
-            "repository": repository,
-            "commit": commit,
-            "taken": sorted(taken),
-            "included": included.as_deref().map(sorted),
-            "seen": seen,
-        }),
+            unprepared,
+        } => {
+            let mut copy = json!({
+                "type": "copy",
+                "repository": repository,
+                "commit": commit,
+                "taken": sorted(taken),
+                "included": included.as_deref().map(sorted),
+                "seen": seen,
+            });
+            // Only if it is so, to keep what was asked before this choice the same.
+            if *unprepared {
+                copy["unprepared"] = true.into();
+            }
+            copy
+        }
         NewPlace::Folder { repository, seen } => {
             json!({"type": "folder", "repository": repository, "seen": seen})
         }
         NewPlace::Flab { seen } => json!({"type": "flab", "seen": seen}),
         NewPlace::Empty {} => json!({"type": "empty"}),
     });
-    json!({
+    let mut asked = json!({
         "place": place,
         "engine": new.engine,
         "model": new.model,
         "mode": new.mode,
         "workspace": new.workspace,
-    })
+    });
+    // Conversations from before there was a choice don't say it.
+    if let Some(effort) = &new.effort {
+        asked["effort"] = effort.as_str().into();
+    }
+    asked
+}
+
+fn checked_effort(effort: Option<&str>) -> Result<Option<String>> {
+    match effort {
+        Some(effort) if !is_model(effort) => Err(Error::Invalid(
+            "an `effort` is the engine's name for a level, on one line".to_owned(),
+        )),
+        effort => Ok(effort.map(str::to_owned)),
+    }
 }
 
 fn used_before(id: &str) -> Error {
@@ -1704,6 +1936,7 @@ pub(crate) fn read(
                 came: None,
                 beginning: None,
                 failed: None,
+                limit: None,
                 held: None,
                 mark: 0,
                 answered: None,
@@ -1729,16 +1962,23 @@ pub(crate) fn read(
     let Look {
         about,
         key,
-        waiting,
+        mut waiting,
+        mut why_they_wait,
+        adding,
+        sent: _,
         report,
         beginning,
         // Only a notification needs it, and asks for it then.
         named: _,
     } = look;
+    waiting.extend(adding);
+    waiting.sort_by_key(|said| said.at);
     let waiting = waiting
         .into_iter()
         .filter_map(waiting_of)
         .map(|one| Waiting {
+            why: why_they_wait.remove(&one.id),
+            add: one.add,
             id: one.id,
             at: one.at,
             by: one.by,
@@ -1783,6 +2023,7 @@ pub(crate) fn read(
         came: report.came,
         beginning,
         failed: report.failed,
+        limit: report.limit,
         held: report.held,
         mark: report.mark,
         answered: report.answered,
@@ -1806,6 +2047,8 @@ pub(crate) fn read(
         reason: report.reason,
         turn: report.turn,
         chosen_model: report.chosen_model,
+        effort: report.effort,
+        chosen_effort: report.chosen_effort,
         chosen_mode: report.chosen_mode,
         shown_mode: report.shown_mode,
         waiting: waiting.collect(),
@@ -1813,6 +2056,7 @@ pub(crate) fn read(
         allowed: report.allowed,
         place: report.place,
         base: report.base,
+        unprepared: report.unprepared,
         branches: report.branches,
         unsure: report.unsure,
         unread: report.unread,

@@ -7,14 +7,15 @@ use std::path::{Path, PathBuf};
 
 use agent_client_protocol as acp;
 use agent_client_protocol::v1::schema::{InitializeResponse, Meta};
-use flab_claude::{CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION, LIMIT};
+use flab_claude::{CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION, LIMIT, STEER};
 use jiff::Timestamp;
 use serde_json::Value;
 
 use super::{
-    BuiltIn, CANT_DELETE, CONTINUE_SESSION, Check, Checking, DELETE_SESSION, Description, Harness,
-    Holder, Installed, LONGEST_NAME, LONGEST_VERSION, Limit, ListSwitch, RepositoryFiles,
-    SAY_IF_WORKING, SHOW_AGENTS, TAKE_PICTURES, TELL_LIMITS, TELL_SUMMARIES, Theirs,
+    ADD_TO_TURN, BuiltIn, CANT_DELETE, CONTINUE_SESSION, Check, Checking, DELETE_SESSION,
+    Description, Harness, Holder, Installed, LONGEST_NAME, LONGEST_VERSION, Limit, ListSwitch,
+    RepositoryFiles, SAY_IF_WORKING, SHOW_AGENTS, TAKE_BACK_ADDED, TAKE_PICTURES, TELL_LIMITS,
+    TELL_SUMMARIES, Theirs,
 };
 use crate::models::shown;
 use crate::talk::ContextUse;
@@ -92,7 +93,13 @@ impl Harness for Claude {
         // It names a limit only for a subscription. With an API key there are only the words of the
         // error.
         known.set(TELL_LIMITS, Ok(()));
+        known.set(ADD_TO_TURN, Ok(()));
+        known.set(TAKE_BACK_ADDED, Ok(()));
         known
+    }
+
+    fn steering(&self) -> Option<&'static str> {
+        Some(STEER)
     }
 
     /// The name and version there are the adapter's. Those of Claude Code come with the session.

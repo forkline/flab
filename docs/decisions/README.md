@@ -10,6 +10,7 @@ There is one record for each topic, and a large topic has up to three. A record 
 | --- | --- |
 | 0001 | [Flab runs factories itself, as one Rust program with a page in the browser, and daily work comes first](0001-flab-runs-factories.md) |
 | 0002 | [A small core, and everything else is an extension](0002-small-core.md) |
+| 0110 | [A terminal is a part of Flab, and it ends only the shell that it started](0110-a-terminal-is-a-part-of-flab.md) |
 | 0102 | [A first start has no tour: empty places, a page to set up, and a conversation that you start](0102-first-start-without-a-tour.md) |
 | 0107 | [Flab is under the MIT licence and comes through npm as `@forkline/flab`](0107-distribution-name-and-licence.md) |
 | 0108 | [Flab opens in a window of its own, which is a second program that can only show it](0108-the-desktop-app.md) |
@@ -130,7 +131,7 @@ There was one record for each choice once. These were folded into the record of 
 | 0023 | [0012](0012-record-before-acting.md#the-core-keeps-no-state-in-memory) |
 | 0024 | [0018](0018-layouts-and-themes.md#how-it-reaches-a-tool) |
 | 0025 | [0012](0012-record-before-acting.md#what-is-synced-to-the-device) |
-| 0026 | [0014](0014-isolated-tools.md#a-tool-passes-on-ctrlk-and-only-while-it-has-the-keyboard) |
+| 0026 | [0014](0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change) |
 | 0029 | [0028](0028-shape-of-blocks.md#charts-group-colours-and-markdown) |
 | 0030 | [0027](0027-signing-in-a-page.md#who-asked) |
 | 0033 | [0017](0017-tools-communicate-through-flab.md#when-something-a-tool-has-read-is-different-its-watch-runs-again) |

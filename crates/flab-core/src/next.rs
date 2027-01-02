@@ -287,6 +287,7 @@ impl Core {
             },
             along: Vec::new(),
             pictures: Vec::new(),
+            add: false,
         }];
         let said = self.say(id, Some(&key), &all, by).await?;
         let message = said.into_iter().next().map(|said| said.id);

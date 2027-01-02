@@ -60,13 +60,15 @@ pub use note::{
 };
 pub use plan::{Does, Plan, PlanRoute, PlanStage, read_plan};
 pub use problem::{Problem, closest};
-pub use product::{Automation, Check, Declared, FactoryVersion, Overlap, Product, Trigger};
+pub use product::{
+    Automation, Check, Declared, FactoryVersion, Overlap, Prepare, Product, Trigger,
+};
 pub use query::{
     BlockChoice, Choices, Column, FieldChoice, Group, Holds, KindChoice, MOST_ROWS, Measure, Note,
     NotePart, Only, Options, Panel, Query, RUN_STATES, Rule, Show, Since, SinceSaid, Step, choices,
     fields_of, input_of, since_field,
 };
-pub use secret::{hidden_in_line, secret_in_line};
+pub use secret::{hidden_in_line, is_private_name, secret_in_line};
 pub use setting::{
     LONGEST_SETTING_VALUE, MOST_TOOL_SETTINGS, ToolSetting, check_setting_value,
     warning_about_value,

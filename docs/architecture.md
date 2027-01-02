@@ -29,6 +29,8 @@
 
 **Window.** `flab-app`, a program of its own that only shows Flab's page. `flab` opens it, and a server without a desktop does without it. It uses the Flab that runs, or starts one and stops it with the last window. See [0108](decisions/0108-the-desktop-app.md).
 
+**Terminal.** Your own shell in the folder of a conversation. A part of Flab and never a tool, and only your own page reaches it. It ends with the core, and closing it ends only that shell. Its screen comes with the page, and is loaded only when somebody opens one. See [0110](decisions/0110-a-terminal-is-a-part-of-flab.md).
+
 **Recovery screen.** The one built-in UI, plain HTML at `/recovery` that needs no script and no file of the page. When an extension or the page breaks, you can still answer what asks you, stop what runs, read your evidence, turn an extension or a workspace off and see its last change. `flab serve --safe` loads only what comes with Flab. See [0105](decisions/0105-the-recovery-screen.md).
 
 What Flab knows about one engine is in the runner, in one file for each. The core and the terminal ask that file, and the page asks the core. None of them asks for a name. Each also describes itself: what it can do, what it can't and why. It asks the installed program for its version and whether somebody is signed in. What takes a server of the engine to answer waits for a press. See [0007](decisions/0007-acp-for-engines.md#a-harness-describes-itself).

@@ -42,6 +42,9 @@ pub struct Settings {
     pub task_lists: Option<bool>,
     /// Whether a notification of the desktop says that a conversation waits. Without it, it does.
     pub notifications: Option<bool>,
+    /// The keys of Flab's actions that a person changed. Only the page reads them, and it ignores
+    /// what it can't use, so anything fits here.
+    pub keys: serde_json::Value,
     /// The file these came from.
     #[serde(skip)]
     file: PathBuf,

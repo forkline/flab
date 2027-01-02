@@ -15,9 +15,9 @@ use serde_json::{Value, json};
 use tokio::process::Command;
 
 use super::{
-    BuiltIn, Check, Checking, Description, Harness, Holder, LONGEST_VERSION, Limit, ListCalls,
-    ListSwitch, SAY_IF_WORKING, SHOW_AGENTS, SigningIn, TELL_LIMITS, TELL_SUMMARIES, Theirs,
-    is_summary, plan_in,
+    ADD_TO_TURN, BuiltIn, Check, Checking, Description, Harness, Holder, LONGEST_VERSION, Limit,
+    ListCalls, ListSwitch, SAY_IF_WORKING, SHOW_AGENTS, SigningIn, TAKE_BACK_ADDED, TELL_LIMITS,
+    TELL_SUMMARIES, Theirs, is_summary, plan_in,
 };
 use crate::models::shown;
 use crate::talk::{ContextUse, Tasks};
@@ -37,6 +37,8 @@ const TAKEN_SIZE: u64 = 200_000;
 /// that to a client that doesn't announce ACP's `session.compaction`, as records from before have
 /// it.
 const COMPACTION: &str = "opencode/compaction";
+/// It adds something to the turn that is going on.
+const STEERING: &str = "_session/steering";
 /// The versions that Flab was tried with. See experiment 96.
 const TRIED: [&str; 1] = ["2.6.6"];
 /// How long a session waits for its engine to list Flab's operations. OpenCode 2.6.6 took 6.4 s to
@@ -131,6 +133,15 @@ impl Harness for OpenCode {
         description.set(SAY_IF_WORKING, steers.then_some(()).ok_or(why));
         description.set(TELL_SUMMARIES, Ok(()));
         description.set(TELL_LIMITS, Ok(()));
+        let why = "this OpenCode doesn't announce that it takes a message into a running turn";
+        description.set(ADD_TO_TURN, steers.then_some(()).ok_or(why));
+        let why = "OpenCode keeps an added message after “Stop”, and the model gets it with the next \
+                   message";
+        description.set(TAKE_BACK_ADDED, Err(why));
+    }
+
+    fn steering(&self) -> Option<&'static str> {
+        Some(STEERING)
     }
 
     /// Two things differ from ACP's way. A model can have exactly the size that OpenCode takes
@@ -241,7 +252,7 @@ impl Harness for OpenCode {
     fn question(&self, session: &str) -> Option<(&'static str, Value)> {
         let nothing = json!({"type": "image", "mimeType": "image/png", "data": ""});
         let params = json!({"sessionId": session, "prompt": [nothing]});
-        Some(("_session/steering", params))
+        Some((STEERING, params))
     }
 
     fn answer(&self, answer: acp::Result<Value>) -> Option<bool> {

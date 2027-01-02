@@ -31,6 +31,7 @@ impl Chat {
 
     pub fn with(bench: Bench, command: Vec<String>, model: Option<&str>, place: Place) -> Self {
         let about = Conversation {
+            prepare: None,
             id: "c1".into(),
             at: "2026-12-24T10:00:00Z".parse().unwrap(),
             by: Some(Asker::page(None)),
@@ -43,6 +44,7 @@ impl Chat {
                 name: "test".into(),
                 command,
                 model: model.map(str::to_owned),
+                effort: None,
                 mode: None,
                 shown_mode: None,
             },
@@ -74,6 +76,7 @@ impl Chat {
             text,
             along,
             pictures,
+            add: false,
         };
         self.try_say(what).unwrap().id
     }
@@ -112,13 +115,13 @@ impl Chat {
     }
 
     /// What survives in the scripted engine.
-    fn engine(&self) -> Value {
+    pub fn engine(&self) -> Value {
         let session = fs::read(self.bench.path("session.json")).unwrap();
         serde_json::from_slice(&session).unwrap()
     }
 
     /// The prompts that arrived, and how often the session was loaded.
-    fn arrived(&self) -> (Vec<String>, u64) {
+    pub fn arrived(&self) -> (Vec<String>, u64) {
         let engine = self.engine();
         let prompts = serde_json::from_value(engine["prompts"].clone()).unwrap();
         (prompts, engine["loads"].as_u64().unwrap())
@@ -863,6 +866,7 @@ fn a_line_from_a_newer_flab_is_ignored_and_the_same_key_counts_once() {
             text,
             along,
             pictures: Vec::new(),
+            add: false,
         }];
         talk::say(&chat.dir(), &Asker::command(), Some("k1"), what).unwrap()
     };
@@ -882,6 +886,7 @@ fn a_line_from_a_newer_flab_is_ignored_and_the_same_key_counts_once() {
         text: " \n".into(),
         along: Vec::new(),
         pictures: Vec::new(),
+        add: false,
     };
     assert!(chat.try_say(empty).is_err());
 }
@@ -944,6 +949,7 @@ fn a_delete_has_the_engine_delete_the_sessions_of_this_conversation_and_no_other
         text: "Late".into(),
         along: Vec::new(),
         pictures: Vec::new(),
+        add: false,
     };
     for what in [title, message, What::Delete {}] {
         let error = chat.try_say(what).unwrap_err().to_string();

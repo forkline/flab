@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { resize } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { atThree, limited, summary, withClaudeAtItsLimit } from './limits.ts'
-import { openTalk, talk, write } from './talking.ts'
+import { openTalk, rowOf, talk, write } from './talking.ts'
 
 // So that the person's clock is the one in which a time is written here.
 test.use({ locale: 'en-GB' })
@@ -52,6 +52,7 @@ test('a limit with a time is said in your own clock, and your message stays unse
 
   const check = async () => {
     await expect(line(page, 'Limit until 15:00')).toBeVisible()
+    await expect(rowOf(page, 'How do we round?')).toContainText('Limit until 15:00')
     await expect(talk(page).getByRole('article').getByText('How do we round?')).toBeVisible()
     // The line says it, so no other line says that it failed.
     await expect(talk(page).getByText(/^It failed/)).toHaveCount(0)
@@ -77,5 +78,6 @@ test('a limit without a time only says that it is reached', async ({ page, creat
   await openTalk(page, bench)
   await write(page, 'How do we round?')
   await expect(line(page, 'Limit reached')).toBeVisible()
+  await expect(rowOf(page, 'How do we round?')).toContainText('Limit reached')
   await expect(talk(page).getByText(/^It failed/)).toHaveCount(0)
 })

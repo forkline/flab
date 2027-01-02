@@ -12,21 +12,21 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use flab_fake_model::{RETRY_AFTER, Reply};
 use flab_runner::Description;
 use flab_runner::harness::{
-    CHOOSE_MODE, CHOOSE_MODEL, CONTINUE_SESSION, DELETE_SESSION, Holder, LIST_TASKS,
-    SAY_IF_WORKING, SHOW_AGENTS, TAKE_PICTURES, TELL_LIMITS, TELL_SUMMARIES,
+    ADD_TO_TURN, CHOOSE_MODE, CHOOSE_MODEL, CONTINUE_SESSION, DELETE_SESSION, Holder, LIST_TASKS,
+    SAY_IF_WORKING, SHOW_AGENTS, TAKE_BACK_ADDED, TAKE_PICTURES, TELL_LIMITS, TELL_SUMMARIES,
 };
 use flab_runner::talk::{Choice, State, What};
 use jiff::Timestamp;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use crate::bench::{Chat, Harness, StartMode, folder, until};
+use crate::bench::{Chat, Harness, Running, StartMode, folder, until};
 
 /// Gets what the description says: it can, or it can't for this reason.
 type Check = fn(&Case, Result<(), &str>) -> Result<(), String>;
 
 /// By the names that the descriptions use. An operation of a description without a line here fails.
-const CHECKS: [(&str, Check); 10] = [
+const CHECKS: [(&str, Check); 12] = [
     (CONTINUE_SESSION, continue_session),
     (DELETE_SESSION, delete_session),
     (SAY_IF_WORKING, say_if_working),
@@ -37,6 +37,8 @@ const CHECKS: [(&str, Check); 10] = [
     (LIST_TASKS, list_tasks),
     (TELL_SUMMARIES, tell_summaries),
     (TELL_LIMITS, tell_limits),
+    (ADD_TO_TURN, add_to_turn),
+    (TAKE_BACK_ADDED, take_back_added),
 ];
 
 /// A red square of 16 pixels, and the same as a request names it.
@@ -437,6 +439,84 @@ fn say_if_working(case: &Case, can: Result<(), &str>) -> Result<(), String> {
             )
         }
     }
+}
+
+/// What somebody writes while the agent works, and words that stand for it in a request.
+const ALSO: &str = "And mind the blue door.";
+
+/// How often the model got those words in its latest request.
+fn got_it(chat: &Chat) -> usize {
+    let latest = chat.model().requests().pop().unwrap_or_default();
+    latest["messages"].to_string().matches(ALSO).count()
+}
+
+/// A turn that waits for a yes, and a message that is to be added to it. Returns the request, which
+/// the message didn't answer.
+fn adding(chat: &Chat, runner: &mut Running) -> Result<String, String> {
+    chat.message("Write the file.")?;
+    chat.wait(runner, "a question", || Ok(!chat.look()?.open.is_empty()))?;
+    chat.add(ALSO)?;
+    chat.wait(runner, "the message to be added or to wait", || {
+        let waits = !chat.why_they_wait()?.is_empty();
+        Ok(waits || !chat.events("message.added").is_empty())
+    })?;
+    let open = chat.look()?.open;
+    require(
+        open.len() == 1,
+        format!("{} questions are open", open.len()),
+    )?;
+    Ok(open[0].id.clone())
+}
+
+/// A message goes into the turn that is going on: the model gets it once, and the turn has one end.
+fn add_to_turn(case: &Case, can: Result<(), &str>) -> Result<(), String> {
+    let write = (case.harness.shell)("echo one > one.txt");
+    let chat = Chat::new(case.harness, [write, text("Both."), text("Again.")])?;
+    let mut runner = chat.runner()?;
+    let request = adding(&chat, &mut runner)?;
+    if let Err(reason) = can {
+        let why = chat.why_they_wait()?;
+        return require(why == [reason], format!("it waits because of {why:?}"));
+    }
+    let answer = Choice::Once;
+    chat.say(What::Answer { request, answer })?;
+    chat.turn(&mut runner)?;
+    let times = got_it(&chat);
+    require(
+        times == 1,
+        format!("the model got the message {times} times"),
+    )?;
+    let (ends, sent) = (chat.events("turn.ended"), chat.events("message.sending"));
+    require(
+        (ends.len(), sent.len()) == (1, 1),
+        "it began a turn of its own",
+    )?;
+    require(
+        chat.files().join("one.txt").exists(),
+        "the turn didn't go on",
+    )
+}
+
+/// After "Stop", the model never gets a message that it hadn't got. Where that is denied, it gets it
+/// with the next one, and the record said so before.
+fn take_back_added(case: &Case, can: Result<(), &str>) -> Result<(), String> {
+    let write = (case.harness.shell)("echo one > one.txt");
+    let chat = Chat::new(case.harness, [write, text("Next."), text("Again.")])?;
+    let mut runner = chat.runner()?;
+    adding(&chat, &mut runner)?;
+    chat.stop(&mut runner)?;
+    let became = chat.became()?;
+    chat.message("Go on.")?;
+    chat.turn(&mut runner)?;
+    let times = got_it(&chat);
+    let expected = match can {
+        Ok(()) => ("taken_back", 0),
+        Err(_) => ("kept", 1),
+    };
+    require(
+        (became.as_str(), times) == expected,
+        format!("the record says {became:?}, and the model got it {times} times"),
+    )
 }
 
 /// The list that the model sets is the conversation's, and an empty one takes it away. Where the
