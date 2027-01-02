@@ -1,7 +1,7 @@
 /** "Done" opens the next conversation, and the magnifier finds one in the list. */
 import type { Page } from '@playwright/test'
 import { command, slot } from '../flab.ts'
-import { expectReadable, } from '../look.ts'
+import { expectReadable } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
 import { field, openList, openTalk, rowOf, talk, talks } from './talking.ts'
