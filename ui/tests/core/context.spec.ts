@@ -1,9 +1,9 @@
-/** How full the context of a conversation is, and what the commands of its engine do. */
+/** How full the context of a conversation is. */
 import type { Locator, Page } from '@playwright/test'
 import { resize } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { Bench, type Turns } from './bench.ts'
-import { line, offers, unsure, uses, whatTheyDo } from './contexts.ts'
+import { line, unsure, uses } from './contexts.ts'
 import { withModels } from './setup-states.ts'
 import {
   asked,
@@ -22,23 +22,6 @@ import {
   talk,
   write,
 } from './talking.ts'
-
-/**
- * How many pixels of its height nobody can see. The browser takes the part in view in whole pixels,
- * and lines of text can end between two. So something that is wholly there can miss less than one.
- */
-const hiddenHeight = (what: Locator) =>
-  what.evaluate(
-    (element) =>
-      new Promise<number>((done) => {
-        const observer = new IntersectionObserver(([seen]) => {
-          if (!seen) return
-          observer.disconnect()
-          done((1 - seen.intersectionRatio) * seen.boundingClientRect.height)
-        })
-        observer.observe(element)
-      }),
-  )
 
 const sizes = [
   [1280, 800],
@@ -245,64 +228,4 @@ test('the line gives way to an approval, whose buttons stay in view', async ({ p
   }
   await click(page, 'Allow once')
   await expect(line(page)).toBeVisible()
-})
-
-const long = 'Looks at every file that was changed, one after the other. '.repeat(8).trim()
-
-test('the list says what each command does, in words that are not Flab’s, also with the keyboard', async ({
-  page,
-  create,
-}) => {
-  const bench = await create()
-  engine(bench, [
-    [
-      { say: 'Hello.' },
-      offers([
-        { name: 'review', description: long },
-        { name: 'greet', description: '<b>Says</b> hello, see [this](https://example.com)' },
-        { name: 'constructor' },
-        { name: 'a-long-name-'.repeat(8), description: 'x'.repeat(400) },
-      ]),
-    ],
-  ])
-  await bench.serve()
-  await openTalk(page, bench)
-  await write(page, 'Hello')
-  await ended(bench, 1)
-  for (const [width, height] of sizes) {
-    await resize(page, { width, height })
-    await openChoice(page)
-    await expect(whatTheyDo(page)).toHaveAttribute('aria-expanded', 'false')
-    await expect(menu(page).getByRole('listitem')).toHaveCount(0)
-    await whatTheyDo(page).focus()
-    await page.keyboard.press('Enter')
-    await expect(whatTheyDo(page)).toHaveAttribute('aria-expanded', 'true')
-    await expect(whatTheyDo(page)).toBeInViewport({ ratio: 1 })
-    await expect(menu(page)).toContainText(
-      'The words are from OpenCode or from the repository, not from Flab.',
-    )
-    const items = menu(page).getByRole('listitem')
-    const whose = menu(page).getByText('not from Flab')
-    await expect(items).toHaveText([
-      `/review ${long}`,
-      '/greet <b>Says</b> hello, see [this](https://example.com)',
-      '/constructor It doesn’t say what this does.',
-      /^\/a-long-name-/,
-    ])
-    // Text only: nothing in it is a link or bold.
-    await expect(items.locator('a, b')).toHaveCount(0)
-    for (const item of await items.all()) {
-      await item.scrollIntoViewIfNeeded()
-      await expect(item).toBeInViewport()
-      // Whose words they are stays in view, however far down somebody reads.
-      await expect.poll(() => hiddenHeight(whose)).toBeLessThan(1)
-    }
-    expect(await menu(page).evaluate((list) => list.scrollWidth - list.clientWidth)).toBe(0)
-    // It chose nothing, and a press more closes it.
-    await page.keyboard.press('Enter')
-    await expect(items).toHaveCount(0)
-    await close(page)
-    await expect(choice(page)).toBeFocused()
-  }
-  await expect(talk(page).getByText('Hello.')).toBeVisible()
 })

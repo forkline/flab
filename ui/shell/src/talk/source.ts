@@ -18,7 +18,7 @@ export type { Card, Picture }
 
 /** A card for each thing that there is one for. */
 export type Carded =
-  | { result: 'done'; cards: Card[]; left_out: { ref: Ref; reason: string }[] }
+  | { result: 'done'; cards: Card[]; left_out: { ref?: Ref; reason: string }[] }
   | { result: 'refused' | 'unknown'; reason?: string | undefined }
 
 /** Where a conversation about a product could work, or in your Flab repository. See the core. */
@@ -74,6 +74,16 @@ export interface ChangedFile {
  * `seen` is the folder that the page shows. Flab only compares it, and begins nothing if its settings
  * name another one now.
  */
+/** The folder of a conversation, or that of a product for a new one. Without any, your Flab repository. */
+export type FilesIn = { conversation: string } | { product: string; repository: string } | object
+
+export interface FoundFiles {
+  /** Their paths from the folder, the best ones first. */
+  files: string[]
+  /** Others fit too. */
+  more: boolean
+}
+
 export type NewPlace =
   | {
       type: 'copy'
@@ -98,6 +108,8 @@ export interface NewTalk {
   engine?: string | undefined
   /** As the engine calls it. By default, the usual one of the engine. */
   model?: string | undefined
+  /** How much effort it takes, as the engine calls the level. Without one, the engine picks. */
+  effort?: string | undefined
   /** As the engine calls it. By default, the one of the engine's own settings. */
   mode?: string | undefined
   /** What the field said about it, if the person chose none. The message waits if that was wrong. */
@@ -108,8 +120,6 @@ export interface NewTalk {
   key: string
   /** The id of the work item that it works on, which the person sees before they send. */
   works_on?: string | undefined
-  /** How much effort it takes, as the engine calls the level. Without one, the engine picks. */
-  effort?: string | undefined
   /** It is to make a tool, or to change the one in this folder. It allows nothing. */
   makes?: { tool?: string } | undefined
   /** The one that the agent changes as a draft. */
@@ -419,6 +429,8 @@ export interface Talks {
   begin(talk: NewTalk): Promise<Talked>
   /** The exact text of each thing, as it is now. Changes nothing. */
   along(things: Ref[]): Promise<Carded>
+  /** Files by the letters of their name or path. Changes nothing. */
+  files(where: FilesIn, text: string): Promise<FoundFiles>
   write(id: string, text: string, key: string, along?: Card[], pictures?: string[]): Promise<Talked>
   /** Gives Flab a picture, so that a message can name it. */
   addPicture(name: string, picture: Blob, signal: AbortSignal): Promise<AddedPicture>
@@ -514,6 +526,8 @@ export function talksOf({ get, post, give, picture, pathOf }: Core): Talks {
       return get(pathOf('products', product, 'place') + query) as Promise<Where>
     },
     flabPlace: () => get('flab-place') as Promise<Where>,
+    files: (where, text) =>
+      get(`files?${new URLSearchParams({ ...where, text })}`) as Promise<FoundFiles>,
     async along(things) {
       try {
         const made = (await post('along', { things })) as Omit<
@@ -682,6 +696,7 @@ export const noTalks: Talks = {
     things.every(({ kind }) => kind === 'flab/note')
       ? { result: 'done', cards: [], left_out: [] }
       : { result: 'refused', reason },
+  files: async () => ({ files: [], more: false }),
   write: refused,
   addPicture: async () => ({ result: 'refused', reason, again: false }),
   dropPicture: async () => {},

@@ -14,25 +14,21 @@ import {
   unchosenWords,
   usualWords,
 } from '../form/models.svelte.ts'
-import Icon from '../Icon.svelte'
 import { visibly } from '../visibly.ts'
-import Efforts from './Efforts.svelte'
-import Commands from './Commands.svelte'
-import { effortsOf, nameOfLevel, usualEffort } from './effort.ts'
 import { type ContextUse, contextOf } from './context.ts'
+import Efforts from './Efforts.svelte'
 import EngineRow from './EngineRow.svelte'
+import { effortsOf, nameOfLevel, usualEffort } from './effort.ts'
 import type { EngineShown } from './engines.ts'
 
 interface Going {
-  /** How much effort that one takes. */
-  effort: string | undefined
   /** The one that its engine uses now. */
   model: string | undefined
+  /** How much effort that one takes. */
+  effort: string | undefined
   context: ContextUse | undefined
   /** What is known of the context can be from before the latest turn. */
   isOld: boolean
-  commands: string[]
-  descriptions: Record<string, string> | undefined
   /** It uses an API key, so the person pays for what is used. */
   paid: boolean
 }
@@ -43,12 +39,12 @@ interface Props {
   engine: EngineShown
   /** Those to choose from, before the first message. */
   engines?: EngineShown[] | undefined
-  /** How much effort a person chose for it. */
-  effort: string | undefined
   /** What is known of the engine’s models. */
   known: KnownModels
   /** The one that a person or Settings chose, as the engine calls it. */
   chosen: string | undefined
+  /** How much effort a person chose for it. */
+  effort: string | undefined
   /** A conversation that is there. */
   conversation?: Going | undefined
   /** Flab hasn’t said yet which engine and model it is. */
@@ -58,11 +54,11 @@ interface Props {
   /** It closes when this changes, such as when a question comes. */
   closeOn: string
   /** A key that was meant for a tool. */
-  onEffort(value: string): void
   refuses(event: Event): boolean
   onEngine(name: string): void
   /** Empty for the usual one, or else the engine’s own. Only before the first message. */
   onModel(value: string): void
+  onEffort(value: string): void
   /** It opens, so what is known of the models and the engines is read anew. */
   onOpen(): void
   /** Has the engine say its models anew. */
@@ -71,19 +67,19 @@ interface Props {
 
 const {
   id,
-  effort,
   engine,
   engines,
   known,
   chosen,
+  effort,
   conversation,
   loading,
   refused,
-  onEffort,
   closeOn,
   refuses,
   onEngine,
   onModel,
+  onEffort,
   onOpen,
   onAsk,
 }: Props = $props()
@@ -92,6 +88,10 @@ const { title } = $derived(engine)
 const usual = $derived(known.list?.usual ?? undefined)
 const own = $derived(known.list?.own ?? undefined)
 const current = $derived(conversation?.model)
+const value = $derived(chosen ?? current ?? '')
+
+/** The one that counts for the next message. Whose choice it is stands in the list. */
+const counts = $derived(chosen ?? (conversation ? (current ?? own) : (usual ?? own)))
 /** How much effort that one can take, as far as the engine said it, and how much it takes. */
 const efforts = $derived(effortsOf(known, counts))
 const usualOne = $derived(usualEffort(known, counts))
@@ -104,15 +104,11 @@ const names = $derived(
     ? ` · ${nameOfLevel(known, counts, takes)}`
     : '',
 )
-const value = $derived(chosen ?? current ?? '')
-
-/** The one that counts for the next message. Whose choice it is stands in the list. */
-const counts = $derived(chosen ?? (conversation ? (current ?? own) : (usual ?? own)))
 /** `default` is no model, and says nothing beside the engine. */
 const what = $derived(
   visibly(
     counts && counts !== 'default' ? `${title} · ${nameOfModel(known, counts)}` : title,
-  ),
+  ) + names,
 )
 /** Where there is little room, only the model. */
 const before = $derived(what.startsWith(`${visibly(title)} · `) ? `${visibly(title)} · ` : '')
@@ -183,14 +179,14 @@ function close(back = false) {
 
 function choose(chosen: string) {
   close(true)
+  // The same one again, after the engine didn’t take it, tries it again.
+  if (chosen !== value || refused) onModel(chosen)
+}
+
 function chooseEffort(event: MouseEvent, level: string) {
   if (refuses(event)) return
   close(true)
   if (level !== (effort ?? takes) || refused) onEffort(level)
-}
-
-  // The same one again, after the engine didn’t take it, tries it again.
-  if (chosen !== value || refused) onModel(chosen)
 }
 
 function onkeydown(event: KeyboardEvent) {
@@ -312,12 +308,12 @@ $effect(() => {
           contextOf(conversation.context, title, conversation.isOld),
         )}
         <div id="{id}-context" class="context small">
-      {#if efforts.length > 0}
-        <Efforts {efforts} value={takes} usual={usualOne} onChoose={chooseEffort} />
-      {/if}
           <p>{main}</p>
           <p class="quiet">{more}</p>
         </div>
+      {/if}
+      {#if efforts.length > 0}
+        <Efforts {efforts} value={takes} usual={usualOne} onChoose={chooseEffort} />
       {/if}
       <input
         bind:this={search}
@@ -354,14 +350,6 @@ $effect(() => {
         onChoose={choose}
       />
       {#if onAsk}<ModelsAsked engine={title} {known} {onAsk} />{/if}
-      {#if conversation && conversation.commands.length > 0}
-        <Commands
-          id="{id}-commands"
-          engine={title}
-          names={conversation.commands}
-          descriptions={conversation.descriptions}
-        />
-      {/if}
     </div>
   {/if}
 </div>
@@ -469,7 +457,7 @@ $effect(() => {
   }
 
   /*
-   * It fades while there is more below, such as the commands in a low window. Over the content, because a
+   * It fades while there is more below, such as the last models in a low window. Over the content, because a
    * mask would take the shadow and the ring of the focus too.
    */
   @supports (animation-timeline: scroll()) {

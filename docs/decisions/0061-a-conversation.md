@@ -291,7 +291,7 @@ While a turn works, after one that was cut off or failed, and after one that end
 
 ### What each command does
 
-The list of the engine and the model has all of the engine's commands behind one press, until there is a menu at `/` ([W17](../plans/workspace-and-harnesses.md#the-parts)). It says that the words are the engine's or the repository's and not Flab's, and shows them as text only. That sentence stays in view, however long the list is. A command without a description says so.
+The [menu at `/`](0057-the-field-is-flabs.md#commands-and-files) has all of the engine's commands with what they do, in the words of the engine or the repository and not in Flab's, as text only. A command without a description has only its name.
 
 ### What it makes
 

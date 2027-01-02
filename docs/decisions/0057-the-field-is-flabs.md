@@ -1,6 +1,6 @@
 # 0057. In a conversation only you send, you see what goes along, and it becomes work through a summary that you edit
 
-**Accepted** on 24 December 2026. Notes of a product are a card and a next step ([0106](0106-notes-of-a-product.md)). **Proposed** on 28 December 2026, and not built: [Staying, or one after the other](#staying-or-one-after-the-other). **Changed** on 29 December 2026: [how the conversation looks](../plans/conversation-window.md), with one question at a time, and with nothing that warns of what you chose. **Changed** on 31 December 2026: [pictures at the field](#pictures). **Changed** on 2 January 2027: [the mode has a button of its own](#the-mode-has-a-button-of-its-own).
+**Accepted** on 24 December 2026. Notes of a product are a card and a next step ([0106](0106-notes-of-a-product.md)). **Proposed** on 28 December 2026, and not built: [Staying, or one after the other](#staying-or-one-after-the-other). **Changed** on 29 December 2026: [how the conversation looks](../plans/conversation-window.md), with one question at a time, and with nothing that warns of what you chose. **Changed** on 31 December 2026: [pictures at the field](#pictures). **Changed** on 2 January 2027: [the mode has a button of its own](#the-mode-has-a-button-of-its-own), and [commands, files and conversations have a menu in the field](#commands-and-files).
 
 ## Context
 
@@ -70,7 +70,7 @@ Without a conversation, the same strip starts one.
 - **A model that the engine doesn't take holds the message.** The line says so, the choice is marked, and choosing another one sends what waits, unless you have chosen a mode for it.
 - **How much effort the model takes is in its list,** above the models, if it has levels to choose from. Only those are there that the engine names for this model, because an engine can say yes to another one and change nothing. With OpenCode, Flab knows the levels of a model once a session used it. The field names the level only if it isn't the usual one: "Claude Code · Opus · High".
 - **The effort is kept and sent like the model.** It counts from your next message, and the line above says from which one. Another model goes on with the same level if it has one of that name, and else with its own. A level that the engine doesn't take, or that it says yes to and doesn't use, holds the message.
-- **In a conversation that is there, the list also says how full the context is, and what the engine's commands do** ([0061](0061-a-conversation.md#how-full-the-context-is)). The first stands right below the engine. The commands are the last thing in it, closed, because there can be hundreds.
+- **In a conversation that is there, the list also says how full the context is** ([0061](0061-a-conversation.md#how-full-the-context-is)), right below the engine. What the engine's commands do was the last thing in it, and is in the [menu at `/`](#commands-and-files) now.
 - **When the context gets full, a line below the field says so.** It is as quiet as the one with the place, and has no button. It gives way to everything that you have to answer: it isn't there while a question or an approval is open, here or in what a tool shows, and neither in a very low window, such as above the keyboard of a phone. It takes the same height while a turn works and after it, so the field doesn't move with each message.
 - **It is one of Flab's buttons:** after the keyboard was in a tool, no key opens it or chooses in it.
 
@@ -172,9 +172,11 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 | Notes of a goal (`flab/notes`, with the id of the work item) | Which revision they are, who changed them last, and the text ([0104](0104-a-goal-and-its-notes.md#3-notes)) |
 | A note of a product (`flab/note`), or all for this work | The commit and the text, and for all also the list of the others. This one card holds up to 80 KB and isn't cut ([0106](0106-notes-of-a-product.md)) |
 | Evidence, such as a diff or a log | Where it's from, and the text |
+| Another conversation, chosen in the [menu of the field](#commands-and-files) | Its title, and what was said in it by the person and the main agent, without the steps |
+| A file that you drop, paste or choose | Its name and its text, as the page read it |
 | Something of a tool's own kind | Its title and data, as Flab knows them |
 
-**Nothing goes on a card without a press on "Add what is selected",** also not in a new conversation, except the cards of a goal ([0104](0104-a-goal-and-its-notes.md)) and the one with the [notes of the product](0106-notes-of-a-product.md#which-notes-reach-an-agent). Flab makes these, you see them before you send, and you can take them off. The form for a new one is always there, so there is no moment of opening, and a tool selects things by itself, also the moment it opens.
+**Nothing goes on a card without something that you do for it:** a press on "Add what is selected", a conversation that you choose in the menu, or a file that you give. That holds in a new conversation too, except for the cards of a goal ([0104](0104-a-goal-and-its-notes.md)) and the one with the [notes of the product](0106-notes-of-a-product.md#which-notes-reach-an-agent). Flab makes these, you see them before you send, and you can take them off. The form for a new one is always there, so there is no moment of opening, and a tool selects things by itself, also the moment it opens.
 
 - **Pictures go along too, as pictures and not as cards.** They are added on their own and the message names them ([0061](0061-a-conversation.md#pictures-in-a-message)). How they get to the field is [below](#pictures).
 - **"Selected" is what the panels of this workspace have selected,** without the conversation itself. A tool can change that at any time, so the card says what Flab read about the thing, under Flab's own title that begins with its kind. A tool has no part in a card's words.
@@ -191,13 +193,28 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 - **What was sent is recorded word for word** with the message, and so is what was cut off. So the conversation still shows it when the run or the file has changed, and a restart loses nothing.
 - A conversation names the cards of a waiting message by title only. A tool that may read conversations gets that answer too. All of a card comes back to whoever takes the message back.
 
+### Commands and files
+
+**A menu opens at the word that you write:** at `/` with the engine's commands and what each one does, at `@` with the files of the folder and then the conversations. It opens at the beginning and in the middle of a text. It stands on the edge of the field, so nothing moves, and the keyboard stays in the field.
+
+- **The best one comes first and is marked.** That is a name that begins with the letters, then one with a word that does, then the others. The arrows go through the list and around its ends. `Enter` and `Tab` choose, and `Enter` in an open menu never sends. `Escape` closes it for this word. If nothing fits, there is no menu, and `Enter` sends.
+- **It opens only while you write.** Going through a text with the arrows or the mouse doesn't open it, and neither does text that you paste. It closes when you leave the word or the field, and isn't there while a question is open.
+- **A command stays text,** as the engines read it: `/review `. They take one only at the beginning of a message, so in the middle the menu says that it is a word for the agent. What it does is in the words of the engine or the repository, so it is shown as text only, in one line, and with more lines for the one that is marked. That list was in the popup of the model before, which is shorter now.
+- **Before the first message nobody knows the commands,** because an engine says them in a session. A line in the menu says that.
+- **A file is its path from the folder,** `@src/total.ts`, and in quotes if there is a space in it. The agent reads the file itself. Nothing of it goes along, and there is no card.
+- **The files are those of the conversation's folder,** and for a new one those of the folder that its copy is made from. What Git ignores isn't there. A link is a name like others and never followed, and a folder that leads outside isn't searched. A name that Flab can't write exactly, with invisible characters in it, is left out.
+- **A tool can't look for files.** The names in a folder can say more than anybody gave it.
+- **A conversation goes along as a card** with what was said in it, and its word leaves the text.
+
+**A file that isn't a picture becomes a card too,** if it is text: paste it, drop it, or choose it with the button for pictures. The page reads it, because the file can be anywhere on your computer or on your phone, where neither Flab nor the agent can look. It is cut as [other cards](#what-goes-along) are, and of a huge one only the beginning and the end are read. One that is neither a picture nor text is left out with that reason. Every engine takes these cards, also one that takes no pictures.
+
 ### Pictures
 
-**Paste one, drop one on the field, or choose one with "Add a picture".** The button opens the chooser of the computer or the phone, which also works with the keyboard alone. A message can also be only pictures.
+**Paste one, drop one on the field, or choose one with "Add a picture or a file".** The button opens the chooser of the computer or the phone, which also works with the keyboard alone. A message can also be only pictures.
 
 - **Pasted text stays text.** Many programs put a picture of the text beside it, such as a table from a spreadsheet. Then only the text goes in. A copied file has its name as text, and there the picture counts.
 - **A drop beside the field does nothing,** because the browser would open the file in place of Flab. The page of every tool sees to that too, and leaves alone what the tool takes itself, such as a field for files.
-- **What isn't a picture is said and not added.** More than 10 don't go into one message, and Flab says how many it left out.
+- **What isn't a picture goes [another way](#commands-and-files).** More than 10 pictures don't go into one message, and Flab says how many it left out.
 
 **Each one has a small picture above the field at once,** with its name, how large it is and a button to take it out. The name is a stranger's text, so invisible characters are shown. Once the core has the picture, it has the name that the core keeps, which is without them, so it is the same at the field and in the message. A narrow space, as in the names of a Mac's screenshots, stays a space in both. One without a name is called "Picture without a name".
 
@@ -217,7 +234,7 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 
 **A draft keeps its pictures** through another conversation, another tab and a reload: their ids, names, sizes and a preview of at most 160 pixels, in the storage of the browser. One that hadn't arrived before a reload is gone, so the browser asks before it leaves. The ids of a message that you take back are only good in its own conversation, and a draft never leaves that.
 
-**If the engine takes no pictures, the button says so,** with the reason from [its description](0007-acp-for-engines.md#a-harness-describes-itself). If nobody knows yet, the button works and Flab claims nothing. That a model can't look at pictures, no engine says, so the page doesn't say it either.
+**If the engine takes no pictures, the button is for files only and says so,** with the reason from [its description](0007-acp-for-engines.md#a-harness-describes-itself), and so does the field when you add a picture. If nobody knows yet, the button takes both and Flab claims nothing. That a model can't look at pictures, no engine says, so the page doesn't say it either.
 
 **In the conversation a picture stands in its message,** as large as fits, and in the list of waiting messages as a small one. A press opens it large, and `Esc` closes it.
 

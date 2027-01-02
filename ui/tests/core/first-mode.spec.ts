@@ -5,7 +5,7 @@ import type { Locator, Page } from '@playwright/test'
 import { command, resize } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { Bench, type Turns } from './bench.ts'
-import { line, offers, uses, whatTheyDo } from './contexts.ts'
+import { line, offers, uses } from './contexts.ts'
 import { choosePictures, png } from './making-pictures.ts'
 import { withModels } from './setup-states.ts'
 import {
@@ -177,7 +177,7 @@ for (const [current, words, button] of [
     engine(bench, current, false, [[{ say: 'takes_pictures' }, Bench.until('go')], ...four])
     await bench.serve()
     await openTalk(page, bench)
-    const add = press(page, 'Add a picture')
+    const add = press(page, 'Add a picture or a file')
     const along = strip(page).getByRole('list', { name: 'Pictures that go along' })
     const inRow = [add, choice(page), modeButton(page), press(page, 'Send')]
     await choosePictures(page, [png('till.png', 80, 40)])
@@ -919,11 +919,16 @@ test('a longer name on the button beside the mode moves neither the field nor th
     Object.assign(window, { waits })
   })
   await chooseItem(page, /^Send the receipt/)
-  await expect(press(page, /^Add (?!a picture)/)).toHaveAccessibleName(/Send the receipt/)
+  await expect(press(page, /^Add (?!a (?:picture|file)\b)/)).toHaveAccessibleName(
+    /Send the receipt/,
+  )
   // That name gives way, and the words of the mode stay as they are.
   expect(await places(page)).toEqual(before)
   // Once “Add” counts again, “Remove” would have waited too, if it had moved.
-  await expect(press(page, /^Add (?!a picture)/)).toHaveAttribute('aria-disabled', 'false')
+  await expect(press(page, /^Add (?!a (?:picture|file)\b)/)).toHaveAttribute(
+    'aria-disabled',
+    'false',
+  )
   expect(await page.evaluate(() => (window as unknown as { waits: unknown[] }).waits)).toEqual([])
 })
 
@@ -1107,7 +1112,6 @@ test('the list has the engine, the context, the models and the commands in this 
     menu(page).getByRole('combobox', { name: 'Model', exact: true }),
     menu(page).getByRole('listbox', { name: 'Model' }),
     menu(page).getByRole('button', { name: /^Ask (OpenCode for its models|again)$/ }),
-    whatTheyDo(page),
   ]
   for (const [width, height] of [
     [1280, 800],
@@ -1123,7 +1127,7 @@ test('the list has the engine, the context, the models and the commands in this 
     // There is room to choose a model, and everything can be reached.
     expect((await parts[3]?.boundingBox())?.height, `${width}`).toBeGreaterThanOrEqual(96)
     expect(await menu(page).evaluate((list) => list.scrollWidth - list.clientWidth)).toBe(0)
-    for (const part of [parts[0], parts[1], parts[4], parts[5]]) {
+    for (const part of [parts[0], parts[1], parts[4]]) {
       await part?.scrollIntoViewIfNeeded()
       await expect(part as Locator).toBeInViewport({ ratio: 0.99 })
     }
@@ -1139,12 +1143,9 @@ test('the list has the engine, the context, the models and the commands in this 
         return now?.tagName === 'BUTTON' && now.textContent
       })
       if (at) stops.push(at.trim())
-      if (at && /commands do/.test(at)) break
+      if (at && /^Ask /.test(at.trim())) break
     }
-    expect(stops, `${width}`).toEqual([
-      expect.stringMatching(/^Ask /),
-      expect.stringContaining('What its commands do'),
-    ])
+    expect(stops, `${width}`).toEqual([expect.stringMatching(/^Ask /)])
     await page.keyboard.press('Escape')
     await expect(menu(page)).toHaveCount(0)
   }

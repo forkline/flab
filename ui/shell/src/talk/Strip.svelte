@@ -22,8 +22,10 @@ import { mostCards, newOne } from './drafts.svelte.ts'
 import EngineModel from './EngineModel.svelte'
 import { effortFor, nameOfLevel } from './effort.ts'
 import { noPicturesWith } from './engines.ts'
+import FieldMenu from './FieldMenu.svelte'
 import Finder from './Finder.svelte'
 import { createFieldPictures } from './field-pictures.svelte.ts'
+import { cardOfFile } from './file-card.ts'
 import { formOf, withOwn } from './form.ts'
 import GetsFull from './GetsFull.svelte'
 import { createGuard } from './guard.svelte.ts'
@@ -47,6 +49,8 @@ import { FLAB, type SetUp, titleOf, wordsFor } from './set-up.ts'
 import type {
   Answer,
   Card,
+  Carded,
+  FilesIn,
   How,
   InCopy,
   NewTalk as New,
@@ -577,6 +581,7 @@ const pictures = createFieldPictures({
   sign: () => JSON.stringify([text, sendSign, instead, choosing]),
   denied: () => noPictures,
   isFree: () => outgoing === undefined,
+  files: (files, why) => void addFiles(files, why),
   tell: (words) => (goesNow = words),
   report: (words, id = draftId) => report(id, words),
   isBusy: () => isBusy,
@@ -867,8 +872,9 @@ $effect(() => {
 
 // What goes along
 
-/** Being asked for. Nothing is sent meanwhile, or it would go without it. */
-let adding = $state(false)
+/** How often something is being fetched for the field. Nothing is sent meanwhile, or it would go without it. */
+let underWay = $state(0)
+const adding = $derived(underWay > 0)
 /** For a screen reader, because a card appears and goes without the keyboard moving. */
 let goesNow = $state('')
 const selectedSign = $derived(JSON.stringify(selected))
@@ -926,6 +932,42 @@ $effect(() => {
   removes.touch()
 })
 
+/** Puts these cards into the field, and says which ones not, and why. */
+async function attach(id: string, make: () => Promise<Carded>, before = '') {
+  underWay += 1
+  report(id, before || undefined)
+  const result = await make().finally(() => {
+    underWay -= 1
+  })
+  if (result.result !== 'done') {
+    report(id, result.reason ? visibly(result.reason) : 'Flab didn’t answer. Try it again.')
+    return
+  }
+  const left = drafts.attach(id, result.cards)
+  const added = result.cards.filter((card) => !left.includes(card))
+  goesNow = added.map(({ title }) => `Added: ${exactly(title)}.`).join(' ')
+  const why = result.left_out.map(({ reason }) => visibly(reason))
+  if (left.length > 0) why.push(`At most ${mostCards} cards go with a message`)
+  const all = [before, why.length > 0 && `Not added: ${why.join('. ')}.`].filter(Boolean)
+  if (all.length > 0) report(id, all.join(' '))
+}
+
+/** What is in them goes along as cards. Only the page knows them, so it reads them. */
+const addFiles = (files: readonly File[], before: string) =>
+  attach(
+    draftId,
+    async () => {
+      // So that a folder full of them isn't read for nothing.
+      const made = await Promise.all(files.slice(0, mostCards + 1).map(cardOfFile))
+      return {
+        result: 'done',
+        cards: made.filter((one) => typeof one !== 'string'),
+        left_out: made.flatMap((one) => (typeof one === 'string' ? [{ reason: one }] : [])),
+      }
+    },
+    before,
+  )
+
 async function add(event: MouseEvent) {
   if (adding || selected.length === 0 || selected.length > mostCards) return
   if (!adds.allows(event)) return
@@ -937,20 +979,7 @@ async function add(event: MouseEvent) {
   if (naming.titles.length === 0) return
   const id = draftId
   const hadKeyboard = event.currentTarget === document.activeElement
-  adding = true
-  report(id)
-  const result = await talks.along([...selected])
-  adding = false
-  if (result.result !== 'done') {
-    report(id, result.reason ? visibly(result.reason) : 'Flab didn’t answer. Try it again.')
-    return
-  }
-  const left = drafts.attach(id, result.cards)
-  const added = result.cards.filter((card) => !left.includes(card))
-  goesNow = added.map(({ title }) => `Added: ${exactly(title)}.`).join(' ')
-  const why = result.left_out.map(({ reason }) => visibly(reason))
-  if (left.length > 0) why.push(`At most ${mostCards} cards go with a message`)
-  if (why.length > 0) report(id, `Not added: ${why.join('. ')}.`)
+  await attach(id, () => talks.along([...selected]))
   await tick()
   // Unless the person went somewhere else meanwhile, such as into the field.
   if (hadKeyboard && document.activeElement === document.body)
@@ -1291,7 +1320,17 @@ $effect.pre(() => {
   })
 })
 
+/** The menu of commands, files and conversations. */
+let menu = $state<FieldMenu>()
+const filesIn = $derived.by((): FilesIn | undefined => {
+  if (conversation) return { conversation: conversation.id }
+  const place = wish.place(inFlab ? FLAB : product)
+  if (!place || place.type === 'empty') return
+  return place.type === 'flab' ? {} : { product, repository: place.repository }
+})
+
 function onkeydown(event: KeyboardEvent) {
+  if (menu?.press(event)) return
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
   event.preventDefault()
   // One line doesn't show all of a text, so it isn't sent from there.
@@ -1943,10 +1982,26 @@ $effect(() => {
           oninput={(event) => {
             opened = true
             drafts.write(draftId, event.currentTarget.value)
+            menu?.typed(event)
             if (phase === 'writing') report(draftId)
           }}
           {onkeydown}
         ></textarea>
+        <FieldMenu
+          bind:this={menu}
+          id="{id}-menu"
+          {api}
+          {field}
+          {text}
+          engine={engineName}
+          commands={conversation ? (talk?.commands ?? []) : undefined}
+          descriptions={talk?.command_descriptions}
+          folder={filesIn}
+          find={talks.files}
+          own={conversation?.id}
+          isOff={asking !== undefined || !live}
+          onConversation={(ref) => void attach(draftId, () => talks.along([ref]))}
+        />
         <div class="row">
           {#if making && !isCompact}
             <button
@@ -1995,8 +2050,6 @@ $effect(() => {
                       effort: talk?.effort,
                       context,
                       isOld,
-                      commands: talk?.commands ?? [],
-                      descriptions: talk?.command_descriptions,
                       paid: talk?.mode?.paid === true,
                     }
                   : undefined}

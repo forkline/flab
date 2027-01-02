@@ -56,6 +56,7 @@ mod end_of_day;
 pub mod engine_models;
 mod entries;
 mod error;
+mod files;
 mod folder;
 mod goal;
 pub mod http;
@@ -132,6 +133,7 @@ pub use end_of_day::{
 };
 pub use entries::{EntryFilter, News, Page, Part as EntryPart};
 pub use error::{Error, Result};
+pub use files::FileFilter;
 pub use flab_runner::remove::Left;
 use goal::GoalStart;
 pub use next::{

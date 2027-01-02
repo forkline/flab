@@ -15,7 +15,7 @@ use flab_runner::talk::{
     self, Allowed, Asks, Card, Changed, Choice, Closing, Included, Long, Look, Makes, Open,
     Picture, Place, Said, ShownMode, Started, State, Usage, What, WithBytes,
 };
-use flab_runner::{Begins, Spot, offered};
+use flab_runner::{Begins, Spot, is_model, offered};
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
@@ -1408,7 +1408,7 @@ impl Core {
                 &change.take_back,
                 &change.forget,
             );
-            if others != (&None, &None, &None, &None, &None) {
+            if others != (&None, &None, &None, &None, &None, &None) {
                 let message = "change `works_on` alone, and the rest with another request";
                 return Err(Error::Invalid(message.to_owned()));
             }
@@ -1551,7 +1551,7 @@ impl Core {
 }
 
 /// The Flab repository as a full path without links, if it is there.
-fn flab_folder_of(settings: &Settings) -> Result<PathBuf> {
+pub(crate) fn flab_folder_of(settings: &Settings) -> Result<PathBuf> {
     let folder = settings.flab_folder().ok_or_else(|| {
         let message = "Flab doesn't know your Flab repository yet. Choose one on Flab's page, or \
                        write `flab_repository` into settings.json";
@@ -1650,7 +1650,7 @@ fn asked(new: &NewConversation) -> Value {
         NewPlace::Flab { seen } => json!({"type": "flab", "seen": seen}),
         NewPlace::Empty {} => json!({"type": "empty"}),
     });
-    json!({
+    let mut asked = json!({
         "place": place,
         "engine": new.engine,
         "model": new.model,

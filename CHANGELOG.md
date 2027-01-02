@@ -27,7 +27,8 @@ The first release.
 - Such a conversation can make a whole workspace: ask for the runs beside the tool, or for a second tool. It stays a draft, which you can arrange and undo step by step, until you press “Keep” for all of it.
 - Ask the agent that you talk to for a panel or another tool. A preview opens by itself beside the conversation, with your work. It changes nothing: what the tool would do, such as answer a run, is a line in its panel with a button that does it, and its first command waits for your yes. You see what the tool may do before you keep it in your workspace. If it fails in the preview, one press asks the agent to fix it.
 - Each engine says its version, how well Flab was tried with it and whether somebody is signed in, where you choose it and in Settings. “Check your engines” in Setup tries all of them at once.
-- The list of the engine and the model says how full the context is, and what each command of the engine does. By itself, Flab says it only when the context gets full.
+- The list of the engine and the model says how full the context is. By itself, Flab says it only when the context gets full.
+- Write `/` in the field for the commands of the engine, with what each one does, and `@` for the files of the folder and for other conversations, also in the middle of a text. A conversation goes along as a card with what was said in it, and so does a file with text that you drop, paste or choose.
 - Where an agent keeps a list of tasks, the field says how far it is, such as “Tasks 2/5”, and a press shows the list. Flab switches the list on for its conversations, and a box in “Settings” turns that off.
 - “Allow” counts once you went through the whole question, in the window as it is now. The line that says where to scroll takes no room, so the answers stay in their place.
 - Flab's own Git now goes by your settings (`git config --global`), and takes from a folder only simple ones, such as how lines end.

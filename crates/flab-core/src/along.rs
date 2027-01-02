@@ -279,6 +279,7 @@ impl Core {
             "flab/product" => self.product_card(id),
             "flab/work" => self.work_card(id),
             "flab/run" => self.run_card(id),
+            "flab/conversation" => self.conversation_card(id),
             "flab/tool" => self.tool_card(id),
             kind if kind.starts_with("flab/") => Err(Error::NotFound(format!(
                 "Flab has no card for a {}",
@@ -376,6 +377,27 @@ impl Core {
             text += &format!("Problem: {problem}\n");
         }
         Ok((format!("Run: {}, {state}", summary.title), text))
+    }
+
+    /// What was said in it, without the steps and without what other agents said to the main one.
+    fn conversation_card(&self, id: &str) -> Result<(String, String)> {
+        let dir = self.conversation_folder(id)?;
+        let about = self.conversation(id)?.summary;
+        let (_, texts) = self.entry_index()?.texts(&dir, id, 0)?;
+        let mut text = String::new();
+        if let Some(product) = &about.product {
+            text += &format!("Product: {product}\n");
+        }
+        text += "Only what was said, without the steps.\n";
+        for said in texts.iter().filter(|said| said.agent == "main") {
+            let who = if said.kind == "message" {
+                "The person"
+            } else {
+                "The agent"
+            };
+            text += &format!("\n# {who}\n\n{}\n", said.text.trim());
+        }
+        Ok((format!("Conversation: {}", about.title), text))
     }
 
     fn evidence_card(&self, id: &str) -> Result<(String, String, u64)> {

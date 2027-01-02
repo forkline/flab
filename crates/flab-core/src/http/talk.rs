@@ -4,6 +4,7 @@
 //! | --- | --- |
 //! | `GET /api/products/{name}/place?repository=` | Where a conversation about it could work, what isn't committed, and what is going on there: [`crate::Where`] |
 //! | `GET /api/flab-place` | The same for your Flab repository, in which a conversation without a product can work |
+//! | `GET /api/files?text=&conversation=` | The files of its folder that fit these letters of their name or path, the best one first, at most 50: [`flab_runner::git::files::Found`]. Instead of `conversation`, `product` and `repository` name the folder of a new one, and with none of them it is your Flab repository. What Git ignores and what lies outside the folder is left out. Not for a page that names a tool |
 //! | `GET /api/engines` | The names of the engines, which one is the default, and what is known about each, also if its program isn't there: [`crate::Engines`] |
 //! | `GET /api/engines/{name}` | For an engine that Flab can ask, which is OpenCode and Claude Code, its version, how well it was tried and whether somebody is signed in: [`flab_runner::harness::Check`]. It starts no server of an engine: for OpenCode, the sign-in is what the last `POST /api/ready/engine` found, with `signed_in_at`. `null` for others |
 //! | `GET /api/engine-models` | The models that each engine offers, as Flab last heard them, and the usual one of each: [`crate::engine_models::AllModels`]. Starts nothing |
@@ -58,9 +59,9 @@ use serde_json::json;
 use super::{Json, Query, Reply as Answer, reading, reply};
 use crate::tools::{InTalk, Tools};
 use crate::{
-    ChangeConversation, ConversationFilter, Core, EntryFilter, Error, Fact, NewAlong, NewBranch,
-    NewConversation, NewMessage, NewNext, NewSummary, Reply, Result, SearchFilter, Stop, Sure,
-    cards, may_talk,
+    ChangeConversation, ConversationFilter, Core, EntryFilter, Error, Fact, FileFilter, NewAlong,
+    NewBranch, NewConversation, NewMessage, NewNext, NewSummary, Reply, Result, SearchFilter, Stop,
+    Sure, cards, may_talk,
 };
 
 /// A message with all its cards.
@@ -71,6 +72,7 @@ const LARGEST_UPLOAD: usize = 8 * 1024 * 1024;
 pub fn routes() -> Router<Core> {
     Router::new()
         .route("/api/products/{name}/place", get(place))
+        .route("/api/files", get(files))
         .route("/api/engines", get(engines))
         .route("/api/engines/{name}", get(engine_check))
         .route("/api/engine-models", get(engine_models).post(ask_models))
@@ -132,6 +134,14 @@ async fn place(
     Query(wanted): Query<Repository>,
 ) -> Answer {
     reply(core.place_of(&name, wanted.repository.as_deref()).await?)
+}
+
+async fn files(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Query(filter): Query<FileFilter>,
+) -> Answer {
+    reply(core.find_files(&filter, &by).await?)
 }
 
 async fn flab_place(State(core): State<Core>) -> Answer {
