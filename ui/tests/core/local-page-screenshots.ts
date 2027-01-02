@@ -50,7 +50,7 @@ const address = `http://localhost:${(server.address() as AddressInfo).port}/`
 const button = (page: Page, name: string) =>
   page.locator('.local-page').getByRole('button', { name, exact: true })
 const openLink = async (page: Page, one: string) => {
-  const steps = talk(page).getByRole('button', { name: /^\d+ steps/ })
+  const steps = talk(page).getByRole('button', { name: /^Ran / })
   if ((await steps.getAttribute('aria-expanded')) === 'false') await steps.click()
   const line = talk(page).locator('article.tool summary', { hasText: 'npm run dev' })
   await line.click()

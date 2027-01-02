@@ -23,6 +23,15 @@ export const agentStates: Record<Of<'agent'>['state'], string> = {
   unknown: 'Nobody saw its end',
 }
 
+/** What was allowed, in grey at the step that it was for. */
+export const allowedBy = (entry: Of<'permission'>) => {
+  const name = nameOf(entry.by)
+  if (entry.remembered) return 'allowed before'
+  return name === 'You'
+    ? 'allowed'
+    : `${name.replace(/^(An|The) /, (word) => word.toLowerCase())} allowed it`
+}
+
 const requestStates: Record<string, string> = {
   answered: 'Answered',
   skipped: 'Skipped',

@@ -10,6 +10,11 @@ export interface Ref<K extends string = string> {
   revision?: string
   /** The entry of a conversation to show, by its number, such as where a search found words. */
   at?: number
+  /**
+   * With `flab.show` and the conversation that your panel shows: opens its change beside it, at this
+   * file.
+   */
+  file?: string
 }
 
 /** What reading a reference of each of Flab's own kinds returns. See `SharedRecord` for all others. */
@@ -1554,6 +1559,7 @@ export type Entry = {
       type: 'permission'
       id: string
       title: string
+      command?: string
       kind?: string
       state: 'open' | 'allowed' | 'refused' | 'cancelled' | 'lost'
       changes?: FileChange[]

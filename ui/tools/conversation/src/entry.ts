@@ -25,11 +25,16 @@ import {
 import { actsOf, type Goes } from './acts.ts'
 import type { arrivals } from './arriving.ts'
 import { isCode, showCode } from './code.ts'
+import { copyButton } from './copy.ts'
+import type { fileLinks } from './files.ts'
 import { button, make, setText } from './make.ts'
 import { picturesOf } from './pictures.ts'
+import { tablePiece } from './piece.ts'
 import { isPerson, type replies } from './replies.ts'
+import { type Did, did, type What } from './runs.ts'
 import {
   agentStates,
+  allowedBy,
   answersOf,
   joined,
   marks,
@@ -60,6 +65,8 @@ export interface Uses {
   head(hear: (now: Conversation) => void): void
   /** What one can do at a message of one's own. Without it, there is nothing at them. */
   goes?: Goes | undefined
+  /** Leads from the names of files in an answer to what was changed in them. */
+  files?: ReturnType<typeof fileLinks> | undefined
   /** It goes on elsewhere, so each answer says when it was. */
   elsewhere?: boolean
   /** Opens Flab's form for a decision of the product: a question, its options and the answer. */
@@ -81,6 +88,13 @@ export interface Drawn {
 
 /** Draws what an entry only has when somebody opens it, for who searches in it. */
 export const fills = new WeakMap<Element, () => void>()
+
+type Permission = Extract<Entry, { type: 'permission' }>
+
+/** Says at a step that somebody allowed it, so that the request needs no line of its own. */
+export const allowances = new WeakMap<Element, (permission: Permission) => void>()
+/** Shortens the line of a failure that the answer before it has told already. */
+export const shortens = new WeakMap<Element, () => void>()
 
 /** Bytes of a long output that are read at once. */
 const mostOutput = 2_000_000
@@ -141,6 +155,14 @@ function said(first: Entry, uses: Uses): Drawn {
     options.onCode = (code, shown) =>
       answerCode(code, answer, isCode(shown) ? undefined : shown) ?? showCode(code, shown)
     options.drawCode = (source, language) => showCode({ source, language })
+    options.drawTable = tablePiece
+    // Only the last one of a turn shows it. See `folding.ts`.
+    const row = make('div', 'whole')
+    row.append(
+      copyButton('Copy the answer', () => ({ text: source })),
+      make('time', 'quiet', timeOf(first.at)),
+    )
+    element.append(row)
   }
 
   // One that was added to a turn is a part of it, and no place to go back to.
@@ -150,6 +172,7 @@ function said(first: Entry, uses: Uses): Drawn {
   function write() {
     block ??= text(words, options)
     block.show(source)
+    if (first.type === 'answer') uses.files?.mark(words)
   }
 
   return {
@@ -340,6 +363,43 @@ const verbs: Record<string, [Mark, string, string]> = {
   move: ['edit', 'Moves', 'Moved'],
 }
 const marksOf: Record<string, Mark> = { execute: 'run', search: 'find', fetch: 'web' }
+const whats: Partial<Record<Mark, What>> = {
+  read: 'read',
+  edit: 'change',
+  run: 'run',
+  find: 'find',
+  web: 'web',
+}
+const sumOf = (changes: FileChange[], which: 'added' | 'removed') =>
+  changes.reduce((sum, change) => sum + change[which], 0)
+
+/** What a step did, for the line that says several of them. */
+function didOf({ changes = [], path }: Extract<Entry, { type: 'tool' }>, mark: Mark): Did {
+  const files = changes.map(({ path }) => path)
+  return {
+    what: files.length > 0 ? 'change' : (whats[mark] ?? 'use'),
+    paths: files.length > 0 ? files : path ? [path] : [],
+    added: sumOf(changes, 'added'),
+    removed: sumOf(changes, 'removed'),
+    joins: false,
+  }
+}
+
+/** The button for what the person decided about a request. */
+function keepButton(asked: () => Permission | undefined, uses: Uses) {
+  const options = ['Allow', 'Don’t allow']
+  const keep = button('Keep as a decision', () => {
+    const now = asked()
+    if (!now) return
+    const answer = options[now.state === 'allowed' ? 0 : 1] as string
+    uses.keep?.(`Allow this: ${plain(now.title)}?`, options, answer)
+  })
+  keep.className = 'keep'
+  return keep
+}
+
+/** Whether the person decided it just then, and not another one or a rule from before. */
+const isTheirs = ({ by, remembered }: Permission) => (!by || by.who === 'person') && !remembered
 
 const size = (bytes: number) =>
   bytes < 1_024 ? `${bytes} bytes` : `${Math.round(bytes / 1_024)} KB`
@@ -355,6 +415,13 @@ function toolCall(first: Entry, uses: Uses): Drawn {
   const all = make('div')
   details.append(exact, output, all)
   const changes = changesIn(element, uses)
+  let allowed: Permission | undefined
+  allowances.set(element, (permission) => {
+    if (JSON.stringify(permission) === JSON.stringify(allowed)) return
+    allowed = permission
+    show(latest)
+  })
+  const keep = keepButton(() => allowed, uses)
   let latest: Entry = first
   let whole = ''
   let tools: Conversation['tools']
@@ -377,7 +444,7 @@ function toolCall(first: Entry, uses: Uses): Drawn {
     const works = state === 'pending' || state === 'in_progress'
     if (entry.operation && entry.about !== undefined && !listens) listen()
     const own = sayOperation(entry, tools)
-    const [mark, does, did]: [Mark, string?, string?] = own
+    const [mark, does, done]: [Mark, string?, string?] = own
       ? [own.kind, own.verb, own.verb]
       : (path && verbs[kind]) || [marksOf[kind] ?? 'other']
     // A file that is done with says less than the time that it took, which is next to nothing.
@@ -387,10 +454,11 @@ function toolCall(first: Entry, uses: Uses): Drawn {
       state: toolStates[state],
       isBad,
       works,
-      verb: works ? does : did,
-      title: own ? (own.title ?? '') : did && path ? fileOf(path) : title,
-      whole: own ? (own.title ?? '') : did && path ? path : title,
+      verb: works ? does : done,
+      title: own ? (own.title ?? '') : done && path ? fileOf(path) : title,
+      whole: own ? (own.title ?? '') : done && path ? path : title,
       more: [
+        allowed && allowedBy(allowed),
         exit ? `exit ${exit}` : (state === 'unknown' || state === 'stopped') && toolStates[state],
         isLong && seconds(time),
         own?.kind === 'read' &&
@@ -399,7 +467,7 @@ function toolCall(first: Entry, uses: Uses): Drawn {
           size(entry.bytes),
       ],
     })
-    const whatExactly = command ?? (did ? path : undefined) ?? title
+    const whatExactly = command ?? (done ? path : undefined) ?? title
     setText(exact, plain(whatExactly))
     // The engine's name for an operation of Flab is for the agent.
     exact.hidden =
@@ -412,8 +480,12 @@ function toolCall(first: Entry, uses: Uses): Drawn {
     // Something that scrolls has to be reachable with the keyboard.
     output.tabIndex = text.split('\n', 16).length > 15 ? 0 : -1
     // Its files say all of it, each in a line of its own.
-    details.hidden = did !== undefined && state === 'completed' && (entry.changes?.length ?? 0) > 0
-    if (kind === 'read' && !own && state === 'completed') element.dataset.read = ''
+    details.hidden = done !== undefined && state === 'completed' && (entry.changes?.length ?? 0) > 0
+    if (works) did.delete(element)
+    else did.set(element, { ...didOf(entry, mark), joins: state === 'completed' && !isBad && !own })
+    const canKeep = allowed !== undefined && isTheirs(allowed) && uses.keep !== undefined
+    if (canKeep && !details.hidden) details.append(keep)
+    else keep.remove()
     if (all_output && all_output.id !== whole) {
       whole = all_output.id
       all.replaceChildren(
@@ -421,7 +493,7 @@ function toolCall(first: Entry, uses: Uses): Drawn {
         button('Show all of it', () => void showAll(all_output)),
       )
     }
-    changes.show(entry.changes)
+    changes.show(entry.changes, allowed && [allowedBy(allowed), canKeep ? keep : undefined])
   }
 
   async function showAll(ref: Ref<'flab/evidence'>) {
@@ -464,14 +536,8 @@ function request(_: Entry, uses: Uses): Drawn {
   element.append(line)
   // Of what was refused, no other line says what it would have been.
   const changes = changesIn(element, uses)
-  const options = ['Allow', 'Don’t allow']
-  const keep = make('button', 'keep', 'Keep as a decision')
-  keep.type = 'button'
-  let asked: Extract<Entry, { type: 'permission' }> | undefined
-  keep.addEventListener('click', () => {
-    const answer = options[asked?.state === 'allowed' ? 0 : 1] as string
-    if (asked) uses.keep?.(`Allow this: ${plain(asked.title)}?`, options, answer)
-  })
+  let asked: Permission | undefined
+  const keep = keepButton(() => asked, uses)
   return {
     element,
     show(entry) {
@@ -487,8 +553,7 @@ function request(_: Entry, uses: Uses): Drawn {
       changes.show(isRefused ? entry.changes : undefined)
       // Only what a person decided just then.
       const isAnswered = entry.state === 'allowed' || entry.state === 'refused'
-      const isTheirs = (!entry.by || entry.by.who === 'person') && !('remembered' in entry)
-      asked = entry.type === 'permission' && isAnswered && isTheirs ? entry : undefined
+      asked = entry.type === 'permission' && isAnswered && isTheirs(entry) ? entry : undefined
       if (asked && uses.keep) element.append(keep)
       else keep.remove()
     },
@@ -543,7 +608,10 @@ function form(first: Entry, uses: Uses): Drawn {
 function changesIn(place: HTMLElement, { view }: Uses) {
   let shown = ''
 
-  function one({ path, new: isNew, added, removed, evidence }: FileChange) {
+  function one(
+    { path, new: isNew, added, removed, evidence }: FileChange,
+    [allowed, keep]: [string?, HTMLElement?],
+  ) {
     const details = make('details', 'change')
     const line = make('summary')
     const words = make('span', 'step', isNew ? 'Wrote ' : 'Changed ')
@@ -551,12 +619,11 @@ function changesIn(place: HTMLElement, { view }: Uses) {
     name.title = plain(path)
     words.append(name)
     const count = [added > 0 && `+${added}`, removed > 0 && `−${removed}`].filter(Boolean)
-    line.append(words, ' ', make('span', 'more', count.join(' ')))
-    line.setAttribute(
-      'aria-label',
-      `${isNew ? 'Wrote' : 'Changed'} ${plain(path)}, ${count.join(' ')}`,
-    )
+    const more = [allowed, count.join(' ')].filter(Boolean).join(' · ')
+    line.append(words, ' ', make('span', 'more', more))
+    line.setAttribute('aria-label', `${isNew ? 'Wrote' : 'Changed'} ${plain(path)}, ${more}`)
     details.append(line)
+    if (keep) details.append(keep)
     let isThere = false
     async function fill() {
       if (isThere) return
@@ -582,12 +649,19 @@ function changesIn(place: HTMLElement, { view }: Uses) {
   }
 
   return {
-    show(changes: FileChange[] = []) {
-      const sign = JSON.stringify(changes)
+    /** `said`: that it was allowed, and what one can do about that. */
+    show(changes: FileChange[] = [], said: [string?, HTMLElement?] = []) {
+      const sign = JSON.stringify([changes, said[0], said[1] !== undefined])
       if (sign === shown) return
       shown = sign
       for (const old of place.querySelectorAll(':scope > .change')) old.remove()
-      place.append(...changes.map(one))
+      // The last file has what is about all of them.
+      const last = changes.length - 1
+      place.append(
+        ...changes.map((change, at) =>
+          one(change, [at === last ? said[0] : '', at === last ? said[1] : undefined]),
+        ),
+      )
     },
   }
 }
@@ -681,11 +755,19 @@ function note(first: Entry): Drawn {
   const element = article(isBack ? 'back' : 'note')
   const line = make('p', 'small')
   element.append(line)
-  return {
+  let isTold = false
+  let latest = first
+  shortens.set(element, () => {
+    if (isTold) return
+    isTold = true
+    drawn.show(latest)
+  })
+  const drawn: Drawn = {
     element,
     show(entry) {
+      latest = entry
       if (entry.type !== 'note') return
-      const words = noteOf(entry)
+      const words = noteOf(isTold ? { ...entry, text: '' } : entry)
       // What went wrong is a line that one looks for, and not one between two parts.
       element.classList.toggle(
         'wrong',
@@ -706,4 +788,5 @@ function note(first: Entry): Drawn {
     },
     add() {},
   }
+  return drawn
 }

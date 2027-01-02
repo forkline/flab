@@ -126,6 +126,8 @@ interface Props {
   onChange?: () => void
   /** For a question on the side. Says what went wrong. */
   onAside?: () => Promise<string | undefined>
+  /** A file in the change that the tool shows, once for each press that leads there. */
+  lead?: { path: string } | undefined
   /** The person wants to talk in this conversation, or in a new one. `isBegun`: they just began it. */
   onTalk?: (conversation: Ref | null, isBegun?: boolean) => void
   /** On a phone: to the list that this panel came from. */
@@ -190,6 +192,7 @@ const {
   onTalk,
   onChange,
   onAside,
+  lead,
   onList,
   isBare = false,
   hasList = false,
@@ -582,6 +585,9 @@ function findHere(event: KeyboardEvent) {
 // For who wants the keyboard in the tool: before now, its frame couldn't take it.
 $effect(() => {
   if (status === 'ready') page?.dispatchEvent(new Event('flab:ready', { bubbles: true, composed: true }))
+})
+$effect(() => {
+  if (lead && status === 'ready') untrack(() => host?.goToFile(lead.path))
 })
 $effect(() => host?.setTheme(theme))
 $effect(() => host?.setSettings(settings))

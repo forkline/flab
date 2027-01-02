@@ -314,6 +314,8 @@ export interface Host {
   find(): void
   /** The person wants to see this entry of the conversation that it shows. */
   go(at: number): void
+  /** The person wants to see what changed in this file. */
+  goToFile(path: string): void
   /** `why` is what the person reads, if Flab stopped it. */
   close(why?: string): void
 }
@@ -1063,6 +1065,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     },
     find: () => send({ type: 'find' }),
     go: (at) => send({ type: 'go', at }),
+    goToFile: (path) => send({ type: 'file', path }),
     close: stop,
   }
 }

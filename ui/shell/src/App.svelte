@@ -1176,7 +1176,7 @@ function showsChange() {
 }
 
 /** Opens a tool about the conversation of a panel, beside it. By its name, it is one of Flab's. */
-async function showBeside(by: number, which: string | Tool, without: string[] = []) {
+async function showBeside(by: number, which: string | Tool, without: string[] = [], file?: string) {
   const board = rooms.find(({ workspace }) => workspace.id === current)?.board
   const tool = typeof which === 'string' ? own.find(({ name }) => name === which) : which
   const before = board?.slots.length
@@ -1184,6 +1184,7 @@ async function showBeside(by: number, which: string | Tool, without: string[] = 
   if (id === undefined) return false
   const isNew = board?.slots.length !== before
   views.get(current)?.show(id)
+  if (file !== undefined) views.get(current)?.lead(id, file)
   await tick()
   const panel = document.getElementById(`slot-${id}`)
   panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -2977,6 +2978,8 @@ const services: Services = {
     if (isBusy()) return false
     // Which conversation, the shell knows from the panel. The tool names none that counts.
     if (ref.kind === 'flab/agent' && by !== undefined) return showMap(by)
+    if (ref.kind === 'flab/conversation' && typeof ref.file === 'string' && by !== undefined)
+      return showBeside(by, showsChange(), [], ref.file)
     await openThing(ref, true)
     return true
   },

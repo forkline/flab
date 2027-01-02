@@ -72,7 +72,7 @@ test('words are found in folded steps, in a thought and in what another agent di
   await openTalk(page, bench)
   await write(page, 'Look for it')
   await ended(bench, 1)
-  await expect(talk(page).getByRole('button', { name: /^6 steps/ })).toBeVisible()
+  await expect(talk(page).getByRole('button', { name: /^Ran 4 commands, 1 agent worked/ })).toBeVisible()
   const before = await top(page)
 
   // The usual key, also while one writes, and the browser's own search stays away.
@@ -98,7 +98,7 @@ test('words are found in folded steps, in a thought and in what another agent di
   await expect(talk(page).getByText('The output of 1.')).toBeVisible()
   await words(page).press('Escape')
   await expect(bar(page)).toBeHidden()
-  await expect(talk(page).getByRole('button', { name: /^6 steps/ })).toHaveAttribute(
+  await expect(talk(page).getByRole('button', { name: /^Ran 4 commands, 1 agent worked/ })).toHaveAttribute(
     'aria-expanded',
     'false',
   )

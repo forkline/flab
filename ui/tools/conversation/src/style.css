@@ -129,7 +129,7 @@ article {
   contain-intrinsic-height: auto 32px;
 }
 
-article:is([hidden], .folded, .gone, .over) {
+article:is([hidden], .folded, .within, .told, .gone, .over) {
   display: none;
 }
 
@@ -475,8 +475,148 @@ article + .message {
   contain-intrinsic-height: auto 200px;
 }
 
-.answer > div:first-child {
-  max-width: 62ch;
+/* Words are read in lines that aren't too long. Code and tables get all the room that there is. */
+.answer .flab-text .flab-words {
+  max-width: none;
+}
+
+.answer .flab-words > :is(p, ul, ol, blockquote, hr, .flab-heading) {
+  max-width: 70ch;
+}
+
+/* Under the last answer of a turn. */
+.whole {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  margin: 4px 0 0 -6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.final:not([aria-busy="true"]) > .whole {
+  display: flex;
+}
+
+/* One for each message of the person, at the edge that nothing else uses. */
+#turns {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  translate: 0 -50%;
+}
+
+#turns > button {
+  display: block;
+  width: 22px;
+  height: 11px;
+  min-height: 0;
+  padding: 0;
+  background: none;
+}
+
+#turns > button::before {
+  content: "";
+  display: block;
+  width: 10px;
+  height: 2px;
+  margin-left: auto;
+  border-radius: 1px;
+  background: var(--flab-line);
+}
+
+#turns > button:hover::before {
+  width: 18px;
+  background: var(--flab-text);
+}
+
+#turns > .now::before {
+  width: 16px;
+  background: var(--flab-text-quiet);
+}
+
+/* Beside the words, or not at all. */
+@media (width < 700px) or (pointer: coarse) {
+  #turns {
+    display: none;
+  }
+}
+
+/* What one can do with a piece of an answer, in its corner. */
+.piece {
+  position: relative;
+}
+
+.corner {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  gap: 2px;
+  opacity: 0.6;
+}
+
+.piece:is(:hover, :focus-within) > .corner {
+  opacity: 1;
+}
+
+.mini {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  background: none;
+  color: var(--flab-text-quiet);
+}
+
+.corner > .mini {
+  background: var(--flab-code);
+}
+
+.mini:hover,
+.mini[aria-pressed="true"] {
+  background: var(--flab-quiet);
+  color: inherit;
+}
+
+.mini svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Only where a line is longer than its room, for whoever is at it. */
+.piece:not(.wide:is(:hover, :focus-within)) .break {
+  display: none;
+}
+
+/* Its last column stays free of the button. */
+.piece > .flab-wide {
+  padding-right: 34px;
+}
+
+.file {
+  color: var(--flab-selected-text);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.file > code {
+  color: inherit;
+}
+
+.file:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* The steps of a turn that has ended. The line under it is where the answer begins. */
@@ -485,7 +625,7 @@ article + .message {
   border-bottom: 1px solid var(--flab-line);
 }
 
-:is(.fold, .back > div) > button:first-child {
+:is(.fold, .run, .back > div) > button:first-child {
   display: inline-flex;
   /* So that the line is in the middle where a finger needs more room. */
   flex-wrap: wrap;
@@ -503,12 +643,12 @@ article + .message {
   line-height: 1.45;
 }
 
-:is(.fold, .back > div) > button:first-child:hover > span:first-child {
+:is(.fold, .run, .back > div) > button:first-child:hover > span:first-child {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-:is(.fold, .back > div) > button:first-child::after {
+:is(.fold, .run, .back > div) > button:first-child::after {
   content: "";
   align-self: center;
   width: 6px;
@@ -519,7 +659,7 @@ article + .message {
   rotate: 45deg;
 }
 
-:is(.fold, .back > div) > button:first-child[aria-expanded="true"]::after {
+:is(.fold, .run, .back > div) > button:first-child[aria-expanded="true"]::after {
   translate: 0 -2px;
   rotate: 135deg;
 }
@@ -704,6 +844,16 @@ pre {
   white-space: pre-wrap;
 }
 
+/* As it was written, and it scrolls sideways. "Break lines" is for who wants it otherwise. */
+pre.code {
+  white-space: pre;
+}
+
+.breaks pre.code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* One looks at it, and not past it, so it may be as long as most of the page. */
 pre.code {
   max-height: max(300px, 75vh);
@@ -711,6 +861,12 @@ pre.code {
 
 .code :is(code, .lines) {
   display: block;
+}
+
+/* So wide as its longest line, because what the browser may skip is cut at its edge. */
+html:not(.breaks) .code .lines {
+  width: max-content;
+  min-width: 100%;
 }
 
 /* A short piece is laid out at once: a guess would be wrong by each line that is broken, and what
@@ -824,6 +980,13 @@ pre.code {
 }
 
 /* Quiet until somebody looks at that line. */
+:is(details, .change) > .keep {
+  display: block;
+  width: fit-content;
+  min-height: 28px;
+  font-size: 13px;
+}
+
 .request > .keep {
   display: block;
   min-height: 32px;
@@ -890,14 +1053,19 @@ pre.code {
     top: calc(50% - 8px);
   }
 
+  .mini {
+    width: 36px;
+    min-height: 36px;
+  }
+
   #to-end,
-  .fold > button,
+  :is(.fold, .run) > button,
   .request > .keep {
     min-height: 44px;
   }
 }
 
-:is(#last, #talk, #to-end, pre)[hidden] {
+:is(#last, #talk, #to-end, #turns, pre)[hidden] {
   display: none;
 }
 

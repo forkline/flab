@@ -20,13 +20,17 @@ import { writing } from '@forkline/flab-tool/writing'
 import { arrivals } from './arriving.ts'
 import { begunFrom } from './begun.ts'
 import { inTheMiddle, neighbour, showAgent, showAll } from './entries.ts'
+import { fileLinks } from './files.ts'
 import { finder } from './find.ts'
 import { foldings, type Reading } from './folding.ts'
 import { gathered } from './gather.ts'
 import { withLeftBehind } from './left.ts'
 import { make, setText } from './make.ts'
+import { turnMarks } from './marks.ts'
 import { quotes, type Written } from './passage.ts'
+import { rememberBreaks } from './piece.ts'
 import { isPerson, replies } from './replies.ts'
+import { openRun } from './runs.ts'
 import { aboutThere, noticesOf } from './words.ts'
 
 const flab = await connect<{
@@ -166,6 +170,7 @@ function keepText(isOn: boolean) {
   keep.setAttribute('aria-pressed', String(isOn))
 }
 keepText(false)
+rememberBreaks(flab.store)
 // Without an answer, it stays as it is.
 void flab.store.get<boolean>('keep-text').then(
   (isOn) => keepText(isOn === true),
@@ -253,7 +258,7 @@ function seek() {
   main.querySelector('article.sought')?.classList.remove('sought')
   entry.classList.add('sought')
   folding?.reveal(entry)
-  if (entry.hidden) entry.hidden = false
+  openRun(entry)
   // One that is higher than the page shows its beginning.
   const show = () =>
     entry.scrollIntoView({ block: entry.offsetHeight < main.clientHeight ? 'center' : 'start' })
@@ -273,6 +278,7 @@ function topOfTurn() {
   return Math.max(top, answer - main.clientHeight * 0.6)
 }
 function stay() {
+  turns.look()
   seek()
   const top = topOfTurn()
   isAtTurn = top !== undefined
@@ -382,7 +388,7 @@ main.addEventListener('keydown', (event) => {
   event.preventDefault()
   setFollowing(false)
   // A line of steps is there to be pressed.
-  const press = next.querySelector<HTMLElement>(':scope.fold > button') ?? next
+  const press = next.querySelector<HTMLElement>(':scope:is(.fold, .run) > button') ?? next
   // What was selected belongs to the one before.
   getSelection()?.removeAllRanges()
   press.focus({ preventScroll: true })
@@ -435,6 +441,8 @@ function goTo(n: number) {
   seek()
 }
 flab.onGo(goTo)
+const turns = turnMarks(main, goTo)
+talk.append(turns.element)
 
 // Not with `:has()`, because the browser would look at it again with each new word.
 const showKeys = () => {
@@ -551,8 +559,11 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
     },
     () => {},
   )
+  links = fileLinks(main, (file) => void flab.show({ ...ref, file }))
+  changedIn = undefined
   const uses = {
     arrivals: arriving,
+    files: links,
     replies,
     asking: {
       async put(text: string) {
@@ -641,11 +652,27 @@ async function loadHead(ref: Ref<'flab/conversation'>, view: View) {
     // The runs come after, so that nobody waits for them to read.
     readRuns.ask({ ref, view })
     void readThere(now, view)
+    void readChange(now, view)
   } catch (error) {
     notices.replaceChildren(
       make('p', 'problem', `This conversation can’t be read. ${(error as Error).message}`),
     )
   }
+}
+
+/** The names of files in the answers, which lead to their change. */
+let links: ReturnType<typeof fileLinks> | undefined
+/** When the change was read last, which is once for each turn and once at its end. */
+let changedIn: string | undefined
+
+async function readChange({ ref, turns, state }: Conversation, view: View) {
+  const now = `${turns} ${state === 'working' || state === 'asking'}`
+  if (ref.connection !== 'local' || now === changedIn) return
+  changedIn = now
+  const mine = links
+  // Without an answer, the names are only names.
+  const { files } = (await view.changes(ref).catch(() => undefined)) ?? { files: [] }
+  if (mine === links && files.length > 0) mine?.know(files.map(({ path }) => path))
 }
 
 function showHead(now: Conversation) {

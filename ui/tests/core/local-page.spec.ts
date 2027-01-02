@@ -444,7 +444,7 @@ test('one changes between the page and the change', async ({ page, create, serve
   // A person reads before they press. For 5 seconds after they wrote, Flab may take the keyboard back.
   await page.waitForTimeout(5_500)
   await talk(page)
-    .getByRole('button', { name: /^\d+ steps/ })
+    .getByRole('button', { name: /^Ran / })
     .click()
   await talk(page).locator('article.tool summary').first().click()
   await link(page, served.address).click()

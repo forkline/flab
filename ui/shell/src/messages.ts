@@ -125,7 +125,10 @@ export function parseMessage(data: unknown): FromTool | undefined {
     }
     case 'show': {
       const ref = parseRef(data.ref)
-      return ref && { type, id, ref }
+      if (!ref) return
+      const { file } = data.ref as Record<string, unknown>
+      if (file === undefined) return { type, id, ref }
+      return isText(file, 4_096) ? { type, id, ref: { ...ref, file } } : undefined
     }
     case 'query': {
       const { binding, json } = data

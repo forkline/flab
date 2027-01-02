@@ -505,6 +505,12 @@ export function show(id: number) {
   raised = [...raised.filter((one) => one !== id), id]
 }
 
+/** The file that the person wants to see in a panel, for each of them. */
+let leads = $state.raw<Record<number, { path: string }>>({})
+export function lead(id: number, path: string) {
+  leads = { ...leads, [id]: { path } }
+}
+
 /** The button where nothing is open. */
 let nothing = $state<HTMLButtonElement>()
 
@@ -882,6 +888,7 @@ $effect(() => {
             }}
             onChange={() => void services.onChange(slot.id)}
             onAside={() => services.onAside(slot.id)}
+            lead={leads[slot.id]}
             picked={slot.tool.talks ? board.picked() : []}
             onList={isTalking && slot === shown && list ? () => show(list.id) : undefined}
             hasList={list !== undefined && !phone && !givesWay.includes(list)}
