@@ -199,7 +199,9 @@ test('empty places say what belongs there, and one button fills them', async ({ 
   await expect(tool(page, 'Needs you').getByRole('button')).toHaveCount(0)
 
   await command(page, 'Go to Work')
-  await expect(strip(page).getByRole('heading', { name: 'What should be done in shop?' })).toBeVisible()
+  await expect(
+    strip(page).getByRole('heading', { name: 'What should be done in shop?' }),
+  ).toBeVisible()
   await expect(strip(page).getByRole('button', { name: look })).toBeVisible()
   await command(page, 'Open Work items')
   await expect(items(page).getByText('No work items yet.')).toBeVisible()

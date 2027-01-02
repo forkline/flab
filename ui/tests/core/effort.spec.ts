@@ -49,10 +49,7 @@ async function begin(page: Page, bench: Bench, turns: Turns) {
   await expect(menu(page).getByRole('button', { name: 'Ask again' })).toBeVisible()
 }
 
-test('the effort stands in the list of the model, and in the field', async ({
-  page,
-  create,
-}) => {
+test('the effort stands in the list of the model, and in the field', async ({ page, create }) => {
   const bench = await create()
   await begin(page, bench, [[{ say: 'One.' }], [{ say: 'Two.' }, Bench.until('go')]])
   await expect(efforts(page).getByRole('button')).toHaveText([
