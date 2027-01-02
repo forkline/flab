@@ -266,6 +266,8 @@ interface Options {
   onPointed?(part: Part | null): void
   /** It can find words in what it shows. */
   onFinds?(): void
+  /** The user pressed the keys for finding words inside the tool. */
+  onFind?(): void
   /** Opens an address, or shows it to the person first. True if it was opened. */
   onOpen(address: string, link: Link): Promise<boolean>
 }
@@ -294,6 +296,8 @@ export interface Host {
   setTheme(theme: Theme): void
   /** Tells the tool if a value is another one. It gets only those that it declares. */
   setSettings(values: Settings | undefined): void
+  /** The keys of Flab's actions for the tool's frame, which only Flab's script there hears. */
+  setKeys(keys: string[]): void
   /** Lets the person choose a part of the tool. `onPointed` says which. */
   point(on: boolean): void
   /** The person wants to find words in it. Only after `onFinds`. */
@@ -348,7 +352,14 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   /** For where the person goes with a press, which doesn't wait until all is read. */
   const goes = createGate(mostAsked)
   const presses = createPresses()
-  const noted = notePresses(frame)
+  // The tool can't say these: they come from Flab's own script in its page, for keys that a person
+  // pressed there.
+  const noted = notePresses(frame, (action) => {
+    if (action === 'commands') void openForm({ type: 'commands' })
+    else if (action === 'new_work') void openForm({ type: 'new-work' })
+    else if (action === 'terminal') void showTerminal()
+    else if (action === 'find') options.onFind?.()
+  })
   /** The addresses in the tickets that the tool got. */
   const given = new Set<string>()
   /** Whether it sent anything since it was last asked whether it is still there. */
@@ -1024,6 +1035,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       comments[name] = next
       send({ type: 'comments', name, comments: next })
     },
+    setKeys: (keys) => noted.keys(keys),
     setSettings(values) {
       const next = own(values)
       if (JSON.stringify(next) === JSON.stringify(settings)) return

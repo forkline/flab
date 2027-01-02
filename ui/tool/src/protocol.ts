@@ -210,9 +210,11 @@ export type Request =
   | { type: 'save'; id: number; key: string; json: string }
 
 /**
- * `commands` asks for the command palette, and `new-work` for the field that makes a work item. Only
- * the tool that has the keyboard gets them. `terminal` asks to show or hide the terminal, and only
- * one of Flab's own tools gets that.
+ * `commands` asks for the command palette, `new-work` for the field that makes a work item, and
+ * `terminal` to show or hide the terminal, which only one of Flab's own tools gets. Only the tool that
+ * has the keyboard gets any of them. The keys for these are taken by Flab's first script in the
+ * tool's page, so the library sends no message for a key. An earlier one did, for the palette and the
+ * new work item.
  */
 export type FromTool =
   | { type: 'alive' }
@@ -249,29 +251,3 @@ export const mostOfAPart = { what: 100, label: 200, text: 1_000, stack: 10_000 }
 
 /** The longest message and stack of an error that the shell takes. */
 export const mostOfAnError = { message: 1_000, stack: 10_000 }
-
-/** Ctrl+K, or ⌘K on a Mac. It opens the palette from the shell and from any tool. */
-export const opensCommands = (event: KeyboardEvent) => isWithControl(event, 'k')
-
-/** Ctrl+I, or ⌘I on a Mac. It opens the field for a new work item, also from any tool. */
-export const opensNewWork = (event: KeyboardEvent) => isWithControl(event, 'i')
-
-/** Ctrl+F, or ⌘F on a Mac. It finds words in a tool that can do that, also from the shell. */
-export const opensFind = (event: KeyboardEvent) => isWithControl(event, 'f')
-
-/**
- * Ctrl+`, which shows and hides the terminal: the key above Tab, or whatever types that character.
- * Shells and browsers leave it alone. On a Mac it is Ctrl too, because ⌘` goes to another window.
- */
-export const opensTerminal = (event: KeyboardEvent) =>
-  event.ctrlKey &&
-  !event.metaKey &&
-  !event.altKey &&
-  !event.shiftKey &&
-  (event.code === 'Backquote' || event.key === '`')
-
-const isWithControl = (event: KeyboardEvent, key: string) =>
-  (event.ctrlKey || event.metaKey) &&
-  !event.altKey &&
-  !event.shiftKey &&
-  event.key.toLowerCase() === key

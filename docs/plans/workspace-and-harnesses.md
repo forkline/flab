@@ -188,7 +188,7 @@ W21 left these for later:
 | --- | --- | --- | --- | --- |
 | W9 | Commands that prepare a private copy, and from which branch it starts | 400 | D8 | Merged. [How](../decisions/0055-where-a-conversation-works.md#commands-that-prepare-a-private-copy). |
 | W10 | Commit, push, open a pull request, see its checks and comments, and send what failed to the agent with a press | 4 parts, 1,100 | D9, W6 | The core is built, the page isn't. [How](../decisions/0055-where-a-conversation-works.md#out-of-your-computer). Not tried with a real GitHub or a real signing. |
-| W11 | Keys that you can change | 200 | – | Open |
+| W11 | Keys that you can change | 200 | – | Built |
 | H10 | Add a message to the turn that works: Claude Code, then OpenCode. While Claude Code writes its answer, the message becomes the next turn. For Claude Code, "Stop" has to take it back with `cancel_queued`. In OpenCode it stays, and the model gets it with the next message. | 2 parts, 750 | D10, 0c, H3. Real | Built for both engines, with the record and the API ([0061](../decisions/0061-a-conversation.md#a-message-for-the-turn-that-works)), and tried with scripted models only. The field has it too ([0057](../decisions/0057-the-field-is-flabs.md#while-it-works)). |
 | W15 | Reading: find in a conversation, and put a passage on a card | 350 | 0b | Built |
 | W25 | Point at a part of the page in the preview, and write what you want. Both go to the agent with your message, as a comment on a line does. It's tried first, with a record, because Flab has to look into a page that isn't its own. | 400 | W8, W24 | Open |

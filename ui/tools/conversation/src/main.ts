@@ -16,7 +16,6 @@ import {
   visibly,
 } from '@forkline/flab-tool'
 import { type Lives, lives, oldAfter } from '@forkline/flab-tool/answer'
-import { opensFind } from '@forkline/flab-tool/protocol'
 import { writing } from '@forkline/flab-tool/writing'
 import { arrivals } from './arriving.ts'
 import { inTheMiddle, neighbour, showAgent, showAll } from './entries.ts'
@@ -421,11 +420,6 @@ const find = finder({
   },
 })
 flab.onFind(find.begin)
-addEventListener('keydown', (event) => {
-  if (!opensFind(event) || talk.hidden) return
-  event.preventDefault()
-  find.begin()
-})
 const passages = quotes(talk, main)
 /** Comments on passages that aren't at the field yet. */
 const unsent = writing<Written>(flab.store, 'writes')

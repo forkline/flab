@@ -436,15 +436,15 @@ The [menu at `/`](0057-the-field-is-flabs.md#commands-and-files) has all of the 
 
 ### Finding words in it
 
-`Ctrl+F`, `⌘F` on a Mac, opens a small bar at the top of the conversation, from its text and from the field. So does "Find in it" in its menu. The bar lies over the text, so nothing moves when it comes. It says "3 of 12", `Enter` goes to the next one and `Shift+Enter` to the one before.
+`Ctrl+F`, `⌘F` on a Mac, or the keys that you [chose for it](0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change), open a small bar at the top of the conversation, from its text and from the field. So does "Find in it" in its menu. The bar lies over the text, so nothing moves when it comes. It says "3 of 12", `Enter` goes to the next one and `Shift+Enter` to the one before.
 
 - **It finds what one could read there,** without regard to capitals and accents, as the search of all conversations does: messages, answers, every step with what it shows of its output, thoughts that nobody opened, and what other agents did. In the parts that the page hasn't read yet it goes on as they arrive, and says so until then.
 - **Going to one opens what it is in,** such as the line of the steps, a step or another agent, and closes it again when you go on to the next.
 - **`Esc` leads back to where you were,** with everything closed that it opened. "Close" stays at the one that it found.
-- **It doesn't look into what needs a further read:** the rest of an output that is too long to be shown, and the lines of a change until they are open. The tool Change has a search of its own.
+- **It doesn't look into what needs a further read:** the rest of an output that is too long to be shown, and the lines of a change until they are open. The tool Change has a search of its own, on the same keys.
 - It marks the words without changing the page, so what an answer shows and what one copies stay as they were. Searching stops every 8 ms to let the page draw.
 
-**A tool says that it can be searched** with `flab.onFind`. The shell then has the menu entry for its panel, and `Ctrl+F` in the panel goes to the tool. Without that, the browser's own search opens as before. In the field of a conversation, it is that of the conversation.
+**A tool says that it can be searched** with `flab.onFind`. The shell then has the menu entry for its panel, and the keys for finding, in the tool and in its panel, go to it. Without that, the browser's own search opens as before. The tool Change says it too. In the field of a conversation, it is that of the conversation.
 
 ### A passage for the next message
 

@@ -42,13 +42,7 @@ export interface Services {
 
 <script lang="ts">
 import type { KindDescription, Ref } from '@forkline/flab-tool'
-import {
-  type ActionValues,
-  opensFind,
-  type Part,
-  type Settings,
-  type Theme,
-} from '@forkline/flab-tool/protocol'
+import type { ActionValues, Part, Settings, Theme } from '@forkline/flab-tool/protocol'
 import { type Snippet, untrack } from 'svelte'
 import AskCommand from './AskCommand.svelte'
 import AskIds from './AskIds.svelte'
@@ -69,6 +63,7 @@ import {
   type Would,
 } from './host.ts'
 import Icon from './Icon.svelte'
+import { chosenKeys } from './keys.svelte.ts'
 import { kindName } from './kinds.ts'
 import { whileSeen } from './opened.ts'
 import Panel from './Panel.svelte'
@@ -325,6 +320,8 @@ let looking = $state.raw<Asked>()
 let page = $state<HTMLIFrameElement>()
 /** The tool finds words in what it shows. */
 let finds = $state(false)
+/** There is something to look through: a panel for a conversation can have none yet. */
+const searches = $derived(finds && !(isTalk && !conversation))
 let panel = $state<HTMLElement>()
 /** Whether the person set their own end of the day. Missing until Flab has looked. */
 let ownDay = $state<boolean>()
@@ -536,6 +533,9 @@ function connect(frame: HTMLIFrameElement) {
       onFinds: () => {
         finds = true
       },
+      onFind: () => {
+        if (searches && !services.isBusy()) find()
+      },
     })
     host = connected
     return () => {
@@ -552,12 +552,12 @@ function find() {
   host?.find()
 }
 /**
- * The usual key finds words in the conversation, also from the field. In a tool, the key is the tool's,
- * and where no tool finds anything, it is the browser's.
+ * The keys for finding look through the conversation, also from the field. In a tool, Flab's script
+ * there takes them, and where no tool finds anything, they are the browser's.
  */
 function findHere(event: KeyboardEvent) {
-  if (event.defaultPrevented || !finds || !opensFind(event) || !isHereNow()) return
-  if (services.isBusy() || (isTalk && !conversation)) return
+  if (event.defaultPrevented || !searches || chosenKeys.actionFor(event) !== 'find') return
+  if (!isHereNow() || services.isBusy()) return
   const at = event.target instanceof Element ? event.target.closest('section:has(> iframe)') : null
   if (at ? at !== panel : !isTalk) return
   event.preventDefault()
@@ -570,6 +570,7 @@ $effect(() => {
 })
 $effect(() => host?.setTheme(theme))
 $effect(() => host?.setSettings(settings))
+$effect(() => host?.setKeys(chosenKeys.inTools(searches)))
 $effect(() => {
   if (!onPointed || status !== 'ready') return
   host?.point(pointing)

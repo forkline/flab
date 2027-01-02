@@ -427,7 +427,7 @@ See [0015](decisions/0015-three-ways-to-make-a-tool.md#the-agent-that-you-talk-t
 - **What you asked for is in Tools,** so you can leave and go on later.
 - **Requests from before this was a conversation** were runs. They are in the same list, and can still be kept or changed.
 
-Flab uses OpenCode, or Claude Code if that is the one that you have, with the model that it uses anyway. To change that, open Settings, or write `settings.json` in Flab’s data folder. `tool_maker` says who makes tools, `conversation` is the same for the conversations that you begin, and `models` has the usual model of each engine, as that engine calls it. An installed `claude` is an engine without any setting. `"task_lists": false` keeps Flab from switching on the [lists of tasks](decisions/0007-acp-for-engines.md#a-harness-describes-itself) of engines. Each of these can be left out:
+Flab uses OpenCode, or Claude Code if that is the one that you have, with the model that it uses anyway. To change that, open Settings, or write `settings.json` in Flab’s data folder. `tool_maker` says who makes tools, `conversation` is the same for the conversations that you begin, and `models` has the usual model of each engine, as that engine calls it. An installed `claude` is an engine without any setting. `keys` has [the keys of Flab's actions](decisions/0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change) that you changed. `"task_lists": false` keeps Flab from switching on the [lists of tasks](decisions/0007-acp-for-engines.md#a-harness-describes-itself) of engines. Each of these can be left out:
 
 ```json
 { "tool_maker": { "engine": "opencode" },
@@ -1274,7 +1274,7 @@ flab.watchComments('conversation', (comments) => draw(comments))
 flab.onFind(() => openMyBar())
 ```
 
-Then the menu of the panel has "Find in it", and `Ctrl+F` in the panel or in its field calls this. Your page has to watch for the key itself while it has the keyboard, because Flab doesn't see it there. Without `onFind`, the browser's search opens.
+Then the menu of the panel has "Find in it", and Flab's keys for finding call this: in your tool, in its panel and in its field. They are `Ctrl+F` unless the person [chose others](decisions/0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change). Flab takes them in your page, so you don't watch for any key. Without `onFind`, the browser's search opens.
 
 ## Themes
 

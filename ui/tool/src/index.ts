@@ -25,9 +25,6 @@ import {
   type FromTool,
   mostOfAnError,
   noInput,
-  opensCommands,
-  opensNewWork,
-  opensTerminal,
   type PictureData,
   pressed,
   type Request,
@@ -220,8 +217,9 @@ export interface Flab<C extends Contract> {
     show: (comments: readonly WaitingComment[]) => void,
   ): void
   /**
-   * Calls `hear` when the person wants to find words in what your tool shows: with Ctrl+F or ⌘F in
-   * Flab beside your tool, or in the menu of its panel. In your tool itself, the key is yours.
+   * Calls `hear` when the person wants to find words in what your tool shows: with Flab's keys for
+   * that, in your tool or beside it, or in the menu of its panel. They are Ctrl+F, or ⌘F on a Mac,
+   * unless the person chose others. Your tool doesn't get to hear them as keys.
    */
   onFind(hear: () => void): void
   /**
@@ -605,26 +603,6 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
     if (document.activeElement === document.body && place instanceof HTMLElement) place.focus()
     place = null
   })
-  // The shell doesn't see the keys pressed in here.
-  addEventListener(
-    'keydown',
-    (event) => {
-      const type = opensCommands(event)
-        ? 'commands'
-        : opensNewWork(event)
-          ? 'new-work'
-          : opensTerminal(event)
-            ? 'terminal'
-            : undefined
-      if (!type) return
-      event.preventDefault()
-      event.stopPropagation()
-      if (type === 'terminal' && event.repeat) return
-      remember()
-      send({ type })
-    },
-    { capture: true },
-  )
 
   applyTheme(start.theme)
   send({ type: 'alive' })
