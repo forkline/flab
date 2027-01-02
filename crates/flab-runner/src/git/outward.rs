@@ -301,8 +301,8 @@ pub struct Remote {
     pub url: String,
     /// The same as the settings write it, before they put another one in its place.
     pub written: String,
-    /// Git would send a push to `url` somewhere else, or not as it does by itself.
-    pub diverted: bool,
+    /// Why a push wouldn't go where `url` says, by the settings. None if it would.
+    pub diverted: Option<&'static str>,
 }
 
 /// What a remote has.
@@ -645,7 +645,7 @@ impl Outward {
             written = written.or(self.asks(&["config", "--get", &key]).await?);
         }
         Ok(Some(Remote {
-            diverted: self.diverts(url).await?,
+            diverted: self.diverted(url).await?,
             url: url.to_owned(),
             name,
             written: written.unwrap_or_default(),
@@ -696,22 +696,27 @@ impl Outward {
         .await
     }
 
-    /// What a push would start.
+    /// What a push would start, and what else the repository's settings say about where it goes,
+    /// how, and with whose credentials. The table is in
+    /// `docs/decisions/0055-where-a-conversation-works.md#what-the-settings-of-a-repository-can-do-to-a-push`.
     pub async fn push_starts(&self) -> Result<Starts> {
-        self.starts(PUSH_HOOKS, self.top(), |setting, _| {
-            let (name, value) = (setting.name.as_str(), setting.value.as_str());
-            let program = matches!(name, "core.sshcommand" | "core.askpass" | "core.gitproxy")
-                || (name.starts_with("credential.") && ends_with(name, &["helper"]));
-            // And how it connects: through whom, whether it checks who answers, and all that is
-            // set for one address.
-            let of_one_address = name
-                .strip_prefix("http.")
-                .is_some_and(|rest| rest.contains('.'));
-            let unchecked = matches!(value.to_lowercase().as_str(), "false" | "no" | "off" | "0");
-            (program && is_program(value))
-                || (name == "http.proxy" && !value.is_empty())
-                || (name == "http.sslverify" && unchecked)
-                || of_one_address
+        let args = ["config", "--get", "push.gpgSign"];
+        let signs = self.asks(&args).await?;
+        let signs = signs.is_some_and(|value| !reads_as_false(&value));
+        self.starts(PUSH_HOOKS, self.top(), move |setting, _| {
+            let name = setting.name.as_str();
+            let of_signing = name.starts_with("gpg.") && ends_with(name, &["program", "command"]);
+            matches!(
+                name,
+                "core.sshcommand"
+                    | "core.askpass"
+                    | "core.gitproxy"
+                    | "ssh.variant"
+                    | "push.pushoption"
+            ) || name.starts_with("credential.")
+                || name.starts_with("protocol.") && name != "protocol.version"
+                || name.starts_with("http.") && !is_harmless(setting)
+                || signs && of_signing
         })
         .await
     }
@@ -761,10 +766,11 @@ impl Outward {
         Ok(starts)
     }
 
-    /// Whether the settings would do something else with a push to `url` than what it says. Git
-    /// puts other addresses in its place, and also takes it for the name of a remote: its settings
-    /// `remote.<url>.*` and, for one without a slash, a file of that name.
-    async fn diverts(&self, url: &str) -> Result<bool> {
+    /// Why the settings would take a push to `url` somewhere else than it says. Git puts other
+    /// addresses in its place, and takes it for the name of a remote too: its settings
+    /// `remote.<url>.*` and, for one without a slash, a file of that name. And a repository can
+    /// say which machine stands behind a name, or ask a server for another site.
+    async fn diverted(&self, url: &str) -> Result<Option<&'static str>> {
         let settings = self.settings().await?;
         let named = format!("remote.{url}.");
         let common = self.view.place().common_dir();
@@ -772,9 +778,35 @@ impl Outward {
             && ["remotes", "branches"]
                 .iter()
                 .any(|folder| common.join(folder).join(url).exists());
-        Ok(file
+        if file
             || pushed_to(&settings, url) != url
-            || settings.iter().any(|one| one.name.starts_with(&named)))
+            || settings.iter().any(|one| one.name.starts_with(&named))
+        {
+            return Ok(Some(
+                "the settings of Git would send this push to another address than the one that \
+                 was shown",
+            ));
+        }
+        // Only what the repository sets: what the person set for themselves is theirs.
+        let of_http = |key: &'static str| {
+            settings
+                .iter()
+                .filter(move |one| one.of_the_repository && is_of_http(&one.name, key))
+        };
+        if of_http("curloptresolve").next().is_some() {
+            return Ok(Some(
+                "this repository sets `http.curloptResolve`, which connects to another machine \
+                 than the address says",
+            ));
+        }
+        let asks_for_another = of_http("extraheader").any(|one| {
+            let name = one.value.split([':', ';']).next().unwrap_or_default();
+            name.trim().eq_ignore_ascii_case("host")
+        });
+        Ok(asks_for_another.then_some(
+            "this repository sets a `Host` header with `http.extraHeader`, which asks the server \
+             for another site than the address says",
+        ))
     }
 
     /// All settings as the person's Git has them in this repository, in their order.
@@ -982,12 +1014,8 @@ impl Outward {
     ) -> Result<Done> {
         Self::check_branch(branch)?;
         // Again right before: what was looked at may be old.
-        if self.diverts(&remote.url).await? {
-            return Err(Error::Refused(
-                "the settings of Git would send this push to another address than the one that \
-                 was shown. Push in a terminal"
-                    .to_owned(),
-            ));
+        if let Some(why) = self.diverted(&remote.url).await? {
+            return Err(Error::Refused(format!("{why}. Push in a terminal")));
         }
         let mut command = Command::from(self.theirs());
         command.args(["push", "--porcelain", "--no-follow-tags"]);
@@ -1051,6 +1079,28 @@ fn pushed_to(settings: &[Setting], url: &str) -> String {
     };
     let found = put(".pushinsteadof").or_else(|| put(".insteadof"));
     found.unwrap_or_else(|| url.to_owned())
+}
+
+/// Whether a setting is `http.<key>` or `http.<url>.<key>`, without regard to case.
+fn is_of_http(name: &str, key: &str) -> bool {
+    let (section, rest) = name.split_once('.').unwrap_or_default();
+    let last = rest.rsplit('.').next().unwrap_or_default();
+    section.eq_ignore_ascii_case("http") && last.eq_ignore_ascii_case(key)
+}
+
+/// As Git reads a setting that says yes or no, where an empty one says no.
+fn reads_as_false(value: &str) -> bool {
+    let value = value.to_ascii_lowercase();
+    matches!(value.as_str(), "" | "false" | "no" | "off" | "0")
+}
+
+/// The few settings under `http.` that change nothing of where a push goes or who gets what.
+fn is_harmless(setting: &Setting) -> bool {
+    let checks = matches!(
+        setting.value.to_ascii_lowercase().as_str(),
+        "true" | "yes" | "on" | "1"
+    );
+    is_of_http(&setting.name, "postbuffer") || is_of_http(&setting.name, "sslverify") && checks
 }
 
 /// Whether a value that can name a program does.
