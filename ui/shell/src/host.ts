@@ -34,7 +34,7 @@ import { createGate } from './gate.ts'
 import { parseMessage } from './messages.ts'
 import { createPresses } from './press.ts'
 import { copyOf } from './preview-copy.ts'
-import { isActivated, isPressedIn, notePresses } from './preview-keyboard.ts'
+import { isActivated, isNewPress, isPressedIn, notePresses, takePress } from './preview-keyboard.ts'
 import { needsPress } from './rights.ts'
 import { inOrder } from './shared.ts'
 import { isDecided, isIn } from './talk/keyboard.ts'
@@ -874,7 +874,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     return keep(id, mine, () => api.follow(ref, { after, agent }, mine.end.signal, onParts))
   }
 
-  /** Only right after a press. The browser opens nothing otherwise, and one window for each press. */
+  /** Only right after a press, and once for each. */
   async function open(address: string) {
     const link = { isGiven: (href: string) => given.has(href), open: presses.open }
     if (isPreview) {
@@ -882,10 +882,12 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       return options.onOpen(address, { ...link, open: () => false, isSure: false, hold })
     }
     if (!(await wasPressed()) || !(await isActivated(frame))) return false
-    const isSure = isOwn || isPressedIn(frame) === true
+    const isSure = isOwn || (isPressedIn(frame) === true && (await isNewPress(frame)))
     // What says so comes by another way than the address, sometimes after it.
     await presses.arrived()
-    return options.onOpen(address, { ...link, isSure })
+    const openOnce: Link['open'] = (href, go) =>
+      (isOwn || takePress(frame)) && presses.open(href, go)
+    return options.onOpen(address, { ...link, open: openOnce, isSure })
   }
 
   async function act(

@@ -25,9 +25,10 @@ An agent builds a page and starts a server for it. You want to see that page bes
 | --- | --- |
 | **The shown page, and another host, another port or Flab** | The policy of the holder. The browser stops it before it asks, also after a redirect, and Flab says so. |
 | **The shown page, and the page of Flab around it** | It has another origin, and its sandbox lets it lead only itself. It can't open dialogs or save files. |
+| **A window that the shown page opens, and Flab's** | It has the same limits. Without them, it might reach Flab's window by way of its opener. |
 | **The shown page, and Flab's API** | It has no key, and the core refuses its origin |
 | **The shown page, and the tools** | All frames are in shadow trees, so none finds another through `top` |
-| **A tool, and the preview** | It can only ask to open an address, which takes your press in it or your yes. It never learns the id, and can't move or close the preview. |
+| **A tool, and the preview** | It can only ask to open an address, which takes your press in it or your yes. One press opens one address. It never learns the id, and can't move or close the preview. |
 | **A loop in the shown page** | Flab's page and the holder ask for a process for their origin alone. Without that, Chromium puts all ports of `localhost` into one. |
 
 **The frames had to go into shadow trees.** Before, any frame could count the others in `top` and send them messages. Between two tools that went past Flab, but not out of it. With a page that has a network, a tool could have sent it what it read, and a page that means it would have passed that on. We saw it work in Chromium, and then not any more.
@@ -36,9 +37,10 @@ An agent builds a page and starts a server for it. You want to see that page bes
 
 - **Only `http`, and only `localhost`, names that end in `.localhost`, `127.0.0.1` and `0.0.0.0`,** which is asked at `127.0.0.1`. Everything else opens in your browser, as before. So do `https`, because nobody trusts the certificate of such a server, and `[::1]`, because no policy can name it.
 - **The address stands above the page,** with an edge around the page. If the page went on by itself, only the server stands there, because Flab can't see where on it the page is.
-- **There is one such page,** and the next press takes its place. It isn't kept over a reload, and never part of your workspace.
+- **There is one such page,** and the next press takes its place. It is never part of your workspace.
+- **After a reload it is there again with its conversation,** as long as you didn't close it. Your press from before counts for that one address, which only this tab keeps, and the core looks at it again. If its server is gone, Flab says so. It doesn't come back if Flab closed it, or if Flab was loaded again within 5 seconds after it came back: it may have been what kept Flab from going on.
 - **Each of these has its words, and a button for your browser:** nothing answers, it doesn't allow others to show it, it wanted to go to another address, and it is Flab itself.
-- **The page can't take your words.** If it takes the keyboard while you write, Flab closes it, as it does with a preview of a tool.
+- **The page can't take your words.** What it takes without a press of yours goes back, and if it goes on, Flab closes it, as it does with a preview of a tool.
 
 ### In the window of the app it opens in the browser, as before
 
@@ -53,16 +55,18 @@ There everything but Flab's own port leads nowhere, for all frames alike ([0108]
 | One holder for all, which is told the address | Its policy would have to allow all ports, and a tool could lead its own frame there |
 | Flab's core fetches the page and hands it on | Then it is on Flab's host and port, and everything that it loads, its sockets and its cookies go through Flab. Much work, and it fails with many pages. |
 | A frame without `allow-same-origin` | Most pages don't work without storage or a sign-in |
+| Let its windows out of the sandbox, and cut them off with `Cross-Origin-Opener-Policy` on Flab's page | Then the window of a sign-in has no opener to tell who came, and the page gets no hold of that window. Such a sign-in mostly needs both. |
 | A second window of the browser | That is what the button does. It isn't beside the conversation. |
 
 ## Consequences
 
 - **What you risk:** the page may do what it may in a tab of your browser. It can talk to its own server, to the network and to other ports, as far as those allow it, and open a window with your press.
+- **A window that it opens can't open dialogs or save files,** and a site that cuts itself off from who opened it (`Cross-Origin-Opener-Policy`) doesn't load there. A sign-in in a window works otherwise. What doesn't works with "Open in your browser".
 - **Not everything is closed.** A frame sees how long the history of the window is, and how busy the computer is. A tool and a page that agreed on it could pass on a few bits that way. That was so between a tool and any other page in the browser before.
 - **Flab asks the server once more,** for the head of the page and without what stands after `?`, so that a link that works once stays good.
 - **A page that refuses to be shown only after a redirect** isn't known before. Then the browser's own message stands there, and the button above it still helps.
 - **The first click into the page right after you wrote** is taken for yours only if you moved the pointer there. With a finger it can happen that Flab closes the page, and offers it again.
-- **Tried in Chromium.** Firefox and Safari have the same walls by their standards, apart from the process, but nobody has measured them.
+- **Tried in Chromium and in Firefox,** and not in Safari. Firefox has the same walls, with two gaps. A loop in the page stops Flab too, because both share a process. Then it comes back once more at most. And the page can go back in the history of Flab's tab, as any frame can there. There it can also take the keyboard without a press, so Flab looks all the time who has it, and a key can get to the page before Flab gives it back.
 - **Pointing at a part of the page (W25) isn't possible from outside,** because nobody looks into a page of another origin. The page has to help, with a script that its server adds. In a web view of the window, Flab could do it.
 - **The agent looks too (W26) doesn't need this frame.** It can open the same address in a browser of its own, which begins without your sign-in.
 

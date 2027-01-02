@@ -690,6 +690,52 @@ $effect(() => {
   }
 })
 
+/** For the page of a server on this computer: with which conversation it is shown, and its address. */
+const keptPageOf = (id: WorkspaceId) => `local page ${id}`
+const broughtBack = new WeakSet<Board>()
+/** One that keeps Flab from going on does it before that, and then it doesn't come back once more. */
+const provesItself = 5_000
+const talkOf = (board: Board) => {
+  const slot = board.talking()
+  return (slot && board.talk(slot)) ?? null
+}
+
+// It comes back as the conversation does, and with that one only. It was opened with a press before, and
+// the core looks at the address again. It doesn't get the keyboard.
+$effect(() => {
+  const [room, view] = [roomHere(), views.get(current)]
+  if (!taken || !local.value || !room || !view || toOpen !== undefined) return
+  const { workspace, board } = room
+  if (broughtBack.has(board)) return
+  broughtBack.add(board)
+  untrack(() => {
+    const key = keptPageOf(workspace.id)
+    const kept = JSON.parse(sessionStorage.getItem(key) ?? 'null') as [Ref, string] | null
+    sessionStorage.removeItem(key)
+    const slot = board.talking()
+    if (!kept || !slot || safe || inApp || !api.localPage) return
+    const [talk, address] = kept
+    if (!isSameTalk(talk, talkOf(board)) || !isLocal(new URL(address))) return
+    const id = board.openWeb(address, slot.id, 'soon')
+    view.show(id)
+    // On a phone, the conversation is the one to show first.
+    view.show(slot.id)
+    setTimeout(() => {
+      const page = board.slots.find((one) => one.id === id)
+      if (page?.returns === 'soon') page.returns = true
+    }, provesItself)
+  })
+})
+$effect(() => {
+  for (const { workspace, board } of rooms) {
+    const [page, talk] = [board.slots.find(({ web }) => web !== undefined), talkOf(board)]
+    if (!broughtBack.has(board)) continue
+    if (page?.returns === true && talk)
+      sessionStorage.setItem(keptPageOf(workspace.id), JSON.stringify([talk, page.web]))
+    else sessionStorage.removeItem(keptPageOf(workspace.id))
+  }
+})
+
 async function keep(workspace: Workspace, board: Board) {
   const { base } = workspace
   if (!base) return
