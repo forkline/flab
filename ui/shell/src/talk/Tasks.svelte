@@ -5,6 +5,7 @@
  * `docs/decisions/0061-a-conversation.md#the-agents-list-of-tasks`.
  */
 import { tick, untrack } from 'svelte'
+import { withKeyboard } from '../frames.ts'
 import Icon from '../Icon.svelte'
 import { visibly } from '../visibly.ts'
 import { howFar, statusOf, type TaskList } from './tasks.ts'
@@ -106,7 +107,7 @@ $effect(() => {
     const at = event.target as Node
     if (!button?.contains(at) && !panel?.contains(at)) close()
   }}
-  onblur={() => document.activeElement instanceof HTMLIFrameElement && close()}
+  onblur={() => withKeyboard() instanceof HTMLIFrameElement && close()}
 />
 
 <!-- Once for a screen reader, and not again with each change. -->

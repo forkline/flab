@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
+use sha2::{Digest, Sha256};
 use tokio::process::Command;
 
 use super::start::{as_the_person, fed, output};
@@ -30,6 +31,17 @@ const PRINTED: u64 = 8 * 1024 * 1024;
 pub const MOST_FILES: usize = 2_000;
 /// As many commits of a push are named.
 const MOST_COMMITS: usize = 50;
+/// What Git runs hooks for when it does what [`Outward::commit`] does.
+const COMMIT_HOOKS: &[&str] = &[
+    "pre-commit",
+    "prepare-commit-msg",
+    "commit-msg",
+    "post-commit",
+    "post-index-change",
+    "reference-transaction",
+];
+/// The same for [`Outward::push`]. The last one runs when Git notes what the remote has.
+const PUSH_HOOKS: &[&str] = &["pre-push", "reference-transaction"];
 
 /// How a program ended that Flab ran with a limit.
 #[derive(Debug)]
@@ -194,37 +206,50 @@ pub fn address_in(said: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The repository on GitHub that a remote is, as `owner/name`. Also where its host is only a name
-/// in the person's settings of SSH.
-pub async fn on_github(remote: &Remote) -> Option<String> {
+/// A repository on GitHub.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OnGithub {
+    /// `owner/name`.
+    pub repository: String,
+    /// The settings write this one, but send a push to another address.
+    pub pushes_elsewhere: bool,
+}
+
+/// The repository on GitHub that a push to this remote goes to. Also where its host is only a name
+/// in the person's settings of SSH, and where their settings put another address in its place.
+pub async fn on_github(remote: &Remote) -> Option<OnGithub> {
+    let found = match github_at(&remote.url).await {
+        Some(repository) => (repository, false),
+        None => (github_at(&remote.written).await?, true),
+    };
+    Some(OnGithub {
+        repository: found.0,
+        pushes_elsewhere: found.1,
+    })
+}
+
+async fn github_at(url: &str) -> Option<String> {
     const HOST: &str = "github.com";
-    for url in [&remote.url, &remote.written] {
-        let Some(address) = elsewhere::address_of(url) else {
-            continue;
-        };
-        let Some((host, path)) = address.split_once('/') else {
-            continue;
-        };
-        let plain = |part: &str| {
-            !matches!(part, "" | "." | "..")
-                && !part.starts_with('-')
-                && part
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
-        };
-        let mut parts = path.split('/');
-        let (Some(owner), Some(name), None) = (parts.next(), parts.next(), parts.next()) else {
-            continue;
-        };
-        if !plain(owner) || !plain(name) {
-            continue;
-        }
-        let github = format!("{HOST}/{path}");
-        if host.eq_ignore_ascii_case(HOST) || elsewhere::is_alias(url, &address, &github).await {
-            return Some(format!("{owner}/{name}"));
-        }
+    let address = elsewhere::address_of(url)?;
+    let (host, path) = address.split_once('/')?;
+    let plain = |part: &str| {
+        !matches!(part, "" | "." | "..")
+            && !part.starts_with('-')
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    };
+    let mut parts = path.split('/');
+    let (Some(owner), Some(name), None) = (parts.next(), parts.next(), parts.next()) else {
+        return None;
+    };
+    if !plain(owner) || !plain(name) {
+        return None;
     }
-    None
+    let github = format!("{HOST}/{path}");
+    let is_it =
+        host.eq_ignore_ascii_case(HOST) || elsewhere::is_alias(url, &address, &github).await;
+    is_it.then(|| format!("{owner}/{name}"))
 }
 
 /// A file that is different in the folder.
@@ -234,6 +259,12 @@ pub struct Differs {
     pub path: String,
     /// `added`, `changed` or `removed`.
     pub change: &'static str,
+    /// It is there and its name is one of those that usually hold a secret.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
+    /// Its mode and its hash, as Git writes them.
+    #[serde(skip)]
+    pub content: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -268,8 +299,10 @@ pub struct Remote {
     pub name: String,
     /// Where a push goes, as Git would use it. It can have credentials: never show it.
     pub url: String,
-    /// As the settings write it, before they put another one in its place.
+    /// The same as the settings write it, before they put another one in its place.
     pub written: String,
+    /// Git would send a push to `url` somewhere else, or not as it does by itself.
+    pub diverted: bool,
 }
 
 /// What a remote has.
@@ -279,13 +312,35 @@ pub struct Heads {
     pub default: Option<String>,
     /// The commit of the branch that was asked for, if it has one.
     pub branch: Option<String>,
+    /// It has no branch at all, so the first one that is pushed becomes its default.
+    pub is_empty: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hook {
+    /// What Git runs it for, such as `pre-commit`.
     pub name: &'static str,
+    /// The setting that it stands in, such as `hook.lint`. None for a file.
+    pub setting: Option<String>,
     /// It is a file of the folder that the agent worked in.
     pub of_the_work: bool,
+    /// Of its file, or of its settings. Empty for a file that can be started and not read.
+    pub hash: String,
+}
+
+/// A setting of the repository that names a program which takes part.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Program {
+    pub setting: String,
+    /// Of the value.
+    pub hash: String,
+}
+
+/// What of the settings a commit or a push would start.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Starts {
+    pub hooks: Vec<Hook>,
+    pub programs: Vec<Program>,
 }
 
 /// The repository of a checkout, and the folder whose files would go into it.
@@ -469,13 +524,7 @@ impl Outward {
             fed(add, &names, &[0]).await?;
         }
         let mut list = here();
-        list.args([
-            "diff-index",
-            "--cached",
-            "-z",
-            "--name-status",
-            "--no-renames",
-        ]);
+        list.args(["diff-index", "--cached", "-z", "--raw", "--no-renames"]);
         list.args(["--ignore-submodules=all", "--end-of-options", parent]);
         let mut files = differences(&output(list).await?);
         let mut write = here();
@@ -535,7 +584,7 @@ impl Outward {
         }
         if let Some(from) = from.filter(|_| count > 0) {
             let mut list = self.view.git();
-            list.args(["diff-tree", "-r", "-z", "--name-status", "--no-renames"]);
+            list.args(["diff-tree", "-r", "-z", "--raw", "--no-renames"]);
             list.args(["--ignore-submodules=all", "--end-of-options", &from, tip]);
             files = differences(&output(list).await?);
             files.truncate(MOST_FILES);
@@ -589,14 +638,17 @@ impl Outward {
                 "the remote {name} doesn't have exactly one address to push to"
             )));
         };
-        let written = self
-            .asks(&["config", "--get", &format!("remote.{name}.url")])
-            .await?
-            .unwrap_or_default();
+        // An address only for pushes counts instead of the other one.
+        let mut written = None;
+        for key in ["pushurl", "url"] {
+            let key = format!("remote.{name}.{key}");
+            written = written.or(self.asks(&["config", "--get", &key]).await?);
+        }
         Ok(Some(Remote {
+            diverted: self.diverts(url).await?,
             url: url.to_owned(),
             name,
-            written,
+            written: written.unwrap_or_default(),
         }))
     }
 
@@ -631,37 +683,114 @@ impl Outward {
         self.asks(&args).await.ok().flatten().as_deref() == Some("true")
     }
 
-    /// The hooks that a commit and a push would start.
-    pub async fn hooks(&self) -> Result<Vec<Hook>> {
+    /// What a commit would start, of hooks and of programs that the repository's settings name.
+    pub async fn commit_starts(&self) -> Result<Starts> {
+        self.starts(COMMIT_HOOKS, &self.work, |setting, signs| {
+            let name = setting.name.as_str();
+            let of_signing = name.starts_with("gpg.") && ends_with(name, &["program", "command"]);
+            is_program(&setting.value)
+                && (name == "core.fsmonitor"
+                    || (name.starts_with("filter.") && ends_with(name, &["clean", "process"]))
+                    || (signs && of_signing))
+        })
+        .await
+    }
+
+    /// What a push would start.
+    pub async fn push_starts(&self) -> Result<Starts> {
+        self.starts(PUSH_HOOKS, self.top(), |setting, _| {
+            let (name, value) = (setting.name.as_str(), setting.value.as_str());
+            let program = matches!(name, "core.sshcommand" | "core.askpass" | "core.gitproxy")
+                || (name.starts_with("credential.") && ends_with(name, &["helper"]));
+            // And how it connects: through whom, whether it checks who answers, and all that is
+            // set for one address.
+            let of_one_address = name
+                .strip_prefix("http.")
+                .is_some_and(|rest| rest.contains('.'));
+            let unchecked = matches!(value.to_lowercase().as_str(), "false" | "no" | "off" | "0");
+            (program && is_program(value))
+                || (name == "http.proxy" && !value.is_empty())
+                || (name == "http.sslverify" && unchecked)
+                || of_one_address
+        })
+        .await
+    }
+
+    /// Git runs them in `top`. `takes_part` says of a setting whether it does, if commits are
+    /// signed or not.
+    async fn starts(
+        &self,
+        events: &[&'static str],
+        top: &Path,
+        takes_part: impl Fn(&Setting, bool) -> bool,
+    ) -> Result<Starts> {
         use std::os::unix::fs::PermissionsExt;
         let set = self
             .asks(&["config", "--type=path", "--get", "core.hooksPath"])
             .await?;
-        let mut all = Vec::new();
-        for name in [
-            "pre-commit",
-            "prepare-commit-msg",
-            "commit-msg",
-            "post-commit",
-            "pre-push",
-        ] {
-            // A push runs in the checkout, a commit at the top of the work.
-            let top = if name == "pre-push" {
-                self.top()
-            } else {
-                &self.work
-            };
-            let folder = match &set {
-                Some(path) => top.join(path),
-                None => self.view.place().common_dir().join("hooks"),
-            };
+        let folder = match &set {
+            Some(path) => top.join(path),
+            None => self.view.place().common_dir().join("hooks"),
+        };
+        let signs = self.signs().await;
+        let settings = self.settings().await?;
+        let mut starts = Starts::default();
+        for &name in events {
+            starts.hooks.extend(hooks_in(&settings, name, top));
             let file = folder.join(name);
             let runs = fs::metadata(&file)
                 .is_ok_and(|about| about.is_file() && about.permissions().mode() & 0o111 != 0);
             if runs {
-                let of_the_work = file.starts_with(&self.work);
-                all.push(Hook { name, of_the_work });
+                starts.hooks.push(Hook {
+                    name,
+                    setting: None,
+                    of_the_work: file.starts_with(&self.work),
+                    hash: fs::read(&file).map_or_else(|_| String::new(), |bytes| hash(&bytes)),
+                });
             }
+        }
+        for setting in settings {
+            if setting.of_the_repository && takes_part(&setting, signs) {
+                starts.programs.push(Program {
+                    hash: hash_of_started(&setting.value, &setting.value, top),
+                    // A name can hold an address, and that can hold who signs in.
+                    setting: without_credentials(&setting.name),
+                });
+            }
+        }
+        Ok(starts)
+    }
+
+    /// Whether the settings would do something else with a push to `url` than what it says. Git
+    /// puts other addresses in its place, and also takes it for the name of a remote: its settings
+    /// `remote.<url>.*` and, for one without a slash, a file of that name.
+    async fn diverts(&self, url: &str) -> Result<bool> {
+        let settings = self.settings().await?;
+        let named = format!("remote.{url}.");
+        let common = self.view.place().common_dir();
+        let file = !url.contains('/')
+            && ["remotes", "branches"]
+                .iter()
+                .any(|folder| common.join(folder).join(url).exists());
+        Ok(file
+            || pushed_to(&settings, url) != url
+            || settings.iter().any(|one| one.name.starts_with(&named)))
+    }
+
+    /// All settings as the person's Git has them in this repository, in their order.
+    async fn settings(&self) -> Result<Vec<Setting>> {
+        let args = ["config", "--list", "-z", "--includes", "--show-scope"];
+        let listed = self.asks(&args).await?.unwrap_or_default();
+        let mut words = listed.split_terminator('\0');
+        let mut all = Vec::new();
+        while let (Some(scope), Some(setting)) = (words.next(), words.next()) {
+            // One without a value counts as on.
+            let (name, value) = setting.split_once('\n').unwrap_or((setting, "true"));
+            all.push(Setting {
+                name: name.to_owned(),
+                value: value.to_owned(),
+                of_the_repository: matches!(scope, "local" | "worktree"),
+            });
         }
         Ok(all)
     }
@@ -724,11 +853,20 @@ impl Outward {
                 let _ = run(there(&args), None, QUESTION).await;
             }
         };
+        let names: Vec<_> = new.files.iter().map(|file| file.path.clone()).collect();
         let prepared = async {
             must(there(&["read-tree", "HEAD"]), None, limit).await?;
             let mut add = there(&["add", "--all", "--pathspec-from-file=-"]);
             add.arg("--pathspec-file-nul");
-            must(add, Some(&zero_ended(new.files)), limit).await
+            must(add, Some(&zero_ended(&names)), limit).await?;
+            let mut list = there(&["diff-index", "--cached", "-z", "--raw", "--no-renames"]);
+            list.args(["--ignore-submodules=all", "--end-of-options", new.parent]);
+            let listed = run(list, None, QUESTION).await;
+            let listed = listed.map_err(|error| Error::Git(error.to_string()))?;
+            if !listed.is_good() {
+                return Err(Error::Git(listed.said()));
+            }
+            self.is_as_seen(new, &differences(&listed.printed())).await
         };
         if let Err(error) = prepared.await {
             forget().await;
@@ -788,7 +926,7 @@ impl Outward {
             command.env("GIT_LITERAL_PATHSPECS", "1");
             command.args(["reset", "--quiet", "--pathspec-from-file=-"]);
             command.arg("--pathspec-file-nul");
-            follow.push(must(command, Some(&zero_ended(new.files)), QUESTION).await);
+            follow.push(must(command, Some(&zero_ended(&names)), QUESTION).await);
             for error in follow.into_iter().filter_map(Result::err) {
                 said = format!(
                     "The commit is made, but your checkout didn't follow: {error}\n\n{said}"
@@ -803,8 +941,38 @@ impl Outward {
         })
     }
 
+    /// Fails if Git added something else than what was looked at, so that nothing goes along that
+    /// was written into the folder meanwhile.
+    async fn is_as_seen(&self, new: &NewCommit<'_>, added: &[Differs]) -> Result<()> {
+        let changed = || {
+            let message = "the files changed while the commit was made. Look again";
+            Err(Error::Refused(message.to_owned()))
+        };
+        let seen = |path: &str| new.files.iter().find(|file| file.path == path);
+        let mut odd = Vec::new();
+        for file in added {
+            match seen(&file.path) {
+                None => return changed(),
+                Some(seen) if seen.content != file.content => odd.push(seen),
+                Some(_) => {}
+            }
+        }
+        if odd.is_empty() {
+            return Ok(());
+        }
+        // The person's Git may write a file in another way than it is in the folder, such as one
+        // that Git LFS keeps. Then the folder is what has to be as it was.
+        let now = self.changed(new.parent, new.skip).await?.files;
+        let is_same = |seen: &&Differs| now.contains(*seen);
+        if odd.iter().all(is_same) {
+            Ok(())
+        } else {
+            changed()
+        }
+    }
+
     /// Pushes `commit` to `branch` of the remote, as the person's `git push` would. Never with
-    /// force.
+    /// force, and to the address in `remote`, whatever the settings say by now.
     pub async fn push(
         &self,
         remote: &Remote,
@@ -813,13 +981,17 @@ impl Outward {
         limit: Duration,
     ) -> Result<Done> {
         Self::check_branch(branch)?;
+        // Again right before: what was looked at may be old.
+        if self.diverts(&remote.url).await? {
+            return Err(Error::Refused(
+                "the settings of Git would send this push to another address than the one that \
+                 was shown. Push in a terminal"
+                    .to_owned(),
+            ));
+        }
         let mut command = Command::from(self.theirs());
-        // A remote set up as a mirror would overwrite everything there.
-        command
-            .arg("-c")
-            .arg(format!("remote.{}.mirror=false", remote.name));
         command.args(["push", "--porcelain", "--no-follow-tags"]);
-        command.args(["--no-recurse-submodules", "--end-of-options", &remote.name]);
+        command.args(["--no-recurse-submodules", "--end-of-options", &remote.url]);
         command.arg(format!("{commit}:refs/heads/{branch}"));
         let ran = run(command, None, limit).await;
         let ran = ran.map_err(|error| Error::Git(error.to_string()))?;
@@ -834,19 +1006,127 @@ impl Outward {
         } else {
             said
         };
+        if ran.is_good() {
+            self.note(remote, branch, commit).await;
+        }
         Ok(Done {
             ok: ran.is_good(),
             commit: Some(commit.to_owned()),
             said,
         })
     }
+
+    /// Notes what the remote has now, as Git does after a push to a remote by its name. Nothing
+    /// depends on it: the next fetch says the same.
+    async fn note(&self, remote: &Remote, branch: &str, commit: &str) {
+        let name = &remote.name;
+        let fetched = format!("remote.{name}.fetch");
+        let usual = format!("+refs/heads/*:refs/remotes/{name}/*");
+        let fetched = self.asks(&["config", "--get-all", &fetched]).await;
+        if fetched.is_ok_and(|found| found.as_deref() == Some(&usual)) {
+            let of_remote = format!("refs/remotes/{name}/{branch}");
+            let args = ["update-ref", "-m", "update by push", &of_remote, commit];
+            let _ = self.asks(&args).await;
+        }
+    }
+}
+
+struct Setting {
+    name: String,
+    value: String,
+    /// Not of the person or the computer.
+    of_the_repository: bool,
+}
+
+/// The address that Git puts in the place of `url` for a push.
+fn pushed_to(settings: &[Setting], url: &str) -> String {
+    let put = |end: &str| {
+        let all = settings.iter().filter_map(|one| {
+            let base = one.name.strip_prefix("url.")?.strip_suffix(end)?;
+            Some((base, url.strip_prefix(one.value.as_str())?))
+        });
+        // The longest one counts.
+        let found = all.min_by_key(|(_, rest)| rest.len())?;
+        Some(format!("{}{}", found.0, found.1))
+    };
+    let found = put(".pushinsteadof").or_else(|| put(".insteadof"));
+    found.unwrap_or_else(|| url.to_owned())
+}
+
+/// Whether a value that can name a program does.
+fn is_program(value: &str) -> bool {
+    !matches!(value, "" | "true" | "false")
+}
+
+/// A hash of what is set, and of the file that the command begins with, if there is one in `top`
+/// or by its whole path. So a file that is rewritten counts as another one.
+fn hash_of_started(set: &str, command: &str, top: &Path) -> String {
+    let first = command.trim_start_matches('!').split_whitespace().next();
+    let file = first.map(|first| top.join(first));
+    let file = file.filter(|file| file.is_file());
+    let mut all = set.as_bytes().to_vec();
+    if let Some(bytes) = file.and_then(|file| fs::read(file).ok()) {
+        all.push(0);
+        all.extend(bytes);
+    }
+    hash(&all)
+}
+
+fn ends_with(name: &str, ends: &[&str]) -> bool {
+    let end = name.rsplit('.').next().unwrap_or_default();
+    ends.iter().any(|one| end.ends_with(one))
+}
+
+/// The hooks that settings name for `event`: `hook.<name>.event` and `hook.<name>.command`. Only a
+/// newer Git knows them.
+fn hooks_in(settings: &[Setting], event: &'static str, top: &Path) -> Vec<Hook> {
+    let mut all: Vec<Hook> = Vec::new();
+    for setting in settings {
+        let Some(name) = setting.name.strip_suffix(".event") else {
+            continue;
+        };
+        let is_known = all.iter().any(|one| one.setting.as_deref() == Some(name));
+        if !name.starts_with("hook.") || setting.value != event || is_known {
+            continue;
+        }
+        let its_own = settings.iter().filter_map(|one| {
+            let end = one.name.strip_prefix(name)?.strip_prefix('.')?;
+            Some((end, one.value.as_str()))
+        });
+        let its_own: Vec<_> = its_own.collect();
+        let last = |wanted: &str| {
+            let found = its_own.iter().rfind(|(end, _)| *end == wanted);
+            found.map(|(_, value)| value.to_lowercase())
+        };
+        // An empty one takes back those before it.
+        let events = its_own.iter().filter(|(end, _)| *end == "event");
+        let events: Vec<_> = events.map(|(_, value)| *value).collect();
+        let events = events.rsplit(|value| value.is_empty()).next();
+        let is_on = events.is_some_and(|events| events.contains(&event));
+        let enabled = last("enabled").unwrap_or_default();
+        if is_on && !matches!(enabled.as_str(), "false" | "no" | "off" | "0") {
+            all.push(Hook {
+                name: event,
+                setting: Some(name.to_owned()),
+                of_the_work: false,
+                hash: {
+                    let command = its_own.iter().rfind(|(end, _)| *end == "command");
+                    let command = command.map_or("", |(_, value)| *value);
+                    hash_of_started(&format!("{its_own:?}"), command, top)
+                },
+            });
+        }
+    }
+    all
 }
 
 /// What [`Outward::commit`] is to do.
 pub struct NewCommit<'a> {
     pub branch: &'a str,
     pub parent: &'a str,
-    pub files: &'a [String],
+    /// As [`Outward::changed`] found them, which leaves out `skip`.
+    pub files: &'a [Differs],
+    pub skip: &'a BTreeSet<String>,
     pub message: &'a str,
     /// The work is the person's own checkout, whose index has to follow.
     pub in_place: bool,
@@ -897,22 +1177,33 @@ fn zeros(listed: &str) -> BTreeSet<String> {
     listed.split_terminator('\0').map(str::to_owned).collect()
 }
 
-/// The answer of `--name-status -z` without renames.
+/// The answer of `--raw -z` without renames: `:<mode> <mode> <hash> <hash> <letter>`, and the path.
 fn differences(listed: &str) -> Vec<Differs> {
     let mut words = listed.split_terminator('\0');
     let mut all = Vec::new();
-    while let (Some(change), Some(path)) = (words.next(), words.next()) {
-        let change = match change.chars().next() {
+    while let (Some(about), Some(path)) = (words.next(), words.next()) {
+        let mut about = about.split(' ').skip(1);
+        let mode = about.next().unwrap_or_default();
+        let hash = about.nth(1).unwrap_or_default();
+        let change = match about.next().and_then(|letter| letter.chars().next()) {
             Some('A') => "added",
             Some('D') => "removed",
             _ => "changed",
         };
+        let name = path.rsplit('/').next().unwrap_or(path);
         all.push(Differs {
             path: path.to_owned(),
             change,
+            private: change != "removed" && flab_factory::is_private_name(name),
+            content: format!("{mode} {hash}"),
         });
     }
     all
+}
+
+fn hash(bytes: &[u8]) -> String {
+    let hash = Sha256::digest(bytes);
+    hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]

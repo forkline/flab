@@ -934,10 +934,6 @@ function nextFile(by: number) {
 }
 
 addEventListener('keydown', (event) => {
-  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
-    event.preventDefault()
-    return openFind()
-  }
   if (event.key === 'Escape' && !find.hidden && find.contains(document.activeElement)) {
     event.preventDefault()
     return closeFind()
@@ -962,6 +958,7 @@ addEventListener('keydown', (event) => {
 })
 
 showBar()
+flab.onFind(openFind)
 
 // Last, because it may be heard at once.
 /** How many conversations were opened here. */

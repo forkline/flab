@@ -24,7 +24,7 @@ A day of work needs a shell in the folder of the conversation, above all when th
 
 ### On the page
 
-**It is below the conversation, one key or one button away.** ``Ctrl+` ``, the button in the bar of the conversation and a command show it and hide it. Hiding closes nothing, and a dot on the button says that a shell goes on. The keyboard goes into the terminal when it is shown, and back to the message when it is hidden. Its height is dragged, or moved with the arrows, and kept. On a phone it has the whole view, with a way back and a row of the keys that a phone lacks.
+**It is below the conversation, one key or one button away.** ``Ctrl+` `` (the usual keys, which [Settings changes](0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change)), the button in the bar of the conversation and a command show it and hide it. Hiding closes nothing, and a dot on the button says that a shell goes on. The keyboard goes into the terminal when it is shown, and back to the message when it is hidden. Its height is dragged, or moved with the arrows, and kept. On a phone it has the whole view, with a way back and a row of the keys that a phone lacks.
 
 **Every other key belongs to the shell,** except Ctrl+C while text is selected, which copies it. A paste asks nothing, and tells a program that wants to know that it was pasted.
 
@@ -61,7 +61,7 @@ A day of work needs a shell in the folder of the conversation, above all when th
 - If the core is killed, the system closes the terminals, which hangs them up too.
 - **A terminal isn't kept from a program that runs with your account,** such as the shell of an engine: like any terminal, it can be looked into by such a program, and such a program can sign in as a page ([security](../security.md#what-is-trusted)).
 - **Ctrl+W, Ctrl+T and Ctrl+N stay with the browser,** which gives them to no page. In a shell, Ctrl+W deletes a word, and in the browser it closes the tab. Alt+Backspace deletes a word as well.
-- ``Ctrl+` `` is Flab's now, on a Mac too. A program in the terminal that wants it doesn't get it.
+- The keys that show and hide the terminal are Flab's, also in the shell. With the usual ``Ctrl+` `` that is so on a Mac too. A program in the terminal that wants them doesn't get them, unless you choose others.
 - On a phone, text in the terminal can't be selected.
 - Another window learns of a new terminal when it comes to the front.
 - One size holds for all windows: the last one that changed it.

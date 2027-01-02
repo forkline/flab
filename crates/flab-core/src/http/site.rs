@@ -2,7 +2,7 @@
 //!
 //! | Host | What it serves |
 //! | --- | --- |
-//! | `localhost` | The page, `/tools.json`, and the API under `/api` |
+//! | `localhost` | The page, `/tools.json`, the API under `/api`, and under `/local-page/` the frames of [`local_pages`](super::local_pages) |
 //! | `<random>.localhost` | The files of a tool that comes with Flab, and nothing else |
 //! | `<random>-<key>.localhost` | The same for one of the person's own tools, and of those that they added |
 //! | `127.0.0.1` | The API. Anything else goes to `localhost`, where the page's key is. |
@@ -22,6 +22,7 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use flab_factory::is_added_name;
 use percent_encoding::percent_decode_str;
 
+use super::local_pages::{HOLDER, LocalPages};
 use super::one;
 use crate::interface::{Bytes, Interface, is_tool_name};
 use crate::tools::Tools;
@@ -42,6 +43,7 @@ const FIRST_FILE: &str = "flab-first.js";
 pub struct Site {
     pub interface: Interface,
     pub tools: Tools,
+    pub local_pages: LocalPages,
     pub port: u16,
 }
 
@@ -98,7 +100,12 @@ async fn files(method: &Method, read: impl FnOnce() -> Response + Send + 'static
 
 impl Site {
     fn page(&self, path: &str) -> Response {
-        let mut response = if path == "/tools.json" {
+        let mut response = if let Some(id) = path.strip_prefix(HOLDER) {
+            // It has a policy of its own.
+            let mut holder = self.local_pages.page(id);
+            set(&mut holder, [own_process()]);
+            return holder;
+        } else if path == "/tools.json" {
             self.interface.manifests().map(Json).into_response()
         } else {
             self.page_file(path)
@@ -107,6 +114,7 @@ impl Site {
             (header::CONTENT_SECURITY_POLICY, page_policy(self.port)),
             // Another version of Flab can be on this port tomorrow.
             (header::CACHE_CONTROL, "no-cache".to_owned()),
+            own_process(),
         ];
         set(&mut response, headers);
         response
@@ -215,6 +223,13 @@ fn set<const N: usize>(response: &mut Response, headers: [(HeaderName, String); 
     }
 }
 
+/// Another port of `localhost` is the same site, and Chromium gives one site one process. Then a loop
+/// in a shown page would stop Flab too.
+fn own_process() -> (HeaderName, String) {
+    let name = HeaderName::from_static("origin-agent-cluster");
+    (name, "?1".to_owned())
+}
+
 /// `frame-src` also stops a tool from navigating its own frame to another site with data in the URL.
 fn page_policy(port: u16) -> String {
     [
@@ -222,7 +237,8 @@ fn page_policy(port: u16) -> String {
         "style-src 'self' 'unsafe-inline'",
         // `blob:` for a picture that the page fetched with its key, or that was just pasted.
         "img-src 'self' data: blob:",
-        &format!("frame-src http://*.localhost:{port}"),
+        // The second is only the page around a shown page. See `docs/decisions/0111`.
+        &format!("frame-src http://*.localhost:{port} http://localhost:{port}{HOLDER}"),
         "object-src 'none'",
         "base-uri 'none'",
         // Only to the recovery screen, with the page's pass. Tools have their own policy.

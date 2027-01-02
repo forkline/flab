@@ -253,7 +253,14 @@ test('a tool can’t take the keyboard away while somebody writes', async ({
   await slot(page, 'Trickster')
     .locator('iframe')
     .click({ position: { x: 5, y: 50 } })
-  await expect.poll(() => page.evaluate(() => document.activeElement?.localName)).toBe('iframe')
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (document.activeElement?.shadowRoot?.activeElement ?? document.activeElement)?.localName,
+      ),
+    )
+    .toBe('iframe')
   await myField(page).click()
   await expect(slot(page, 'Trickster')).toContainText('It took the keyboard while you wrote.')
   await expect(myField(page)).toBeFocused()
@@ -330,7 +337,12 @@ test('a text from a tool says so, and only goes into an empty field', async ({
       const focused = await page.evaluate(
         () =>
           new Promise((done) => {
-            setTimeout(() => done(document.activeElement?.localName))
+            setTimeout(() =>
+              done(
+                (document.activeElement?.shadowRoot?.activeElement ?? document.activeElement)
+                  ?.localName,
+              ),
+            )
           }),
       )
       expect(focused).toBe('iframe')
@@ -541,7 +553,10 @@ test('while the tool hangs, a person can write, stop and answer', async ({
 })
 
 /** Where the keyboard is in Flab's own page. */
-const at = (page: Page) => page.evaluate(() => document.activeElement?.localName)
+const at = (page: Page) =>
+  page.evaluate(
+    () => (document.activeElement?.shadowRoot?.activeElement ?? document.activeElement)?.localName,
+  )
 /** Something that a key can set off, or that takes what is typed. */
 const acts = /^(button|input|textarea|select|summary|a|iframe)$/
 

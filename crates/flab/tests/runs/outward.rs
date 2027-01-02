@@ -125,6 +125,20 @@ fn from_a_conversation_to_a_pull_request_and_back() {
     let own = talk(&server, &page);
     let mine = bench.git("shop", &["rev-parse", "HEAD"]);
 
+    // What a page may ask by itself: nobody outside this computer is asked.
+    let here = json!({"only_here": true});
+    let here = done(page.post(&path(&own, "look"), None, &here));
+    assert_eq!(here["branch"], "flab/greet-anew");
+    assert_eq!(here["files"][0]["path"], "greeting.txt");
+    assert_eq!(here["remote"]["github"], "acme/shop");
+    assert_eq!(here["no_push"], "the remote wasn't asked");
+    assert_eq!(here["no_pull_request"], "the remote wasn't asked");
+    assert!(!bench.path("home/gh/asked").exists());
+    let why = refused(page.post(&path(&own, "push"), None, &push_of(&here)), 409);
+    assert!(why.contains("changed since you looked"), "{why}");
+    let in_copy = || server.get(&format!("/api/conversations/{own}/copy"));
+    assert_eq!(in_copy()["files"], 1);
+
     let shown = look(&page, &own);
     assert_eq!(shown["place"], "copy");
     assert_eq!(shown["branch"], "flab/greet-anew");
@@ -137,7 +151,9 @@ fn from_a_conversation_to_a_pull_request_and_back() {
     let served = bench.path("served.git").display().to_string();
     assert_eq!(
         shown["remote"],
-        json!({"name": "origin", "address": served, "github": "acme/shop"})
+        json!({
+            "name": "origin", "address": served, "github": "acme/shop", "pushes_elsewhere": true,
+        })
     );
     assert_eq!(shown["no_commit"], Value::Null, "{shown}");
     assert_eq!(shown["no_push"], "commit first");
@@ -165,6 +181,8 @@ fn from_a_conversation_to_a_pull_request_and_back() {
     assert_eq!(bench.git("shop", &branch), "Someone Greet anew");
     assert_eq!(bench.git("shop", &["rev-parse", "HEAD"]), mine);
     assert_eq!(bench.git("shop", &["status", "--porcelain"]), "");
+    // A commit keeps what the copy holds, as a branch of "Next step" does.
+    assert_eq!(in_copy()["files"], 0);
 
     let shown = look(&page, &own);
     assert_eq!(shown["files"], json!([]));
@@ -356,6 +374,72 @@ fn a_remote_that_is_ahead_the_default_branch_and_a_hook() {
 }
 
 #[test]
+fn a_hook_that_changed_since_the_look_is_asked_again() {
+    let bench = bench();
+    let server = serve(&bench);
+    let page = Page::open(&bench, &server);
+    let own = talk(&server, &page);
+    bench.git("shop", &["config", "core.sshCommand", "ssh -v"]);
+    bench.write(
+        &format!("home/data/flab/conversations/{own}/worktree/deploy/.env"),
+        "PASSWORD=x\n",
+    );
+
+    let shown = look(&page, &own);
+    assert_eq!(shown["hooks"], json!([]));
+    assert_eq!(shown["programs"], json!(["core.sshcommand"]));
+    let files = json!([
+        {"path": "deploy/.env", "change": "added", "private": true},
+        {"path": "greeting.txt", "change": "changed"},
+    ]);
+    assert_eq!(shown["files"], files);
+    assert_eq!(shown["remote"]["pushes_elsewhere"], true);
+
+    let hook = |name: &str| {
+        let path = bench.path(&format!("shop/.git/hooks/{name}"));
+        program::write(&path, "#!/bin/sh\nexit 0\n");
+    };
+    hook("reference-transaction");
+    let press = |what: &str, body: Value| page.post(&path(&own, what), None, &body);
+    let why = refused(press("commit", commit_of(&shown)), 409);
+    assert!(why.contains("a hook"), "{why}");
+    let shown = look(&page, &own);
+    let hash = &shown["hooks"][0]["hash"];
+    assert!(hash.is_string(), "{shown}");
+    let of_a_file = json!([{"name": "reference-transaction", "of_the_work": false, "hash": hash}]);
+    assert_eq!(shown["hooks"], of_a_file);
+    assert_eq!(done(press("commit", commit_of(&shown)))["state"], "done");
+
+    let shown = look(&page, &own);
+    bench.git("shop", &["config", "hook.sent.event", "pre-push"]);
+    bench.git("shop", &["config", "hook.sent.command", "true"]);
+    let why = refused(press("push", push_of(&shown)), 409);
+    assert!(why.contains("a hook"), "{why}");
+    assert_eq!(bench.git("served.git", &["branch", "--list", "flab/*"]), "");
+}
+
+#[test]
+fn a_remote_that_names_no_default_branch_and_an_empty_one() {
+    let bench = bench();
+    let server = serve(&bench);
+    let page = Page::open(&bench, &server);
+    let own = talk(&server, &page);
+    bench.git("served.git", &["symbolic-ref", "HEAD", "refs/heads/gone"]);
+    let shown = look(&page, &own);
+    done(page.post(&path(&own, "commit"), None, &commit_of(&shown)));
+    let shown = look(&page, &own);
+    let why = refused(page.post(&path(&own, "push"), None, &push_of(&shown)), 409);
+    assert!(why.contains("doesn't say which branch"), "{why}");
+    assert_eq!(shown["remote"]["is_empty"], Value::Null);
+
+    bench.git("served.git", &["update-ref", "-d", "refs/heads/main"]);
+    let shown = look(&page, &own);
+    assert_eq!(shown["remote"]["is_empty"], true);
+    let step = done(page.post(&path(&own, "push"), None, &push_of(&shown)));
+    assert_eq!(step["state"], "done", "{step}");
+}
+
+#[test]
 fn an_address_is_shown_without_its_password_and_another_host_says_where_to_open() {
     let bench = bench();
     let server = serve(&bench);
@@ -404,4 +488,27 @@ fn a_step_that_was_interrupted_is_said_and_not_repeated() {
     );
     assert_eq!(steps(&page, &own)[0]["state"], "interrupted");
     assert_eq!(bench.git("served.git", &["branch", "--list", "flab/*"]), "");
+}
+
+#[test]
+fn the_look_tells_a_rewritten_hook_apart_and_refuses_a_remote_named_like_the_address() {
+    let bench = bench();
+    let server = serve(&bench);
+    let page = Page::open(&bench, &server);
+    let own = talk(&server, &page);
+    assert_eq!(commit_and_push(&page, &own)["state"], "done");
+
+    let hook = bench.path("shop/.git/hooks/pre-push");
+    program::write(&hook, "#!/bin/sh\nexit 0\n");
+    let before = look(&page, &own);
+    program::write(&hook, "#!/bin/sh\nexit 1\n");
+    assert_ne!(look(&page, &own)["hooks"], before["hooks"]);
+
+    // Git takes no remote whose name begins with a slash from its settings, so not a whole path.
+    bench.git("shop", &["remote", "set-url", "origin", "../served.git"]);
+    let setting = "remote.../served.git.pushurl";
+    bench.git("shop", &["config", setting, "../elsewhere.git"]);
+    let shown = look(&page, &own);
+    let why = shown["no_push"].as_str().unwrap_or_default();
+    assert!(why.contains("another address"), "{shown:#}");
 }

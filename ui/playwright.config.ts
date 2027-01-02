@@ -55,7 +55,7 @@ export default defineConfig({
           {
             name: 'firefox',
             testMatch: [
-              /core\/(early-yes|previews|preview-tricks)\.spec\.ts/,
+              /core\/(early-yes|previews|preview-tricks|local-page)\.spec\.ts/,
               /isolation\.spec\.ts/,
             ],
             metadata: { core: true },

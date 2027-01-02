@@ -36,7 +36,8 @@ function watchPlaces() {
       const sees = window.visibleToTests ?? element.checkVisibility
       if (width === 0 || !sees.call(element, asSeen)) continue
       const isPanel = element.matches('.slot')
-      const title = element.querySelector('iframe, h2')
+      const inside = element.querySelector('.framed')?.shadowRoot
+      const title = element.querySelector('h2') ?? inside?.querySelector('iframe')
       const name = isPanel
         ? (title?.getAttribute('title') ?? title?.textContent?.trim() ?? '')
         : element.getAttribute('aria-label') || element.textContent?.trim()

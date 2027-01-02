@@ -48,15 +48,44 @@ pub const CHOOSE_MODE: &str = "choose_mode";
 pub const TAKE_PICTURES: &str = "take_pictures";
 /// Keep a list of tasks that Flab shows. Only a session of a conversation says it.
 pub const LIST_TASKS: &str = "list_tasks";
+/// Say when it shortened what it remembers, with ACP's `compaction_update`.
+pub const TELL_SUMMARIES: &str = "tell_summaries";
+/// Say that a limit is reached, and until when if it knows.
+pub const TELL_LIMITS: &str = "tell_limits";
+
+/// A limit of the engine that a prompt ran into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Limit {
+    /// When it counts until, if the engine names a time.
+    pub until: Option<Timestamp>,
+}
+
+impl Limit {
+    /// A time in whole seconds.
+    fn until(until: Option<Timestamp>) -> Self {
+        let whole = |at: Timestamp| Timestamp::from_second(at.as_second()).unwrap_or(at);
+        Self {
+            until: until.map(whole),
+        }
+    }
+}
 /// Take a message into the turn that is going on.
 pub const ADD_TO_TURN: &str = "add_to_turn";
 /// Take one of those back with "Stop", as long as the model didn't get it.
 pub const TAKE_BACK_ADDED: &str = "take_back_added";
+/// Stop one of the agents below the main one, and not the others.
+pub const STOP_AGENT: &str = "stop_agent";
+/// Go on from an earlier message in the same conversation.
+pub const GO_BACK: &str = "go_back";
+/// Go on in a second conversation with a copy of the history.
+pub const GO_ASIDE: &str = "go_aside";
 
 const CANT_CONTINUE: &str = "this engine can't continue a session";
 const CANT_DELETE: &str = "this engine doesn't offer to delete a session";
 const CANT_SEE: &str = "this engine doesn't say that it takes pictures";
 const CANT_ADD: &str = "this engine doesn't say that it takes a message into a running turn";
+const CANT_STOP: &str = "this engine doesn't say that it stops one agent by itself";
+const CANT_COPY: &str = "Flab can copy the history only for Claude Code and OpenCode";
 const NOT_KNOWN: &str = "Flab doesn't know whether this engine can do that";
 const CANNOT: &str = "this engine can't do that";
 
@@ -357,6 +386,11 @@ pub(crate) type Theirs<'a> = &'a dyn Fn(&str) -> Option<OsString>;
 /// The calls of tools that set a list of tasks and haven't ended, with what each sets.
 pub(crate) type ListCalls = Vec<(String, Option<Tasks>)>;
 
+/// Whether this update says, in ACP's own way, that the engine shortened what it remembers.
+pub(crate) fn is_summary(update: &Value) -> bool {
+    update["sessionUpdate"] == "compaction_update" && update["status"] == "completed"
+}
+
 /// The list that ACP's own `plan` says, which is always the whole one.
 fn plan_in(update: &Value) -> Option<Tasks> {
     (update["sessionUpdate"] == "plan")
@@ -420,6 +454,12 @@ pub(crate) trait Harness: Sync {
         None
     }
 
+    /// The request that stops one agent of this session, and not the others: ACP has none. The
+    /// engine's later updates say when it has stopped, and the answer doesn't.
+    fn stopping_agent(&self, _session: &str, _agent: &str) -> Option<(&'static str, Value)> {
+        None
+    }
+
     /// Fills in what it says in its answer to opening a session.
     fn opened(&self, _meta: Option<&Meta>, _description: &mut Description) {}
 
@@ -468,7 +508,16 @@ pub(crate) trait Harness: Sync {
     /// `Some(None)` that it isn't known any more. ACP's own way is `usage_update`, where a size of 0
     /// stands for one that isn't known.
     fn context_in(&self, update: &Value) -> Option<Option<ContextUse>> {
+        if is_summary(update) {
+            return Some(None);
+        }
         (update["sessionUpdate"] == "usage_update").then(|| ContextUse::said(update))
+    }
+
+    /// The limit that a prompt ran into, if the engine's error says in its fields that it did. Its
+    /// words are never read for this.
+    fn limit_in(&self, _error: &acp::Error) -> Option<Limit> {
+        None
     }
 
     /// What switches its list of tasks on for a conversation, for an engine that has it off by
@@ -648,6 +697,17 @@ pub(crate) fn describe(about: &InitializeResponse) -> (&'static dyn Harness, Des
     description.set(TAKE_PICTURES, can(pictures, CANT_SEE));
     if harness.steering().is_none() {
         description.set(ADD_TO_TURN, Err(CANT_ADD));
+    }
+    if harness.stopping_agent("", "").is_none() {
+        description.set(STOP_AGENT, Err(CANT_STOP));
+    }
+    for operation in [GO_BACK, GO_ASIDE] {
+        let can = if description.id.is_some() {
+            Ok(())
+        } else {
+            Err(CANT_COPY)
+        };
+        description.set(operation, can);
     }
     harness.initialized(about, &mut description);
     (harness, description)
@@ -937,6 +997,7 @@ mod tests {
             SAY_IF_WORKING,
             SHOW_AGENTS,
             ADD_TO_TURN,
+            STOP_AGENT,
         ] {
             assert_eq!(description.require(operation), Ok(()), "{operation}");
         }
@@ -1008,11 +1069,59 @@ mod tests {
         assert_eq!(description.require(SAY_IF_WORKING), Err(NOT_KNOWN));
         assert_eq!(description.cannot(ADD_TO_TURN), Some(CANT_ADD));
         assert_eq!(harness.steering(), None);
+        assert_eq!(description.cannot(STOP_AGENT), Some(CANT_STOP));
+        assert_eq!(harness.stopping_agent("s", "a"), None);
         assert!(!description.operations.contains_key(SHOW_AGENTS));
         assert_eq!(harness.question("s"), None);
 
         let (_, nameless) = describe(&about(json!({"protocolVersion": 1})));
         assert_eq!(nameless.name, "Unknown engine");
+    }
+
+    #[test]
+    fn only_fields_of_an_error_say_that_a_limit_is_reached() {
+        let error = |data: Value| {
+            let mut error = acp::Error::new(-32603, "You've hit your limit, resets 3pm");
+            error.data = Some(data);
+            error
+        };
+        let opencode = &opencode::OpenCode;
+        let claude = &claude::Claude;
+        let limit = |harness: &dyn Harness, data: Value| harness.limit_in(&error(data));
+
+        let quota = json!({"errorName": "provider.quota", "status": 429,
+            "retryAfterMs": 7_200_000});
+        let before = Timestamp::now();
+        let until = limit(opencode, quota)
+            .expect("a limit")
+            .until
+            .expect("a time");
+        let wait = until.as_second() - before.as_second();
+        assert!((7_199..=7_201).contains(&wait), "{wait}");
+        assert_eq!(until.subsec_nanosecond(), 0);
+        for (name, is_limit) in [
+            ("provider.free-limit", true),
+            ("provider.rate-limit", true),
+            ("provider.quota", true),
+            ("provider.timeout", false),
+            ("other-limit", false),
+        ] {
+            let found = limit(opencode, json!({"errorName": name}));
+            assert_eq!(found, is_limit.then_some(Limit { until: None }), "{name}");
+        }
+        assert_eq!(limit(opencode, json!({"retryAfterMs": 5})), None);
+
+        let named = json!({"flab/limit": {"resetsAt": 1_798_650_960_u64}});
+        let until = Timestamp::from_second(1_798_650_960).unwrap();
+        assert_eq!(limit(claude, named), Some(Limit { until: Some(until) }));
+        let unnamed = json!({"flab/limit": {}});
+        assert_eq!(limit(claude, unnamed), Some(Limit { until: None }));
+        assert_eq!(limit(claude, json!({"errorName": "provider.quota"})), None);
+        // Of an engine that Flab doesn't know, nothing is read.
+        assert_eq!(
+            limit(&Unknown, json!({"errorName": "provider.quota"})),
+            None
+        );
     }
 
     #[test]

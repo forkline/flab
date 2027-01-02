@@ -435,16 +435,18 @@ const states: Record<string, State> = {
   kept: {
     turns: [[...inCopy, ...done]],
     async show(page) {
-      const keep = press(page, 'Keep…')
-      const note = talk(page).getByText(/^You made the branch|The branch .* was made/)
-      await oneOf(keep, note)
-      if (await note.isVisible()) return
+      const keep = press(page, 'Commit…')
+      await expect(field(page)).toBeVisible()
+      await page.waitForTimeout(1_500)
+      if (!(await keep.isVisible())) return
       await expect(keep).not.toHaveAttribute('aria-disabled', 'true')
       await keep.click()
-      const form = page.getByRole('dialog', { name: 'Next step' })
-      await form.getByRole('radio', { name: 'Only a branch' }).check()
-      await form.getByRole('button', { name: 'Make the branch' }).click()
-      await expect(note).toBeVisible()
+      const form = page.getByRole('dialog', { name: 'Commit and push' })
+      const commit = form.getByRole('button', { name: 'Commit', exact: true })
+      await expect(commit).not.toHaveAttribute('aria-disabled', 'true')
+      await commit.click()
+      await expect(keep).toHaveCount(0)
+      await form.getByRole('button', { name: 'Close' }).click()
     },
   },
   side: {

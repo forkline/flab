@@ -239,7 +239,7 @@ pub(super) async fn printed_within(
 /// Gives a command a list of names, each with a zero after it, and returns what it prints.
 pub(super) async fn fed(
     command: impl Into<tokio::process::Command>,
-    names: &[String],
+    names: &[impl AsRef<[u8]>],
     good: &[i32],
 ) -> Result<Vec<u8>> {
     use tokio::io::AsyncWriteExt;
@@ -253,7 +253,7 @@ pub(super) async fn fed(
     let mut stdin = child.stdin.take().expect("it was piped");
     let write = async move {
         for name in names {
-            stdin.write_all(name.as_bytes()).await?;
+            stdin.write_all(name.as_ref()).await?;
             stdin.write_all(b"\0").await?;
         }
         stdin.shutdown().await

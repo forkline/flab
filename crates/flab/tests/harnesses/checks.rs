@@ -9,23 +9,27 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use flab_fake_model::Reply;
+use flab_fake_model::{RETRY_AFTER, Reply};
 use flab_runner::Description;
 use flab_runner::harness::{
-    ADD_TO_TURN, CHOOSE_MODE, CHOOSE_MODEL, CONTINUE_SESSION, DELETE_SESSION, Holder, LIST_TASKS,
-    SAY_IF_WORKING, SHOW_AGENTS, TAKE_BACK_ADDED, TAKE_PICTURES,
+    ADD_TO_TURN, CHOOSE_MODE, CHOOSE_MODEL, CONTINUE_SESSION, DELETE_SESSION, GO_ASIDE, GO_BACK,
+    Holder, LIST_TASKS, SAY_IF_WORKING, SHOW_AGENTS, STOP_AGENT, TAKE_BACK_ADDED, TAKE_PICTURES,
+    TELL_LIMITS, TELL_SUMMARIES,
 };
+use flab_runner::run::{Agent, AgentState};
 use flab_runner::talk::{Choice, State, What};
+use jiff::Timestamp;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+use crate::back;
 use crate::bench::{Chat, Harness, Running, StartMode, folder, until};
 
 /// Gets what the description says: it can, or it can't for this reason.
 type Check = fn(&Case, Result<(), &str>) -> Result<(), String>;
 
 /// By the names that the descriptions use. An operation of a description without a line here fails.
-const CHECKS: [(&str, Check); 10] = [
+const CHECKS: [(&str, Check); 15] = [
     (CONTINUE_SESSION, continue_session),
     (DELETE_SESSION, delete_session),
     (SAY_IF_WORKING, say_if_working),
@@ -34,8 +38,13 @@ const CHECKS: [(&str, Check); 10] = [
     (CHOOSE_MODE, choose_mode),
     (TAKE_PICTURES, take_pictures),
     (LIST_TASKS, list_tasks),
+    (TELL_SUMMARIES, tell_summaries),
+    (TELL_LIMITS, tell_limits),
     (ADD_TO_TURN, add_to_turn),
     (TAKE_BACK_ADDED, take_back_added),
+    (STOP_AGENT, stop_agent),
+    (GO_BACK, |case, can| back::go_back(case.harness, can)),
+    (GO_ASIDE, |case, can| back::go_aside(case.harness, can)),
 ];
 
 /// A red square of 16 pixels, and the same as a request names it.
@@ -195,6 +204,61 @@ fn refused(chat: &Chat, reason: &str, asked: &str) -> Result<(), String> {
     )?;
     let held = last(chat, "messages.held")["reason"].to_string();
     require(held.contains(reason), format!("Flab said {held} instead"))
+}
+
+/// Asked to shorten what it remembers, the engine says that it did. One that is denied may still
+/// say it, so nothing is asked then.
+fn tell_summaries(case: &Case, can: Result<(), &str>) -> Result<(), String> {
+    if can.is_err() {
+        return Ok(());
+    }
+    // OpenCode takes a summary only with a heading of the form that it asks for.
+    let summary = "## Objective\n- ZEBRA-41 was said.";
+    let replies = [text("Noted."), text(summary), text("Done.")];
+    let chat = Chat::new(case.harness, replies)?;
+    chat.message("Remember the word ZEBRA-41.")?;
+    let mut runner = chat.runner()?;
+    chat.turn(&mut runner)?;
+    chat.message("/compact")?;
+    chat.turn(&mut runner)?;
+    require(
+        chat.events("engine.notified").iter().any(|event| {
+            let update = &event["params"]["update"];
+            update["sessionUpdate"] == "compaction_update" && update["status"] == "completed"
+        }),
+        "it didn't say that it shortened what it remembers",
+    )
+}
+
+/// A prompt that runs into a limit of the model is recorded with it, and with the time it counts
+/// until. What was said isn't sent again.
+fn tell_limits(case: &Case, can: Result<(), &str>) -> Result<(), String> {
+    if can.is_err() {
+        return Ok(());
+    }
+    let reset = Timestamp::now().as_second() + RETRY_AFTER.cast_signed();
+    let limit = Reply::Limit(reset.cast_unsigned());
+    let chat = Chat::new(case.harness, vec![limit; 20])?.with_limits();
+    chat.message("Say hello.")?;
+    let mut runner = chat.runner()?;
+    chat.wait(&mut runner, "the turn to fail", || {
+        Ok(!chat.events("turn.ended").is_empty())
+    })?;
+    let limit = last(&chat, "limit.reached");
+    let until = limit["until"].as_str();
+    let until = until.and_then(|until| until.parse::<Timestamp>().ok());
+    let until = until.ok_or(format!(
+        "no limit with a time was recorded, and the turn ended with {}",
+        last(&chat, "turn.ended")["error"]
+    ))?;
+    require(
+        (until.as_second() - reset).abs() < 120,
+        format!("the limit counts until {until}"),
+    )?;
+    require(
+        chat.events("message.sending").len() == 1,
+        "the message went out again",
+    )
 }
 
 /// A second message, after the engine was started anew, reaches the model with the first one.
@@ -506,6 +570,115 @@ fn show_agents(case: &Case, can: Result<(), &str>) -> Result<(), String> {
             format!("below the main agent the record has {below:?}"),
         ),
     }
+}
+
+/// Two agents, of which one started another. A "Stop" for that one ends it and the one below it,
+/// that one first, the other one works on, and the main agent hears of it and goes on.
+fn stop_agent(case: &Case, can: Result<(), &str>) -> Result<(), String> {
+    if let Err(reason) = can {
+        let chat = Chat::new(case.harness, [text("Nothing to stop.")])?;
+        chat.work("Say something.")?;
+        let agent = "nobody".to_owned();
+        let refused = chat.say(What::StopAgent { agent });
+        return require(
+            refused.as_ref().is_err_and(|why| why.contains(reason)),
+            format!("a \"Stop\" for one agent came to {refused:?}"),
+        );
+    }
+    let start = case.harness.background;
+    let slow = |seconds, words| Reply::After(Duration::from_secs(seconds), Box::new(text(words)));
+    let main = [
+        start("Look around", "LOOKER: look around"),
+        start("Look aside", "ASIDE: look aside"),
+    ];
+    // How often the main agent is asked differs, so there are answers to spare.
+    let main = main.into_iter().chain([text("Started.")]);
+    let main = main.chain(["Noted."; 6].map(text));
+    let chat = Chat::new(case.harness, main)?.tapped()?;
+    let below = start("Look below", "BELOW: look below");
+    chat.model()
+        .answer("LOOKER", [below, slow(40, "Looked."), slow(40, "Looked.")]);
+    chat.model().answer("BELOW", [slow(40, "Looked below.")]);
+    chat.model().answer("ASIDE", [slow(8, "Looked aside.")]);
+    chat.message("Let two agents look.")?;
+    let mut runner = chat.runner()?;
+    let agent = |title: &str| -> Result<Option<Agent>, String> {
+        let agents = chat.look()?.agents;
+        let mut found = agents.into_iter().skip(1);
+        Ok(found.find(|one| one.title.as_deref() == Some(title)))
+    };
+    let works = |title| -> Result<bool, String> {
+        Ok(agent(title)?.is_some_and(|one| one.state == AgentState::Working))
+    };
+    chat.wait(&mut runner, "three agents at work", || {
+        Ok(works("Look around")? && works("Look below")? && works("Look aside")?)
+    })?;
+    let id = |title| -> Result<String, String> {
+        agent(title)?
+            .map(|one| one.id)
+            .ok_or_else(|| format!("there is no agent {title}"))
+    };
+    let (around, below) = (id("Look around")?, id("Look below")?);
+    let stop = What::StopAgent {
+        agent: around.clone(),
+    };
+    chat.say(stop)?;
+    chat.wait(&mut runner, "the stop to end", || {
+        Ok(!chat.events("agent.stop_ended").is_empty())
+    })?;
+    let came = last(&chat, "agent.stop_ended")["came"].clone();
+    require(came == "stopped", format!("the stop came to {came}"))?;
+    let aside = agent("Look aside")?.map(|one| one.state);
+    require(
+        aside == Some(AgentState::Working),
+        format!("the other agent is {aside:?}"),
+    )?;
+    chat.wait(&mut runner, "all to be over", || {
+        let report = chat.look()?;
+        let works = report.agents.iter().skip(1).any(|one| one.ended.is_none());
+        let waits = chat.events("agents.waiting").len();
+        let settled = chat.events("agents.settled").len();
+        Ok(report.state == State::Ready && !works && waits == settled)
+    })?;
+    let state =
+        |title| -> Result<Option<AgentState>, String> { Ok(agent(title)?.map(|one| one.state)) };
+    let states = (
+        state("Look around")?,
+        state("Look below")?,
+        state("Look aside")?,
+    );
+    let (stopped, done) = (Some(AgentState::Stopped), Some(AgentState::Done));
+    require(
+        states == (stopped, stopped, done),
+        format!("they ended as {states:?}"),
+    )?;
+    let asked = asked_to_stop(&chat);
+    require(
+        asked == [below, around],
+        format!("the engine was asked to stop {asked:?}"),
+    )?;
+    let record = chat.record();
+    let after = record.split_once(r#""type":"agent.stop_ended""#);
+    require(
+        after.is_some_and(|(_, after)| after.contains("Noted.")),
+        "the main agent didn't go on",
+    )
+}
+
+/// The agents that a tapped engine was asked to stop, in order.
+fn asked_to_stop(chat: &Chat) -> Vec<String> {
+    let lines = std::fs::read_to_string(chat.path("to-engine")).unwrap_or_default();
+    let messages = lines.lines().map(serde_json::from_str::<Value>);
+    let stopped = messages.filter_map(|one| {
+        let one = one.ok()?;
+        let agent = match one["method"].as_str()? {
+            "session/close" => &one["params"]["sessionId"],
+            "_flab/stop_agent" => &one["params"]["agentId"],
+            _ => return None,
+        };
+        agent.as_str().map(str::to_owned)
+    });
+    stopped.collect()
 }
 
 /// The model that was chosen is the one that the engine asks.

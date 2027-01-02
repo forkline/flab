@@ -77,7 +77,7 @@ The calls are in [Extending Flab](../extensions.md#how-tools-work-together).
 
 ### One field makes a work item
 
-- **Ctrl+I, or ⌘I on a Mac, opens it everywhere,** also while a tool has the keyboard. There is a button in the navigation, one on a phone and in Work, and a command.
+- **Ctrl+I, or ⌘I on a Mac, opens it everywhere,** also while a tool has the keyboard, unless you [chose other keys](0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change). There is a button in the navigation, one on a phone and in Work, and a command.
 - **You see the date and what is left of the text,** and can choose another date, or none. With none, the words stay in the text: "Read the notes about tomorrow" may be what you meant.
 - **Enter never makes something that you haven't seen.** If you are faster than the answer, the first press shows the date, and the second one makes the item.
 - **A date that isn't clear is explained and never guessed.** The button then says "Make it without a date".

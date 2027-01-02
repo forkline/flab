@@ -18,12 +18,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
+use crate::agents::StopState;
 use crate::agents::{AgentState, Agents, Speaker};
 use crate::asker::{self, Asker};
-use crate::git::trees::LeftOut;
+use crate::git::trees::{Left, LeftOut};
 use crate::harness::{self, Description};
 use crate::run::{Branch, Question, RunResult};
-use crate::talk::{Shows, Wide};
+use crate::talk::{Fork, Shows, Wide};
 use crate::{Error, Result, at};
 
 pub const EVENTS: &str = "events.jsonl";
@@ -218,6 +219,39 @@ pub enum Event {
     SessionLoading { session: String },
     #[serde(rename = "session.opened")]
     SessionOpened { session: String },
+    /// In a conversation: the engine made a copy of a session, which the conversation goes on
+    /// with.
+    #[serde(rename = "session.forked")]
+    SessionForked { session: String, from: String },
+    /// In a conversation: going back, or undoing that, is about to change the files. Done again
+    /// after a stop in the middle, it comes to the same.
+    #[serde(rename = "back.starting")]
+    BackStarting(Box<Going>),
+    /// The files are as that wanted them, but for those in `left`.
+    #[serde(rename = "back.done")]
+    BackDone {
+        /// The line that asked for it.
+        said: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        left: Vec<Left>,
+        /// The tree of the folder after it, if one could be kept.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tree: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        left_out: Vec<LeftOut>,
+    },
+    #[serde(rename = "back.failed")]
+    BackFailed { said: String, reason: String },
+    /// In a conversation that went on aside: the files that it began with are in its folder.
+    #[serde(rename = "aside.brought")]
+    AsideBrought {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        left: Vec<Left>,
+    },
+    /// They aren't, or the engine couldn't copy its history. It is tried again after something new
+    /// is said, and `lines` is how much was said before that.
+    #[serde(rename = "aside.failed")]
+    AsideFailed { reason: String, lines: usize },
     /// What the engine of the session that was just opened is, and what it can do.
     #[serde(rename = "session.described")]
     SessionDescribed {
@@ -292,6 +326,14 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<u32>,
     },
+    /// Only in a conversation: the prompt ran into a limit of the engine. The `turn.ended` with
+    /// its error follows.
+    #[serde(rename = "limit.reached")]
+    LimitReached {
+        /// When it counts until, if the engine named a time.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        until: Option<Timestamp>,
+    },
     /// The turn ended, but agents that it started may still work. The runner waits for them.
     #[serde(rename = "agents.waiting")]
     AgentsWaiting {
@@ -320,6 +362,20 @@ pub enum Event {
         turn: u32,
         became: Joined,
         /// Only if it waits.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
+    },
+    /// The engine is about to be asked to stop one agent, as the line `stop` of `said.jsonl`
+    /// says, and before it those below that agent.
+    #[serde(rename = "agent.stopping")]
+    AgentStopping { stop: String, agent: String },
+    /// What came of that line. Never `stopping`.
+    #[serde(rename = "agent.stop_ended")]
+    AgentStopEnded {
+        stop: String,
+        agent: String,
+        came: StopState,
+        /// The engine's words, if it refused.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         why: Option<String>,
     },
@@ -434,10 +490,18 @@ impl Event {
                 // What may be about to change something outside the run folder.
                 | Self::CheckStarting { .. }
                 | Self::BranchCreating(_)
+                // What changes files, and what an engine has to be asked to delete.
+                | Self::BackStarting(_)
+                | Self::BackDone { .. }
+                | Self::BackFailed { .. }
+                | Self::AsideBrought { .. }
+                | Self::SessionForked { .. }
                 // What was sent, and what came of it.
                 | Self::MessageSending { .. }
                 | Self::MessageAdding { .. }
                 | Self::MessageAdded { .. }
+                | Self::AgentStopping { .. }
+                | Self::AgentStopEnded { .. }
                 | Self::TurnEnded { turn: Some(_), .. }
                 | Self::TurnInterrupted { .. }
                 | Self::Stopped { .. }
@@ -498,6 +562,41 @@ impl Joined {
         };
         Some((steered["message"].as_str()?, became))
     }
+}
+
+/// Going back in a conversation, or undoing that.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Going {
+    /// The line that asked for it.
+    pub said: String,
+    /// The first turn that is left behind. Missing for an undo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<u32>,
+    /// The tree of the files as they are before it, which keeps what is changed.
+    pub keep: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keep_left_out: Vec<LeftOut>,
+    /// What the folder is expected to hold, if not `keep`. Only what still is so is changed. An
+    /// undo expects what going back was to make of the files, so that it takes back nothing else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<(String, Vec<LeftOut>)>,
+    /// What an undo doesn't touch: what going back didn't change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skip: Vec<String>,
+    /// The tree that the files go to.
+    pub to: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub to_left_out: Vec<LeftOut>,
+    /// The session of the engine that it goes on with. Without one, and without `fork`, a new
+    /// one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// The copy that the engine makes when it opens the next session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork: Option<Fork>,
+    /// Files among them that changed while no turn ran, as a person changes them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<String>,
 }
 
 /// The version of [`Event::TreeKept`] that this Flab writes, and the latest that it understands.

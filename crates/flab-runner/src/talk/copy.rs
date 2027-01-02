@@ -51,6 +51,9 @@ pub struct CopyFile {
     pub change: &'static str,
     /// The person had changed it and took it along.
     pub yours: bool,
+    /// It is there and its name is one of those that usually hold a secret.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
 }
 
 /// Looks at the copy. Nothing if there is none, or not yet. Writes only into the private repository,
@@ -88,7 +91,15 @@ pub async fn look_in(dir: &Path, from: &Path) -> Result<Option<CopyLook>> {
         .filter(|file| taken.contains(&file.path))
         .map(|file| file.path.clone())
         .collect();
+    let is_private = |path: &str| {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        flab_factory::is_private_name(name)
+    };
     let more_files = files.len().saturating_sub(FILES);
+    if more_files > 0 {
+        // These are named in any case.
+        files.sort_by_key(|file| !is_private(&file.path));
+    }
     files.truncate(FILES);
     let files = files.into_iter().map(|file| CopyFile {
         change: match file.letter {
@@ -97,6 +108,7 @@ pub async fn look_in(dir: &Path, from: &Path) -> Result<Option<CopyLook>> {
             _ => "changed",
         },
         yours: taken.contains(&file.path),
+        private: file.letter != 'D' && is_private(&file.path),
         path: file.path,
     });
     let files = files.collect();
@@ -122,11 +134,12 @@ pub async fn look_in(dir: &Path, from: &Path) -> Result<Option<CopyLook>> {
 /// How much a private copy holds that no branch has.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Held {
-    /// Those that a branch made now would have, as [`CopyLook::files`] and `more_files` count them.
+    /// Those that a commit made now would have: all that is different from where the copy began, or
+    /// from the newest branch or commit that was made of it.
     pub files: usize,
     pub added: u64,
     pub removed: u64,
-    /// The person's repository has a branch that was made from the copy, with less than this.
+    /// The person's repository has a branch that was made from the copy, without this.
     pub partly: bool,
     /// Why no branch can be made of the copy as it is, so that something in it can't be kept.
     pub blocked: Option<String>,
@@ -138,9 +151,11 @@ pub struct Held {
 /// conversation began, or a branch that Flab made from it is in the person's repository and has
 /// exactly what it holds. Nothing if it isn't a copy, or there is none yet.
 ///
+/// `committed` are the commits that the person made out of it, which count like those branches.
+///
 /// It stores no content, so it can be asked often. Nothing may work there, which the caller has to
 /// make sure of.
-pub async fn held(dir: &Path) -> Result<Option<Held>> {
+pub async fn held(dir: &Path, committed: &[String]) -> Result<Option<Held>> {
     let (has_place, report) = {
         let (talk, alive) = Talk::look(dir)?;
         (talk.has_place, talk.report(alive))
@@ -169,16 +184,22 @@ pub async fn held(dir: &Path) -> Result<Option<Held>> {
             return Ok(Some(Held::default()));
         }
     }
-    let (mut partly, mut unsure) = (false, None);
+    let (mut now, mut partly, mut unsure) = (now, false, None);
     let branches = report.branches.iter().rev();
-    for branch in branches.filter_map(|asked| asked.branch.as_ref()) {
-        match git::has_commit(dir, repository, &branch.commit).await {
+    let branches = branches.filter_map(|asked| Some(&asked.branch.as_ref()?.commit));
+    for kept in committed.iter().rev().chain(branches) {
+        match git::has_commit(dir, repository, kept).await {
             Ok(false) => {}
             Ok(true) => {
-                partly = true;
-                if blocked.is_none() && copy.against(&branch.commit).await?.files == 0 {
+                let rest = copy.against(kept).await?;
+                if blocked.is_none() && rest.files == 0 {
                     return Ok(Some(Held::default()));
                 }
+                // The next commit goes on top of the newest one.
+                if !partly {
+                    now = rest;
+                }
+                partly = true;
             }
             Err(error) => unsure = Some(error.to_string()),
         }

@@ -13,11 +13,11 @@ use agent_client_protocol as acp;
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
-    CancelNotification, ClientCapabilities, ContentBlock, DeleteSessionRequest,
-    ElicitationCapabilities, ElicitationFormCapabilities, EnvVariable, ImageContent,
-    InitializeRequest, LoadSessionRequest, McpServer, McpServerStdio, Meta, NewSessionRequest,
-    PermissionOptionKind, PromptRequest, RequestPermissionRequest, SessionConfigKind,
-    SessionConfigOption, SessionConfigSelect, SessionConfigSelectOption,
+    CancelNotification, ClientCapabilities, ClientSessionCapabilities, CompactionCapabilities,
+    ContentBlock, DeleteSessionRequest, ElicitationCapabilities, ElicitationFormCapabilities,
+    EnvVariable, ImageContent, InitializeRequest, LoadSessionRequest, McpServer, McpServerStdio,
+    Meta, NewSessionRequest, PermissionOptionKind, PromptRequest, RequestPermissionRequest,
+    SessionConfigKind, SessionConfigOption, SessionConfigSelect, SessionConfigSelectOption,
     SessionConfigSelectOptions, SetSessionConfigOptionRequest, StopReason, SubagentCapabilities,
 };
 use base64::Engine as _;
@@ -34,7 +34,7 @@ use crate::models;
 use crate::process::{self, Process};
 use crate::record::{Cost, Event, Mode, Recorder, Settled, Stopped, Tokens, Usage};
 use crate::rest::Live;
-use crate::talk::WithBytes;
+use crate::talk::{Fork, WithBytes};
 use crate::{CancellationToken, Error, Permissions, Result, Stage};
 
 /// How long an engine may take to exit once its connection is closed.
@@ -387,11 +387,13 @@ impl From<NoSession> for acp::Error {
 
 impl<'a> Connected<'a> {
     /// Agrees with the engine on what both can do, and opens a session: this one, or a new one.
-    /// `had_mode` says that the conversation of a new one had a mode in an earlier session.
+    /// `had_mode` says that the conversation of a new one had a mode in an earlier session, and
+    /// `fork` that a new one begins as a copy, which only Claude Code's adapter takes.
     pub async fn open(
         self,
         session: Option<&str>,
         had_mode: bool,
+        fork: Option<&Fork>,
         access: Option<&Access>,
     ) -> std::result::Result<Session<'a>, NoSession> {
         let engine = self.engine;
@@ -406,6 +408,9 @@ impl<'a> Connected<'a> {
             let forms = ElicitationFormCapabilities::new();
             capabilities = capabilities.elicitation(ElicitationCapabilities::new().form(forms));
         }
+        // With this, an engine says when it shortens what it remembers.
+        let compaction = ClientSessionCapabilities::new().compaction(CompactionCapabilities::new());
+        capabilities = capabilities.session(compaction);
         let initialize =
             InitializeRequest::new(ProtocolVersion::V1).client_capabilities(capabilities);
         let about = engine.send_request(initialize).block_task().await?;
@@ -440,8 +445,16 @@ impl<'a> Connected<'a> {
         } else {
             record(Event::SessionCreating)?;
             let mut new = NewSessionRequest::new(self.folder).mcp_servers(servers);
+            let mut meta = Meta::new();
             if had_mode {
-                new = new.meta(Meta::from_iter([("flab/hadMode".to_owned(), true.into())]));
+                meta.insert("flab/hadMode".to_owned(), true.into());
+            }
+            if let Some(fork) = fork {
+                let copy = json!({"from": fork.session, "at": fork.at});
+                meta.insert(flab_claude::FORK.to_owned(), copy);
+            }
+            if !meta.is_empty() {
+                new = new.meta(meta);
             }
             let settings = self.settings.clone();
             let created = ask(&engine, new, move |created| {
@@ -848,6 +861,11 @@ impl Session<'_> {
             .send_notification(CancelNotification::new(self.id.clone()))
     }
 
+    /// The limit that a prompt ran into, if the error says in its fields that it did.
+    pub(crate) fn limit_in(&self, error: &acp::Error) -> Option<harness::Limit> {
+        self.harness.limit_in(error)
+    }
+
     /// Why it can't be sent pictures, if it didn't say that it takes them.
     pub fn takes_pictures(&self) -> std::result::Result<(), &str> {
         self.description.require(harness::TAKE_PICTURES)
@@ -879,6 +897,31 @@ impl Session<'_> {
             // It looked at what it got and refused, so it kept nothing.
             Err(error) if matches!(i32::from(error.code), -32602 | -32601) => Steered::NotTaken,
             _ => Steered::Unsure,
+        }
+    }
+
+    /// Asks the engine to stop this one agent, now, and returns its answer to come. That it
+    /// answered doesn't say that the agent has stopped.
+    pub fn stop_agent(
+        &self,
+        agent: &str,
+    ) -> impl Future<Output = std::result::Result<(), String>> + '_ {
+        let sent = self.harness.stopping_agent(&self.id, agent);
+        let sent = sent.ok_or_else(acp::Error::method_not_found);
+        let sent = sent.and_then(|(method, params)| {
+            let message = acp::UntypedMessage::new(method, params)?;
+            Ok(self.engine.send_request(message))
+        });
+        // Closing it can close its session, so the next question about it opens that again.
+        let mut opened = self.opened.lock().expect("no panic while locked");
+        opened.remove(agent);
+        let recorder = self.recorder;
+        async move {
+            let answer = match sent {
+                Ok(sent) => sent.block_task().await,
+                Err(error) => Err(error),
+            };
+            answer.map(drop).map_err(|error| report(recorder, &error))
         }
     }
 
@@ -1009,7 +1052,7 @@ impl Turn<'_> {
         refused: &Mutex<Option<String>>,
     ) -> acp::Result<StopReason> {
         let record = |event| self.recorder.record(event).map_err(internal);
-        let mut session = engine.open(self.session, false, self.access).await?;
+        let mut session = engine.open(self.session, false, None, self.access).await?;
         // Nobody is there to say yes, so an engine that names a mode in which it writes files
         // without asking gets that. If the person has set up one that asks even less, it stays.
         let model = self.stage.model.as_deref();

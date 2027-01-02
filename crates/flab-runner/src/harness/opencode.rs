@@ -8,16 +8,16 @@ use std::time::Duration;
 use agent_client_protocol as acp;
 use agent_client_protocol::v1::schema::InitializeResponse;
 use flab_claude::ask_about_itself;
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
 use tokio::process::Command;
 
 use super::{
-    ADD_TO_TURN, BuiltIn, Check, Checking, Description, Harness, Holder, LONGEST_VERSION,
-    ListCalls, ListSwitch, SAY_IF_WORKING, SHOW_AGENTS, SigningIn, TAKE_BACK_ADDED, Theirs,
-    plan_in,
+    ADD_TO_TURN, BuiltIn, Check, Checking, Description, Harness, Holder, LONGEST_VERSION, Limit,
+    ListCalls, ListSwitch, SAY_IF_WORKING, SHOW_AGENTS, STOP_AGENT, SigningIn, TAKE_BACK_ADDED,
+    TELL_LIMITS, TELL_SUMMARIES, Theirs, is_summary, plan_in,
 };
 use crate::models::shown;
 use crate::talk::{ContextUse, Tasks};
@@ -33,7 +33,9 @@ const CHILD_UPDATES: &str = "opencode/child-session-updates";
 /// The size that it takes for a model whose size nobody told it, and says like any other. See
 /// `docs/experiments/0133-how-full-an-engine-says-its-context-is.md`.
 const TAKEN_SIZE: u64 = 200_000;
-/// Its mark in `_meta` for a summary that takes the place of the conversation's history.
+/// Its mark in `_meta` for a summary that takes the place of the conversation's history. It sends
+/// that to a client that doesn't announce ACP's `session.compaction`, as records from before have
+/// it.
 const COMPACTION: &str = "opencode/compaction";
 /// It adds something to the turn that is going on.
 const STEERING: &str = "_session/steering";
@@ -123,12 +125,17 @@ impl Harness for OpenCode {
         let tells = tells.is_some_and(|tells| tells == true);
         let why = "this OpenCode doesn't announce that it tells what its subagents do";
         description.set(SHOW_AGENTS, tells.then_some(()).ok_or(why));
+        // Without what its subagents do, nobody would know that one has stopped.
+        let why = "this OpenCode doesn't announce that it tells when a subagent stops";
+        description.set(STOP_AGENT, tells.then_some(()).ok_or(why));
         // It isn't part of ACP, and what [`Self::question`] sends could mean something else to
         // another engine.
         let steering = about.meta.as_ref().and_then(|meta| meta.get("steering"));
         let steers = steering.is_some_and(|steering| steering["supported"] == true);
         let why = "this OpenCode can't be asked whether it still works";
         description.set(SAY_IF_WORKING, steers.then_some(()).ok_or(why));
+        description.set(TELL_SUMMARIES, Ok(()));
+        description.set(TELL_LIMITS, Ok(()));
         let why = "this OpenCode doesn't announce that it takes a message into a running turn";
         description.set(ADD_TO_TURN, steers.then_some(()).ok_or(why));
         let why = "OpenCode keeps an added message after “Stop”, and the model gets it with the next \
@@ -140,12 +147,17 @@ impl Harness for OpenCode {
         Some(STEERING)
     }
 
+    /// Closing the session of a subagent stops it. Those below it have to be closed first,
+    /// because one that ends wakes it again. See experiment 96.
+    fn stopping_agent(&self, _session: &str, agent: &str) -> Option<(&'static str, Value)> {
+        Some(("session/close", json!({"sessionId": agent})))
+    }
+
     /// Two things differ from ACP's way. A model can have exactly the size that OpenCode takes
     /// where it knows none, so that one is only said to be unsure. And no `usage_update` follows a
-    /// summary before the next turn, so what was said before is too much by then. A client that
-    /// announces ACP's `session.compaction`, as Flab doesn't, would be told of it in another way.
+    /// summary before the next turn, so what was said before is too much by then.
     fn context_in(&self, update: &Value) -> Option<Option<ContextUse>> {
-        if update["_meta"][COMPACTION]["status"] == "completed" {
+        if is_summary(update) || update["_meta"][COMPACTION]["status"] == "completed" {
             return Some(None);
         }
         (update["sessionUpdate"] == "usage_update").then(|| {
@@ -153,6 +165,23 @@ impl Harness for OpenCode {
             said.size_unsure = said.size == TAKEN_SIZE;
             Some(said)
         })
+    }
+
+    /// `errorName` says which one, and `retryAfterMs` is the provider's `retry-after`, if it sent
+    /// one. Nothing comes before a limit is reached.
+    fn limit_in(&self, error: &acp::Error) -> Option<Limit> {
+        let data = error.data.as_ref()?;
+        let name = data.get("errorName")?.as_str()?;
+        let is_limit =
+            name == "provider.quota" || (name.starts_with("provider.") && name.ends_with("-limit"));
+        let wait = data.get("retryAfterMs").and_then(Value::as_i64);
+        let wait = wait.filter(|wait| *wait > 0);
+        let until = wait.and_then(|wait| {
+            Timestamp::now()
+                .checked_add(SignedDuration::from_millis(wait))
+                .ok()
+        });
+        is_limit.then(|| Limit::until(until))
     }
 
     /// A flag in a variable, added to the person's own flags. Its settings could switch it on too,
@@ -338,6 +367,158 @@ async fn version(program: &str, folder: &Path, limit: Duration) -> Option<String
     version.map(str::to_owned)
 }
 
+/// As long as one request of a copy may take, with the start of its server.
+const COPY_LIMIT: Duration = Duration::from_secs(60);
+/// As much as one answer to such a request can be.
+const COPY_SAID: usize = 64 << 20;
+/// As many messages are read at once while the place to cut is looked for, and as many times.
+const PAGE: usize = 50;
+const PAGES: usize = 400;
+
+/// Copies a session, without the messages of the person from `before` on and what came after them,
+/// and moves the copy into `folder`. ACP takes no message to cut at, and over it a copy stays in
+/// the folder of the session: see `docs/decisions/0007-acp-for-engines.md#alternatives`. So each
+/// request goes to a server of OpenCode that runs only for it and ends with it, on the same data.
+///
+/// `command` is the one of the engine, and `work` an empty folder, which takes the place of the
+/// person's settings.
+pub(crate) async fn fork(
+    command: &[String],
+    work: &Path,
+    session: &str,
+    before: Option<Timestamp>,
+    folder: Option<&Path>,
+) -> Result<String, String> {
+    let acp = command.iter().position(|word| word == "acp");
+    let other_server = command.iter().any(|word| word.starts_with("--server"));
+    let (Some(acp), false) = (acp.filter(|at| *at > 0), other_server) else {
+        return Err(
+            "Flab can copy a session of OpenCode only where the engine's command is `opencode \
+             acp`, without another server"
+                .to_owned(),
+        );
+    };
+    let server = Server {
+        command: &command[..acp],
+        work,
+    };
+    let cut = match before {
+        Some(before) => server.cut(session, before).await?,
+        None => None,
+    };
+    let body = match cut {
+        Some(message) => json!({"before": message}),
+        None => json!({}),
+    };
+    let path = format!("/api/session/{session}/fork");
+    let forked = server.ask("POST", &path, Some(&body)).await?;
+    let id = forked["data"]["id"].as_str();
+    let id = id.filter(|id| plain(id));
+    let id = id
+        .ok_or("OpenCode didn't say what it called the copy")?
+        .to_owned();
+    if let Some(folder) = folder {
+        let folder = folder
+            .to_str()
+            .ok_or("the folder's name can't be written down")?;
+        let path = format!("/api/session/{id}/move");
+        server
+            .ask("POST", &path, Some(&json!({"directory": folder})))
+            .await?;
+    }
+    Ok(id)
+}
+
+/// A word that can stand in a path of a request.
+fn plain(id: &str) -> bool {
+    let word = |byte: u8| byte.is_ascii_alphanumeric() || b"_-".contains(&byte);
+    !id.is_empty() && id.len() <= 200 && id.bytes().all(word)
+}
+
+struct Server<'a> {
+    command: &'a [String],
+    work: &'a Path,
+}
+
+impl Server<'_> {
+    async fn ask(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
+        let program = self
+            .command
+            .first()
+            .ok_or("the engine's command is empty")?;
+        let mut command = Command::new(program);
+        command.args(&self.command[1..]);
+        command.args(["api", "--standalone", method, path]);
+        if let Some(body) = body {
+            command.args(["--data", &body.to_string()]);
+        }
+        bare(&mut command, self.work);
+        let said = ask_about_itself(command, self.work, COPY_LIMIT, COPY_SAID).await;
+        let said = said.ok_or("OpenCode didn't answer, or not in time")?;
+        let first = said
+            .out
+            .split(|byte| *byte == b'\n')
+            .next()
+            .unwrap_or_default();
+        let value: Option<Value> = serde_json::from_slice(first).ok();
+        if !said.status.success() {
+            let why = value.as_ref().and_then(|value| value["message"].as_str());
+            let why = why.unwrap_or("it ended with an error");
+            return Err(format!("OpenCode didn't copy the session: {why}"));
+        }
+        // An answer without a body.
+        if said.out.iter().all(u8::is_ascii_whitespace) {
+            return Ok(Value::Null);
+        }
+        serde_json::from_slice(&said.out)
+            .or_else(|_| value.ok_or(()))
+            .map_err(|()| "OpenCode's answer can't be read".to_owned())
+    }
+
+    /// The first message of the person from `before` on, if there is one.
+    async fn cut(&self, session: &str, before: Timestamp) -> Result<Option<String>, String> {
+        if !plain(session) {
+            return Err("this session of OpenCode has a name that Flab doesn't take".to_owned());
+        }
+        // Both clocks are this computer's, and one is rounded.
+        let from = before.as_millisecond().saturating_sub(2);
+        let mut path = format!("/api/session/{session}/message?order=desc&limit={PAGE}");
+        let mut found = None;
+        for _ in 0..PAGES {
+            let page = self.ask("GET", &path, None).await?;
+            let all = page["data"].as_array();
+            let all = all.ok_or("OpenCode's list of messages can't be read")?;
+            for message in all.iter().filter(|message| message["type"] == "user") {
+                let created = message["time"]["created"].as_i64();
+                if created.is_none_or(|created| created < from) {
+                    return Ok(found);
+                }
+                let id = message["id"].as_str().filter(|id| plain(id));
+                found = id.map(str::to_owned);
+            }
+            let next = page["cursor"]["next"].as_str().filter(|next| plain(next));
+            let (Some(next), false) = (next, all.is_empty()) else {
+                return Ok(found);
+            };
+            path = format!("/api/session/{session}/message?limit={PAGE}&cursor={next}");
+        }
+        Err("the session is too long to look for the place".to_owned())
+    }
+}
+
+/// Without its settings, because a server would load the plugins and start the MCP servers that
+/// they name. What it was signed in with isn't part of them.
+fn bare(command: &mut Command, folder: &Path) {
+    command
+        .env("XDG_CONFIG_HOME", folder)
+        .env("OPENCODE_DISABLE_PROJECT_CONFIG", "1")
+        .env("OPENCODE_DISABLE_MODELS_FETCH", "1")
+        .env("OPENCODE_DISABLE_AUTOUPDATE", "1");
+    for name in SETTINGS_FROM {
+        command.env_remove(name);
+    }
+}
+
 /// A question for which it starts a server. Its settings are left out, because that server would
 /// load the plugins and start the MCP servers that they name. What it was signed in with isn't part
 /// of them. See `docs/experiments/0131-what-opencode-says-about-itself.md`.
@@ -348,15 +529,8 @@ async fn without_settings(
     args: &[&str],
 ) -> Option<String> {
     let mut command = Command::new(program);
-    command
-        .args(args)
-        .env("XDG_CONFIG_HOME", folder)
-        .env("OPENCODE_DISABLE_PROJECT_CONFIG", "1")
-        .env("OPENCODE_DISABLE_MODELS_FETCH", "1")
-        .env("OPENCODE_DISABLE_AUTOUPDATE", "1");
-    for name in SETTINGS_FROM {
-        command.env_remove(name);
-    }
+    command.args(args);
+    bare(&mut command, folder);
     printed(command, folder, limit).await
 }
 

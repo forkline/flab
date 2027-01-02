@@ -32,6 +32,8 @@ const OPERATIONS = {
   choose_mode: 'Let you choose the mode',
   take_pictures: 'Take pictures in a message',
   list_tasks: 'Show a list of its tasks',
+  tell_summaries: 'Say when it shortens what it remembers',
+  tell_limits: 'Say that a limit is reached',
   add_to_turn: 'Take a message while it works',
 }
 

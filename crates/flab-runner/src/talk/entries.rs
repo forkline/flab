@@ -70,6 +70,9 @@ pub struct Entries {
     asked: Vec<(String, u64)>,
     below: Vec<Below>,
     model: Option<String>,
+    /// A line said that the turn ran into a limit, so its end needn't say that it failed.
+    #[serde(default)]
+    limited: bool,
     /// The step of what prepares the private copy, while it goes on.
     #[serde(default)]
     preparing: Option<Preparing>,
@@ -82,6 +85,13 @@ pub struct Entries {
     /// The message whose turn goes on, and when it was sent.
     #[serde(default)]
     turn: Option<(u64, Timestamp)>,
+    /// The entry of the message of each turn.
+    #[serde(default)]
+    messages: Vec<u64>,
+    /// Each time that went back, by its line, with the entry of the first message that it left
+    /// behind.
+    #[serde(default)]
+    backs: Vec<(String, Option<u64>)>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -238,6 +248,42 @@ impl Entries {
                 self.added.clear();
                 let n = self.begin(at, MAIN, entry, out);
                 self.turn = Some((n, at));
+                self.messages.push(n);
+            }
+            Event::BackStarting(going) => {
+                let since = going.turn.and_then(|turn| {
+                    let at = (turn as usize).checked_sub(1)?;
+                    self.messages.get(at).copied()
+                });
+                self.backs.push((going.said, since));
+            }
+            // The entries stay, and the page can show which of them are left behind.
+            Event::BackDone { said: id, left, .. } => {
+                let line = said(&id)?;
+                let undone = line.and_then(|line| match line.what {
+                    What::Undo { back } => Some(back),
+                    _ => None,
+                });
+                let (what, back) = match &undone {
+                    Some(back) => ("undone", back.as_str()),
+                    None => ("went_back", id.as_str()),
+                };
+                let since = self.backs.iter().find(|(one, _)| one == back);
+                let about = json!({
+                    "back": id, "undoes": undone,
+                    "since": since.and_then(|(_, since)| *since), "files_left": left.len(),
+                });
+                self.note(at, what, about, out);
+            }
+            Event::BackFailed { said, reason } => {
+                let about = json!({"back": said, "text": reason});
+                self.note(at, "back_failed", about, out);
+            }
+            Event::AsideBrought { left } => {
+                self.note(at, "aside", json!({"files_left": left.len()}), out);
+            }
+            Event::AsideFailed { reason, .. } => {
+                self.note(at, "aside_failed", json!({"text": reason}), out);
             }
             Event::MessageAdding { message, turn } => self.adding.push((message, turn)),
             Event::MessageAdded {
@@ -369,7 +415,8 @@ impl Entries {
                 self.added.iter_mut().for_each(|one| one.over = true);
                 self.end_turn(at, out);
                 // The rest is what somebody wanted.
-                if !matches!(stop_reason.as_str(), "end_turn" | "cancelled") {
+                let limited = std::mem::take(&mut self.limited);
+                if !limited && !matches!(stop_reason.as_str(), "end_turn" | "cancelled") {
                     let text = error.unwrap_or(stop_reason);
                     self.note(at, "turn_failed", json!({"text": text}), out);
                 }
@@ -396,6 +443,10 @@ impl Entries {
             Event::Stopped { stop } => {
                 let by = said(&stop)?.and_then(|said| said.by);
                 self.note(at, "stopped", json!({"by": by}), out);
+            }
+            Event::LimitReached { until } => {
+                self.note(at, "limit", json!({"until": until}), out);
+                self.limited = true;
             }
             Event::ToolsMissing { waited_seconds } => {
                 let about = json!({
@@ -622,6 +673,11 @@ impl Entries {
             Some(kind @ ("tool_call" | "tool_call_update")) => {
                 let is_new = kind == "tool_call";
                 self.add_call(at, agent, is_new, update, line, out);
+            }
+            Some("compaction_update") if harness::is_summary(update) => {
+                self.silence(agent);
+                let note = fields(json!({"type": "note", "what": "summary"}));
+                self.begin(at, agent, note, out);
             }
             _ => {}
         }
@@ -1495,6 +1551,58 @@ mod tests {
             let missing = super::evidence(written.dir.path(), place, name);
             assert!(matches!(missing, Err(Error::Invalid(_))), "{place}/{name}");
         }
+    }
+
+    #[test]
+    fn a_summary_and_a_limit_are_a_line_each() {
+        let summary = |status: &str| {
+            let more = json!({"sessionUpdate": "compaction_update", "compactionId": "c",
+                "status": status});
+            update("s", more)
+        };
+        let ended = |turn: u32| {
+            json!({"type": "turn.ended", "stop_reason": "error", "error": "Try again later.",
+                "turn": turn})
+        };
+        let events = [
+            json!({"type": "session.opened", "session": "s"}),
+            json!({"type": "message.sending", "message": "m1", "turn": 1}),
+            says("Before"),
+            summary("in_progress"),
+            summary("failed"),
+            summary("completed"),
+            says("After"),
+            json!({"type": "limit.reached", "until": "2026-12-24T15:00:00Z"}),
+            ended(1),
+            // The next turn fails as any other does.
+            json!({"type": "message.sending", "message": "m1", "turn": 2}),
+            ended(2),
+            json!({"type": "message.sending", "message": "m1", "turn": 3}),
+            json!({"type": "limit.reached"}),
+            ended(3),
+        ];
+        let entries = Written::new(&events).read();
+        let lines: Vec<_> = entries
+            .iter()
+            .filter(|one| one["type"] != "message")
+            .map(|one| {
+                let words = ["what", "text", "until"];
+                let found = words.iter().find_map(|word| one.get(*word)?.as_str());
+                (one["type"].as_str().unwrap(), found, one.get("until"))
+            })
+            .collect();
+        let until = json!("2026-12-24T15:00:00Z");
+        assert_eq!(
+            lines,
+            [
+                ("answer", Some("Before"), None),
+                ("note", Some("summary"), None),
+                ("answer", Some("After"), None),
+                ("note", Some("limit"), Some(&until)),
+                ("note", Some("turn_failed"), None),
+                ("note", Some("limit"), None),
+            ]
+        );
     }
 
     /// Claude Code can give an added message an answer of its own, and the turn is over after both.

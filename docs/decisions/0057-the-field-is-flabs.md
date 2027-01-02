@@ -1,6 +1,6 @@
 # 0057. In a conversation only you send, you see what goes along, and it becomes work through a summary that you edit
 
-**Accepted** on 24 December 2026. Notes of a product are a card and a next step ([0106](0106-notes-of-a-product.md)). **Proposed** on 28 December 2026, and not built: [Staying, or one after the other](#staying-or-one-after-the-other). **Changed** on 29 December 2026: [how the conversation looks](../plans/conversation-window.md), with one question at a time, and with nothing that warns of what you chose. **Changed** on 31 December 2026: [pictures at the field](#pictures). **Changed** on 2 January 2027: [the mode has a button of its own](#the-mode-has-a-button-of-its-own), and [commands, files and conversations have a menu in the field](#commands-and-files).
+**Accepted** on 24 December 2026. Notes of a product are a card and a next step ([0106](0106-notes-of-a-product.md)). **Proposed** on 28 December 2026, and not built: [Staying, or one after the other](#staying-or-one-after-the-other). **Changed** on 29 December 2026: [how the conversation looks](../plans/conversation-window.md), with one question at a time, and with nothing that warns of what you chose. **Changed** on 31 December 2026: [pictures at the field](#pictures). **Changed** on 2 January 2027: [the mode has a button of its own](#the-mode-has-a-button-of-its-own), [commands, files and conversations have a menu in the field](#commands-and-files), and what a private copy holds is [kept with a commit](0055-where-a-conversation-works.md#one-way-out-of-a-copy), and not with "Keep…".
 
 ## Context
 
@@ -20,7 +20,7 @@ The good part of a conversation is often its end: "so round once, at the total".
 
 1. one line with what the agent does now, and its clock
 2. one question of the engine ([0055](0055-where-a-conversation-works.md)), with the agent that asks. If there are more, "1 of 3" and two arrows lead through them. A map of agents ([0081](0081-every-way-of-working.md)) can point at one, and you answer it here.
-3. a message that waits, a tool that the agent made, and [what the private copy holds](#what-the-private-copy-holds-stays-in-view) with "Keep…"
+3. a message that waits, a tool that the agent made, and [what the private copy holds](#what-the-private-copy-holds-stays-in-view) with "Commit…"
 4. the field, with [what goes along](#what-goes-along), [the engine and the model](#the-engine-and-the-model-are-in-the-field), [the agent's list of tasks](0061-a-conversation.md#the-agents-list-of-tasks), and "Send" and "Stop"
 5. one quiet line when [the context gets full](0061-a-conversation.md#how-full-the-context-is), and one that says where it works
 
@@ -52,6 +52,7 @@ Without a conversation, the same strip starts one.
 - **If no branch can be made, the line says why,** as making one would: a repository of its own inside the copy, a submodule with files that aren't committed, or one moved to a commit that nobody else has. Only while the count is new, because the reason may be over.
 - While the engine works, nothing is counted and nothing can be kept. The line stays, says "before this turn", or "as of an earlier turn" if turns followed each other, and has no button. A page that was loaded during a turn has no line until the engine is done.
 - Right after something happened, and until it is counted again, the line has the old numbers, says nothing of where they are, and has no button.
+- **"Commit…" opens the dialog** in which you [commit, push and open a pull request](0055-where-a-conversation-works.md#one-button-and-one-press). The same is behind the button above the conversation.
 - **If it can't be counted, the line says why.** It never says nothing instead.
 
 **Counting stores nothing.** It happens when you open a conversation, and nobody asked for that yet, so no content of a file may end up in a repository, however large it is. Git compares the files with an index of Flab's own that has the paths that a branch would have, and what it writes goes away with that folder ([experiment 152](../experiments/0152-counting-what-a-private-copy-holds.md)). It still reads every file. So the page asks only for the conversation that it shows, once at a time: when it opens it, after something happened in it, and when you come back to the window. A list doesn't count.
@@ -280,7 +281,7 @@ Decided and built on 2 January 2027, for [a message that is added to the turn](0
 - **The engine never replaces what the person wrote.** If the text is still Flab's or an engine's proposal, the new one takes its place. If the person wrote a part of it, Flab shows both and asks.
 - **A work item** gets the title, the text and a link to the conversation, and no cards. Its source says who wrote the text: `{"kind": "flab/conversation", "id": "…", "wrote": "flab" | "engine" | "person"}`. `person` means that the person wrote it or changed it. The source is never changed, and the workers of a run read every such text as information, also one that the person changed, because most of it may still be an engine's ([0032](0032-work-items-in-files.md)).
 - **A run** gets a work item in the same way, then a factory. If the private copy has changes, you choose where it starts: from your commit, which is the default, so the factory does the work again with its checks and reviews. Or from what is in the copy: Flab first makes the branch `flab/<name>` in your repository, and the run starts from it.
-- **A branch only** is also there, without a run. It is always one commit of exactly the final files, on top of the commit that the copy was made from, however it is asked for. Only what that one commit reaches gets into your repository, and why is in [0055](0055-where-a-conversation-works.md#what-comes-out-of-a-copy). The branch of a run still has its commits ([0008](0008-one-runner-per-run.md)).
+- **A branch without a run** isn't here any more: [a commit](0055-where-a-conversation-works.md#one-way-out-of-a-copy) makes one. Flab's own branch, for a run and where Git can't commit, is always one commit of exactly the final files, on top of the commit that the copy was made from, however it is asked for. Only what that one commit reaches gets into your repository, and why is in [0055](0055-where-a-conversation-works.md#what-comes-out-of-a-copy). The branch of a run still has its commits ([0008](0008-one-runner-per-run.md)).
 - **What goes along is files.** A run or a branch lists the files that it gets from the copy, and what stays behind. The list and the change are cut when they are long, and Flab says so. Files from 1 MB on are only named.
 - **The conversation keeps no list of what came of it.** The page finds the work items by their source, and their runs. A branch is in the conversation already.
 

@@ -6,6 +6,7 @@
 import { agoOf } from '@forkline/flab-tool/when'
 import { tick, untrack } from 'svelte'
 import { on } from 'svelte/events'
+import { withKeyboard } from '../frames.ts'
 import { type Queue, reasonWords, titleOf } from './queue.svelte.ts'
 import type { Steady } from './steady.svelte.ts'
 
@@ -46,8 +47,9 @@ $effect(() => {
 // What the queue brought gets the keyboard, unless the person is at work somewhere else.
 $effect(() => {
   if (!queue.welcomes()) return
-  const at = document.activeElement
-  const isElsewhere = at?.matches('iframe, input, textarea, select') && !panel?.contains(at)
+  const isElsewhere =
+    withKeyboard()?.matches('iframe, input, textarea, select') &&
+    !panel?.contains(document.activeElement)
   if (isElsewhere) return
   void tick().then(() => {
     const heading = panel?.querySelector<HTMLElement>('h2')

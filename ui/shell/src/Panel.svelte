@@ -147,7 +147,7 @@ const tagId = $props.id()
   }
 
   header
-    > :global(:is(.menu ~ .close, .your-editor ~ .menu, .your-editor ~ .your-terminal, .your-terminal ~ .menu)) {
+    > :global(:is(.menu ~ .close, .your-changes ~ *, .your-editor ~ :is(.menu, .your-terminal), .your-terminal ~ .menu)) {
     margin-left: 0;
   }
 

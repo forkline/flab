@@ -44,6 +44,8 @@ import NewWhere from './NewWhere.svelte'
 import NextStep from './NextStep.svelte'
 import Now from './Now.svelte'
 import Onward from './Onward.svelte'
+import OutwardDialog from './OutwardDialog.svelte'
+import { outwardOf } from './outward.svelte.ts'
 import PicturesAlong from './PicturesAlong.svelte'
 import PrepareCard from './PrepareCard.svelte'
 import { takenBack } from './pictures.svelte.ts'
@@ -530,6 +532,10 @@ const hearsMenu = (element: HTMLElement) => {
       madeNow = ''
       nextFor = which
     },
+    'flab:commit': () => {
+      madeNow = ''
+      commitsFor = which
+    },
     'flab:find': (event) => {
       const { detail: how } = event as CustomEvent<How | undefined>
       finding = how && which ? { ask: { id: which, how } } : {}
@@ -668,6 +674,8 @@ $effect(() => {
 /** The conversation that “Next step” is open for. */
 let nextFor = $state<string>()
 let madeNow = $state('')
+/** The conversation whose change the person commits or pushes. */
+let commitsFor = $state<string>()
 /** The conversation that the form for its work item is open for. */
 let choosesWorkFor = $state<string>()
 /** The same for the form for its title. */
@@ -717,10 +725,11 @@ const engineName = $derived(visibly(wish.about[engine]?.title ?? engine))
 const copied = $derived(
   talk?.place?.type === 'copy' && !talk.copy_removed && !talk.closing ? talk.ref.id : undefined,
 )
+const commits = $derived(copied ? outwardOf(talks, copied) : undefined)
 /** It changes when the copy may hold something else than it did. Not while the engine works. */
 const countSign = $derived(
   copied && !isWorking
-    ? JSON.stringify([copied, talk?.turn, talk?.changed, talk?.runs_on?.commands])
+    ? JSON.stringify([copied, talk?.turn, talk?.changed, talk?.runs_on?.commands, commits?.commits])
     : undefined,
 )
 /** The last count of each conversation, and what was known of it then. */
@@ -778,7 +787,7 @@ const inCopy = $derived.by(() => {
   return { ...counted.found, blocked, isNow, isOld }
 })
 /**
- * Where the counted files are. Nothing while a newer count is on its way, because a press of “Keep…”
+ * Where the counted files are. Nothing while a newer count is on its way, because a commit
  * may just have changed that.
  */
 const whereItIs = $derived.by(() => {
@@ -1686,6 +1695,10 @@ $effect(() => {
           ? 'own'
           : talk.place.type,
     hasWork: talk?.work !== undefined,
+    changes:
+      !talk?.place || talk.place.type === 'empty' || talk.closing || talk.copy_removed || making
+        ? undefined
+        : JSON.stringify([talk.ref.id, talk.state, talk.turn, talk.changed, talk.branches?.length, talk.waiting?.length, cameBack, live]),
     isOpen: talk !== undefined && !talk.closing,
     isThere: talk !== undefined,
   }
@@ -1969,10 +1982,10 @@ $effect(() => {
                 onclick={(event) => {
                   if (!asks.allows(event)) return
                   madeNow = ''
-                  nextFor = which
+                  commitsFor = which
                 }}
               >
-                Keep…
+                Commit…
               </button>
             {/if}
           </div>
@@ -2344,15 +2357,33 @@ $effect(() => {
   />
 {/if}
 
+{#if talk && commitsFor === talk.ref.id}
+  {const itsId = $derived(talk.ref.id)}
+  <OutwardDialog
+    {services}
+    outward={outwardOf(talks, itsId)}
+    {isWorking}
+    {onChange}
+    onNext={about?.canGoOn
+      ? () => {
+          nextFor = itsId
+        }
+      : undefined}
+    onClose={() => {
+      commitsFor = undefined
+      // What was committed isn't only in the copy any more.
+      cameBack += 1
+    }}
+  />
+{/if}
+
 {#if talk && nextFor === talk.ref.id}
   <NextStep
     {api}
     {services}
     {talk}
     onMade={(made) => {
-      const what = made.run ? 'the run' : made.work ? 'the work item' : 'the branch'
-      const only = !made.run && !made.work && made.branch
-      madeNow = `Made ${what}${only ? ` ${visibly(only.name)}` : ''}.`
+      madeNow = `Made ${made.run ? 'the run' : 'the work item'}.`
     }}
     onClose={() => {
       nextFor = undefined
@@ -2886,6 +2917,14 @@ $effect(() => {
       flex-basis: 100%;
       order: -1;
       margin-left: -8px;
+    }
+  }
+
+  /* What a preview would do is a question too. Where a phone is short, its buttons need the room of
+     the engine’s line. */
+  @media (width < 760px) and (height < 640px) {
+    .strip:has(:global(.content .over:not(.empty) > .would)) .row :global(.chooser) {
+      display: none;
     }
   }
 

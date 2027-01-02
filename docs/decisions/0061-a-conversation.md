@@ -109,6 +109,18 @@ One that the engine didn't take (`waits`) is no entry. It is among those that wa
 - **"Stop" ends what you added too.** What waits comes back into the field, and so does one on its way that the engine didn't take. What the engine has can't come back into the field, so its entry says what became of it. After "Stop", a message begins the next turn.
 - **It answers nothing.** A question that is open stays open.
 
+### Stopping one agent
+
+Decided on 2 January 2027. "Stop" ends all that works. A "Stop" at one running agent, where the conversation shows it and in the list of agents, ends that one and those that it started, and the others go on. It asks nothing, because the agent can be asked again.
+
+**Whether an engine can is in its description,** as `stop_agent`. ACP has no method for it. OpenCode takes `session/close` with the id of the subagent ([experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)). The adapter for Claude Code offers `_flab/stop_agent`, which is `stop_task` ([experiment 97](../experiments/0097-what-claude-code-can-do-beyond-a-turn.md)). Flab never ends a process for this: a subagent is none of its children.
+
+- **The lowest first, one at a time.** In OpenCode one that ends wakes whoever started it, and in Claude Code one below a stopped one goes on. So the next one is asked when the last has ended.
+- **Nothing says that it stopped before its engine has.** An answer to the request is not that. The record has who asked, in `said.jsonl`, and in `events.jsonl` `agent.stopping` and `agent.stop_ended` with one of: `stopped`, `ended` (it was over by itself), `refused`, `no_answer` (after 15 seconds, and it may still work) and `lost` (the engine or the runner ended first).
+- **A second press changes nothing** while the first is under way. "Stop" for the turn goes on as before.
+- **What it asked is cancelled**, so that no question stays of one that is ending.
+- **Only a person can,** as for "Stop". A tool that you added can ask for it with `flab/conversation.stop_agent`, as for the other things that it asks Flab for.
+
 ### Another engine in the middle
 
 **Accepted on 28 December 2026, not built.** The model can change at any time, for the next message. An engine can't, because a session belongs to the one that made it. So another engine **goes on in a new session of its own, in the same conversation and the same folder**.
@@ -122,9 +134,11 @@ One that the engine didn't take (`waits`) is no entry. It is among those that wa
 One title, worked out from the two files each time, so that the list, the bar above the conversation, search, the terminal, notes and tools all say the same (what is named after it differs on purpose, see below):
 
 1. **Yours,** if you gave one. The engine never replaces it. You give it with "Rename…" in the menu of the conversation, and emptying it gives the title back.
-2. **The engine's:** the latest that the session of the main agent sent, with ACP's `session_info_update`. An agent below it, or another session, names nothing. `null` or an empty one takes it away. OpenCode's stand-in for a missing title, `New session - ` and a date, says nothing and is passed over ([research](../research/opencode.md#titles-of-sessions)). In a new session of the conversation, the old title stays until there is another. Flab's adapter for Claude Code sends none.
+2. **The engine's:** the latest that the session of the main agent sent, with ACP's `session_info_update`. An agent below it, or another session, names nothing. `null` or an empty one takes it away. OpenCode's stand-in for a missing title, `New session - ` and a date, says nothing and is passed over ([research](../research/opencode.md#titles-of-sessions)). In a new session of the conversation, the old title stays until there is another. Flab's adapter for Claude Code asks `claude` for one (below).
 3. **The beginning of your first message** otherwise: its first line that says something, and further lines only while that is under 20 characters, at most 80 in all. The signs of a heading are left out, and a line that only opens or closes a block of code is passed over, unless the message has nothing else. No model sums it up, and nothing tries to understand it.
 
+- **Claude Code's title.** The adapter asks `claude` for it once, after the first answer of a new conversation, with what you wrote first. It is a few words in the language of your message, from one request to a model without tools ([experiment 167](../experiments/0168-a-title-from-claude-code.md)). Nothing waits for it. If it fails, takes more than 20 seconds or meets a limit of your account, nothing is said, and the beginning of your message stays. A run, a session that goes on, and a command such as `/init` ask for none. Claude Code keeps the title in its own record too.
+- **It sent none until 2 January 2027,** so that no model summed anything up. The list then showed the first 20 characters or so of each conversation with Claude Code, and rows that began alike couldn't be told apart, while OpenCode named its sessions. Rows that can be told apart are worth one small request, so there is no setting for it.
 - **Each is one line,** cut at a word, without characters that can't be seen or that turn text around. A title is text from outside. Yours and the engine's can have 200 characters, and the field for yours holds no more.
 - **A message can give nothing,** such as one of only an attached file. The list and the bar then say "Without a title".
 - **What is named after a conversation gets a short name.** "Next step" and a branch without a name of its own propose the title. Where that would be made of your message, they take its first sentence, without the point at the end. One of more than 60 characters ends at its last comma before that, else at a word with "…". A sentence of under 20 characters says too little, and the next one comes along, if it is in the same line. So "The total on a receipt is off by a cent. Find out why, and fix it." gives "The total on a receipt is off by a cent".
@@ -389,6 +403,16 @@ While a turn works, after one that was cut off or failed, and after one that end
 
 **By itself Flab says it only from 80% on,** in [one quiet line below the field](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field). Engines make a summary of what was said earlier before the context is full: Claude Code at 92 to 97% of it in [experiment 133](../experiments/0133-how-full-an-engine-says-its-context-is.md). Details can get lost then, so the line says that, and names the engine as the one that does it. There is no line from an unsure size. A screen reader hears once that the context gets full, and gets the numbers as the description of the list.
 
+### A summary and a limit
+
+**Built on 2 January 2027.** Two things that happen to a conversation get one quiet line each, like "You stopped it": no card, and the same after a reload, because both follow from the record.
+
+- **"Summarized here"** stands where the engine shortened what it remembers, under the agent that it did this for. Only a summary that went through gets one.
+- **"Limit until 15:00"** stands where a turn ended at a limit, if the engine said until when. It is your clock, with the day if that is another one than the limit was met. Without a time it says "Limit reached". The line takes the place of "It failed", and the record has it as `limit.reached`. The list of conversations says the same words instead of "Failed", from `limit` beside `failed`, until the next turn.
+- **What you wrote stays, and isn't sent again by itself.** Nothing of Flab's waits for the time to pass.
+- **Only what an engine says in so many words.** Flab reads no time and no limit out of the text of an error. OpenCode names the limit in the error of the turn, with how long to wait. Claude Code names it [to somebody with a subscription](0100-claude-code-through-an-adapter-of-flabs-own.md#what-building-it-settled). With a key, a limit is an error like any other, with the engine's own sentence.
+- **Each harness says whether it can tell them,** as `tell_summaries` and `tell_limits` of [its description](0007-acp-for-engines.md#a-harness-describes-itself). The page asks that, and never an engine's name.
+
 ### The agent's list of tasks
 
 **Built on 1 January 2027.** An agent can keep a list of what it has to do, where its engine has one ([0007](0007-acp-for-engines.md#a-harness-describes-itself)). A conversation gives it as `tasks`: `entries` with `text` and `status`, and `left_out` for those that are too many. It is missing while there is none. It follows from the record, so it is the same after a reload and after a restart. A tool of your own doesn't get it. Flab switches the engine's list on for its conversations, unless you [switched that off in Settings](0007-acp-for-engines.md#a-harness-describes-itself).
@@ -436,15 +460,15 @@ The [menu at `/`](0057-the-field-is-flabs.md#commands-and-files) has all of the 
 
 ### Finding words in it
 
-`Ctrl+F`, `⌘F` on a Mac, opens a small bar at the top of the conversation, from its text and from the field. So does "Find in it" in its menu. The bar lies over the text, so nothing moves when it comes. It says "3 of 12", `Enter` goes to the next one and `Shift+Enter` to the one before.
+`Ctrl+F`, `⌘F` on a Mac, or the keys that you [chose for it](0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change), open a small bar at the top of the conversation, from its text and from the field. So does "Find in it" in its menu. The bar lies over the text, so nothing moves when it comes. It says "3 of 12", `Enter` goes to the next one and `Shift+Enter` to the one before.
 
 - **It finds what one could read there,** without regard to capitals and accents, as the search of all conversations does: messages, answers, every step with what it shows of its output, thoughts that nobody opened, and what other agents did. In the parts that the page hasn't read yet it goes on as they arrive, and says so until then.
 - **Going to one opens what it is in,** such as the line of the steps, a step or another agent, and closes it again when you go on to the next.
 - **`Esc` leads back to where you were,** with everything closed that it opened. "Close" stays at the one that it found.
-- **It doesn't look into what needs a further read:** the rest of an output that is too long to be shown, and the lines of a change until they are open. The tool Change has a search of its own.
+- **It doesn't look into what needs a further read:** the rest of an output that is too long to be shown, and the lines of a change until they are open. The tool Change has a search of its own, on the same keys.
 - It marks the words without changing the page, so what an answer shows and what one copies stay as they were. Searching stops every 8 ms to let the page draw.
 
-**A tool says that it can be searched** with `flab.onFind`. The shell then has the menu entry for its panel, and `Ctrl+F` in the panel goes to the tool. Without that, the browser's own search opens as before. In the field of a conversation, it is that of the conversation.
+**A tool says that it can be searched** with `flab.onFind`. The shell then has the menu entry for its panel, and the keys for finding, in the tool and in its panel, go to it. Without that, the browser's own search opens as before. The tool Change says it too. In the field of a conversation, it is that of the conversation.
 
 ### A passage for the next message
 
@@ -508,6 +532,40 @@ Flab has one small reader for code, `@forkline/flab-tool/syntax`, and one set of
 
 **The record names each picture,** with its kind, size and name, and has no copy of it. An engine that repeats messages when it loads a session sends the pictures again. Their data is left out before the update is recorded, or the record would grow with every start.
 
+### Going back and going on aside
+
+**Built with H12 and W14, for OpenCode and Claude Code.** From before any of your messages you can go on, in the same conversation or in a second one. Only you can ask for it, on Flab's page. The history is copied with the engine's own fork, and the files come from Flab's [trees](#the-change-of-each-turn). A harness says whether it can, as `go_back` and `go_aside`.
+
+**The point is before a message.** The files are as the tree before that message has them, and the history ends before it. A message that went into a running turn is no such point: take the one that began the turn.
+
+**Going back** keeps the same conversation (`POST /api/conversations/{id}/back`, and `/back/undo`).
+
+- Only while nothing works, no message waits and no step of a commit or a push runs. None of those begins while the files change. The engine is ended first.
+- Before anything changes, Flab keeps a tree of the folder as it is, copies the history and writes `back.starting` into the record. After a stop in the middle, the next runner does the rest from that line: a file that is done is left alone.
+- Only what differs between the two trees is touched. Right before a file is replaced or removed, Flab compares it with what the tree of now has. What somebody wrote in between stays, and is named. Your agents have ended by then, but a program that one of them left running, your editor or a terminal can still write. A write in the moment between that look and the replacing is lost.
+- Commits, the Git index and branches stay as they are.
+- **It can be undone** until your next message, from the tree that was kept. Only the latest one, also one that failed on the way. Undoing changes only the files that going back changed, and only while they are as it made them. So what you wrote while it ran or since stays.
+- The record is only added to. The entries that were left stay readable, and a note says from which one.
+- **In your own folder it is refused,** and Flab offers to go on aside instead. Others write there too, and the trees don't have everything that is there.
+- **Open:** the write in the moment between that look and the replacing, which swapping the two files in one step would keep (`RENAME_EXCHANGE`). And after your next message, nothing in Flab reaches the files that going back left behind, although their tree is kept.
+
+**Going on aside** begins a second conversation (`POST /api/conversations/{id}/aside`).
+
+- The first one is only read, also while a turn of it runs. Without a message to go on from, a running turn is left out: the second one begins from before its message.
+- It has its own private copy from the same commit, with the files written from the tree. One of an empty folder gets an empty folder. One of your own folder gets a private copy of the repository, if that folder is its top and has a commit. Otherwise it is refused.
+- It has the same engine, model and mode. Its entries begin with its own first message, and `aside_of` says where it comes from.
+- Claude Code makes the copy of the history with the first message, as it doesn't keep one without. So if the first conversation is deleted before that, the second one can't get it.
+
+**Why Flab's trees and not the engine's own undo.** OpenCode's overwrites what you changed later in the same file, and Claude Code's knows only what its own tools changed ([96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md), [97](../experiments/0097-what-claude-code-can-do-beyond-a-turn.md)).
+
+**What neither does,** as the API says in `limits`, and in `left` for the files that it can name:
+
+- What Git ignores, files over 5 MB, files that can't be read and files with [names that are usually private](#the-change-of-each-turn) aren't in the trees. Going back leaves them as they are and never removes them. A second conversation doesn't have them, except ignored files that a private copy takes along, as they are in your repository now.
+- A content that Git removed can't be written, and is named.
+- Outside the folder nothing is undone: installed packages, databases, what was sent.
+- After "Remove the copy" there is nothing to go back to.
+- A conversation from before this may not have noted enough to cut its history. Then it is refused.
+
 ## Alternatives
 
 | Option | Why not |
@@ -515,6 +573,9 @@ Flab has one small reader for code, `@forkline/flab-tool/syntax`, and one set of
 | A run with a factory of one stage | Every list, count and comparison of runs would have to leave them out. "Finished", "succeeded" and "checks" mean nothing here. |
 | A run that waits after each answer | The engine would start again with each message, 0.8 s each time. A permission in the middle of a turn doesn't fit at all. |
 | One OpenCode server for everything | It ties Flab to one engine, and everything stops together |
+| Going back with the engine's own undo | It loses what you changed later, or knows only some changes |
+| Going back by resetting the private copy with Git | It removes what is ignored or not committed, and moves its branch |
+| Going back also in your own folder | Nothing else stops there, and the trees don't have all that is in it |
 | Trees as commits or refs in your repository | You would see them, and Git would keep them after you delete the conversation |
 | `git add` with an index of Flab's own in the folder's repository | It runs the filters that the folder's configuration names, and writes objects there |
 | Flab reads each file itself and writes a pack | A second reader of what Git already reads, and one pack for each tree |

@@ -272,7 +272,7 @@ test.describe('on a phone', () => {
   })
 })
 
-test('“Keep…” shows the change before it asks, and proposes a short title', async ({
+test('the form shows the change before it asks, and proposes a short title', async ({
   page,
   create,
 }) => {
@@ -281,9 +281,7 @@ test('“Keep…” shows the change before it asks, and proposes a short title'
   })
   await bench.serve()
   await ready(page, bench, 'The total on a receipt is off by a cent. Find out why, and fix it.')
-  const keep = kept(page).getByRole('button', { name: 'Keep…' })
-  await expect(keep).not.toHaveAttribute('aria-disabled', 'true')
-  await keep.click()
+  await open(page)
   const change = form(page).getByRole('region', { name: '2 files changed' })
   await expect(change).toBeInViewport({ ratio: 1 })
   await expect(change).toContainText('long.txt')
@@ -295,10 +293,8 @@ test('“Keep…” shows the change before it asks, and proposes a short title'
   expect(await top(change)).toBeLessThan(await top(question))
   await expect(title(page)).toHaveValue('The total on a receipt is off by a cent')
   // It is the same change for each thing that it can become.
-  await choose(page, 'Only a branch')
+  await choose(page, 'A run of a factory')
   await expect(change).toContainText('long.txt')
-  await push(page, 'Make the branch')
-  await expect(strip(page).getByText(/Made the branch/)).toBeVisible()
 })
 
 test('the line at the field counts all that nobody has kept, until it is kept', async ({
@@ -315,7 +311,7 @@ test('the line at the field counts all that nobody has kept, until it is kept', 
   await bench.serve()
   await ready(page, bench, 'Add a file')
   const line = kept(page)
-  const keep = line.getByRole('button', { name: 'Keep…' })
+  const keep = line.getByRole('button', { name: 'Commit…' })
   await expect(line).toContainText('1 file changed +2 −0, in no branch of your repository')
 
   // A turn that changes nothing leaves it, and so does a reload.
@@ -328,15 +324,18 @@ test('the line at the field counts all that nobody has kept, until it is kept', 
 
   await expect(keep).not.toHaveAttribute('aria-disabled', 'true')
   await keep.click()
-  await choose(page, 'Only a branch')
+  const commit = page.getByRole('dialog', { name: 'Commit and push' })
+  const go = commit.getByRole('button', { name: 'Commit', exact: true })
+  await expect(go).not.toHaveAttribute('aria-disabled', 'true')
   // Flab's next count is held back, so that the line is seen as it is until then.
   const { promise, resolve: release } = Promise.withResolvers<void>()
   await page.route(copyCount, async (route) => {
     await promise
     await route.continue()
   })
-  await push(page, 'Make the branch')
-  await expect(strip(page).getByText(/Made the branch/)).toBeVisible()
+  await go.click()
+  await expect(commit.getByText(/^Committed [0-9a-f]{7}\.$/)).toHaveCount(1)
+  await page.keyboard.press('Escape')
   // It says nothing of where the file is, which the press has just changed.
   await expect(line).not.toContainText('branch')
   await expect(line).toContainText('1 file changed +2 −0')
@@ -344,9 +343,9 @@ test('the line at the field counts all that nobody has kept, until it is kept', 
   release()
   await expect(line).toHaveCount(0)
 
-  // The next branch has all of the file, so all of it is counted.
+  // The next commit goes on top of this one, so only what is new since then is counted.
   await write(page, 'One more line')
-  await expect(line).toContainText('1 file changed +3 −0, changed since the branch was made')
+  await expect(line).toContainText('1 file changed +1 −0, changed since the branch was made')
 })
 
 test('while turns follow each other, the line says that its numbers are older', async ({
@@ -662,7 +661,8 @@ test('names of files can’t say something about themselves, and the text field 
   expect(most).toBeGreaterThan(grown)
   expect(most).toBeLessThan(12 * 30 + 30)
 
-  await choose(page, 'Only a branch')
+  await choose(page, 'A run of a factory')
+  await choose(page, 'From what is in the private copy, as a new branch')
   const copy = form(page).getByRole('region', { name: 'What the branch gets' })
   await expect(copy.getByRole('listitem').filter({ hasText: 'a⟨000A⟩b added' })).toHaveCount(2)
 })

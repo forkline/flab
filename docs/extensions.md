@@ -65,7 +65,7 @@ Press Ctrl+K and choose "Open Run title". It follows the run that you select in 
 | `talks` | The input with the conversation that it shows, such as `talks: conversation`. Then Flab puts the field, the questions of the agents and "Stop" below it. A panel can't have it. Another tool's input for a `flab/conversation` can follow the conversation that a person talks in there, as **Agents** does. See [0057](decisions/0057-the-field-is-flabs.md). |
 | `reads` | The kinds it may read, besides those in `inputs` and `writes`: `flab/run`, `flab/evidence`, `flab/product`, `flab/work`, `flab/conversation`, `flab/ticket`, `flab/day` ([the daily file](#the-daily-file)), `flab/factory`, `flab/note` ([notes of products](#notes-of-products)), `flab/stage` (only to point at, not to read), and those that tools add. Evidence of a conversation needs both `flab/evidence` and `flab/conversation`. |
 | `writes` | The kinds it may create, change and remove. Never Flab's own. |
-| `requests` | What it may ask for: `flab/run.answer`, `flab/run.cancel`, `flab/run.resume`, `flab/run.start`, `flab/branch.check` (opens Flab’s form to [check a pull request here](decisions/0032-work-items-in-files.md#a-check-of-a-branch-has-no-work-item); only you can start it there), `flab/work.create`, `flab/work.change`, `flab/work.close`, `flab/work.reopen`, `flab/work.link`, `flab/work.attach` (which [notes of products](#notes-of-products) are put on it), `flab/work.notes` and `flab/conversation.start` (each opens a form of Flab’s for a work item), `flab/factory.draft`, `flab/factory.save`, `flab/note.edit` (opens Flab's form for a [note of a product](#notes-of-products), with the id `+<product>` for a new one, which `values` can begin with a `title`, `text`, `question`, `options`, `answer` and `from`; only you can commit there), `flab/note.confirm` (says that a note is still right, and commits that), `flab/panel.make` (opens the form for a new panel with a `query` and a `show` in JSON, of runs, work items or products), `flab/conversation.comment` (puts a comment that the person wrote in your tool at the field, [see below](#comments-at-the-field)), `flab/conversation.draft`, and the actions that tools add. The last of Flab’s own puts a text into the empty field of an open conversation, or takes the place of the text that the tool put there before, if nobody changed it. Flab says which tool it is from until it is sent or emptied, and nothing sends it: only you can. |
+| `requests` | What it may ask for: `flab/run.answer`, `flab/run.cancel`, `flab/run.resume`, `flab/run.start`, `flab/branch.check` (opens Flab’s form to [check a pull request here](decisions/0032-work-items-in-files.md#a-check-of-a-branch-has-no-work-item); only you can start it there), `flab/work.create`, `flab/work.change`, `flab/work.close`, `flab/work.reopen`, `flab/work.link`, `flab/work.attach` (which [notes of products](#notes-of-products) are put on it), `flab/work.notes` and `flab/conversation.start` (each opens a form of Flab’s for a work item), `flab/factory.draft`, `flab/factory.save`, `flab/note.edit` (opens Flab's form for a [note of a product](#notes-of-products), with the id `+<product>` for a new one, which `values` can begin with a `title`, `text`, `question`, `options`, `answer` and `from`; only you can commit there), `flab/note.confirm` (says that a note is still right, and commits that), `flab/panel.make` (opens the form for a new panel with a `query` and a `show` in JSON, of runs, work items or products), `flab/conversation.comment` (puts a comment that the person wrote in your tool at the field, [see below](#comments-at-the-field)), `flab/conversation.stop_agent` (stops one agent of a conversation and those that it started, named in `values` as `agent`; Flab asks you first unless it is sure of your press), `flab/conversation.draft`, and the actions that tools add. The last of Flab’s own puts a text into the empty field of an open conversation, or takes the place of the text that the tool put there before, if nobody changed it. Flab says which tool it is from until it is sent or emptied, and nothing sends it: only you can. |
 | `kinds`, `actions` | What it adds to Flab. See [New kinds](#new-kinds). |
 | `events`, `listens` | What it may publish, and what it wants to hear |
 | `commands` | What it may run on your computer. See [below](#a-tool-that-runs-commands). |
@@ -80,12 +80,28 @@ Press Ctrl+K and choose "Open Run title". It follows the run that you select in 
 ### What Flab reads
 
 - **Your files as they are now**, committed or not. A factory is different: a run uses it from a commit. See [0035](decisions/0035-one-file-for-a-tool.md#flab-reads-tools-as-you-save-them).
-- **Only the tool's own folder.** `main.ts` can import other files in it (`.ts`, `.js`, `.css`, `.json`, images and fonts) and `@forkline/flab-tool`. Anything outside, hidden files, and links that lead out are refused.
+- **Only the tool's own folder.** `main.ts` can import other files in it (`.ts`, `.js`, `.css`, `.json`, images and fonts) and [`@forkline/flab-tool`](#what-the-library-has). Anything outside, hidden files, and links that lead out are refused.
 - **Flab doesn't check types.** It removes them. An editor knows the types of `@forkline/flab-tool` only if you tell it where the library is.
 - **A package, such as `svelte`, is a mistake** that explains [`dist/`](#a-tool-with-a-framework). A `.css` file becomes a style of the page, and an image, `.json` or `.md` becomes part of it.
 - **A build has limits:** 10 seconds, 1 GB of memory, 500 files, 5 MB of source and 10 MB of result. A `dist/` that you built may have 1,000 files and 50 MB. `node_modules` and hidden files aren't looked at, and a tool with more than 2,000 other files isn't loaded.
 
 See [0035](decisions/0035-one-file-for-a-tool.md) for why Flab builds this way.
+
+### What the library has
+
+`@forkline/flab-tool` has `connect`, the blocks and `format`. Flab's own tools use these parts of it too, and yours can:
+
+| `@forkline/flab-tool/…` | What it has |
+| --- | --- |
+| `base.css` | The look of text, buttons, labels and the focus ring |
+| `answer` | `answerCode`, which draws the [blocks in an answer](blocks-in-answers.md) |
+| `syntax` | `languageOf` a name, `languageOfFile` a path, and the `pieces` of code that have a colour. `colours` is for the lines of a change |
+| `code` | `addCodeStyle`, with the colours of the theme for them, `kindClass` for one piece, and `colouredLine` |
+| `parse-diff` | `parseDiff`, the files and lines of a patch |
+| `writing` | `writing`, which keeps [what somebody writes](#comments-at-the-field) until it is sent |
+| `visibly` | `visibly`, which shows characters that would hide or reorder a text, and `untitled` |
+| `panel` | `panel`, a whole panel from what its `extension.yaml` would say |
+| `theme`, `protocol` | What `connect` does by itself: the theme on the page, and the messages between a tool and Flab |
 
 ### From a save to the page
 
@@ -411,7 +427,7 @@ See [0015](decisions/0015-three-ways-to-make-a-tool.md#the-agent-that-you-talk-t
 - **What you asked for is in Tools,** so you can leave and go on later.
 - **Requests from before this was a conversation** were runs. They are in the same list, and can still be kept or changed.
 
-Flab uses OpenCode, or Claude Code if that is the one that you have, with the model that it uses anyway. To change that, open Settings, or write `settings.json` in Flab’s data folder. `tool_maker` says who makes tools, `conversation` is the same for the conversations that you begin, and `models` has the usual model of each engine, as that engine calls it. An installed `claude` is an engine without any setting. `"task_lists": false` keeps Flab from switching on the [lists of tasks](decisions/0007-acp-for-engines.md#a-harness-describes-itself) of engines. Each of these can be left out:
+Flab uses OpenCode, or Claude Code if that is the one that you have, with the model that it uses anyway. To change that, open Settings, or write `settings.json` in Flab’s data folder. `tool_maker` says who makes tools, `conversation` is the same for the conversations that you begin, and `models` has the usual model of each engine, as that engine calls it. An installed `claude` is an engine without any setting. `keys` has [the keys of Flab's actions](decisions/0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change) that you changed. `"task_lists": false` keeps Flab from switching on the [lists of tasks](decisions/0007-acp-for-engines.md#a-harness-describes-itself) of engines. Each of these can be left out:
 
 ```json
 { "tool_maker": { "engine": "opencode" },
@@ -1223,7 +1239,7 @@ This is all that a tool that isn't Flab's own gets, also in a list. A field that
 - **What a message says is in `entries`** as soon as it is sent.
 - **In the types, `text` of a message that waits and `request` and `only_skip` of an open request can be missing,** because only Flab's own tools get them. So a strict type check wants you to handle that.
 - **To point at a conversation elsewhere, a tool needs `flab/connection` in `reads`,** and a look at that connection has to have listed it, or you opened it. That counts for `flab.show`, `flab.select`, `flab.choose` and every request about it. For what it shows as one of its inputs, a tool needs no `flab/connection`, for as long as it shows it. It still has to be listed, or opened lately. `flab/work.create` on a ticket needs `flab/ticket` in the same way. Whether the right or the look is missing, the answer is the same: `show` and `choose` give `false`, and the others one sentence that names both. If Flab needs a press for it and there was none, it says that first.
-- **`flab/conversation.draft` and `flab/conversation.comment` need `flab/conversation` in `reads`,** which an input of that kind puts there. Without it, the request is refused for every conversation in the same words.
+- **`flab/conversation.draft`, `flab/conversation.comment` and `flab/conversation.stop_agent` need `flab/conversation` in `reads`,** which an input of that kind puts there. Without it, the request is refused for every conversation in the same words.
 - **`flab/branch.check` needs `flab/ticket` in `reads`.** Without it, the answer is the same as for something that isn't an open pull request.
 - `there` is only in a conversation elsewhere, and has `service`, `container`, `seen`, `word` and `can`.
 - **`folder` and `place` have whole paths** on this computer. Neither names a file: which ones went along into the copy or weren't committed is only for Flab's own tools, and `files` is how many there are.
@@ -1258,7 +1274,7 @@ flab.watchComments('conversation', (comments) => draw(comments))
 flab.onFind(() => openMyBar())
 ```
 
-Then the menu of the panel has "Find in it", and `Ctrl+F` in the panel or in its field calls this. Your page has to watch for the key itself while it has the keyboard, because Flab doesn't see it there. Without `onFind`, the browser's search opens.
+Then the menu of the panel has "Find in it", and Flab's keys for finding call this: in your tool, in its panel and in its field. They are `Ctrl+F` unless the person [chose others](decisions/0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change). Flab takes them in your page, so you don't watch for any key. Without `onFind`, the browser's search opens.
 
 ## Themes
 

@@ -18,13 +18,10 @@ import type {
 } from '@forkline/flab-tool'
 import { isPullRequest } from '@forkline/flab-tool'
 import { hostBehindName } from '@forkline/flab-tool/address'
-import {
-  type ActionValues,
-  type Manifest,
-  opensCommands,
-  opensNewWork,
-  opensTerminal,
-  type Theme,
+import type {
+  ActionValues,
+  Manifest,
+  Theme,
 } from '@forkline/flab-tool/protocol'
 import { applyTheme } from '@forkline/flab-tool/theme'
 import { readWhen } from '@forkline/flab-tool/when'
@@ -63,11 +60,14 @@ import DayEndRun from './DayEndRun.svelte'
 import { eodChanges } from './eod.svelte.ts'
 import FactorySave from './FactorySave.svelte'
 import FirstSteps from './FirstSteps.svelte'
+import { frameIn, withKeyboard } from './frames.ts'
 import { type Consent, type Hold, notCheckedHere, outOfReach, valuesOf, type Would } from './host.ts'
+import { chosenKeys } from './keys.svelte.ts'
 import LinksForm, { type LinkWords } from './LinksForm.svelte'
 import { latePanels } from './late-automations.svelte.ts'
 import { add, addInSight, panelsIn, type Spot } from './layout.ts'
 import { isOnTheWay } from './leaving.ts'
+import { isLocal } from './local-page.ts'
 import { placeOfMade } from './made-in-talk.ts'
 import { makes } from './making-place.ts'
 import Navigation from './Navigation.svelte'
@@ -106,7 +106,7 @@ import { addressOf, talkAt } from './talk/address.ts'
 import { Drafts, mostCards, mostComments } from './talk/drafts.svelte.ts'
 import Finder from './talk/Finder.svelte'
 import { createGoalCards } from './talk/goal.ts'
-import { brings, bringTo } from './talk/keyboard.ts'
+import { bringTo } from './talk/keyboard.ts'
 import { createNotesCard } from './talk/notes-card.svelte.ts'
 import { Pictures } from './talk/pictures.svelte.ts'
 import { SET_UP, type SetUp } from './talk/set-up.ts'
@@ -690,6 +690,52 @@ $effect(() => {
   }
 })
 
+/** For the page of a server on this computer: with which conversation it is shown, and its address. */
+const keptPageOf = (id: WorkspaceId) => `local page ${id}`
+const broughtBack = new WeakSet<Board>()
+/** One that keeps Flab from going on does it before that, and then it doesn't come back once more. */
+const provesItself = 5_000
+const talkOf = (board: Board) => {
+  const slot = board.talking()
+  return (slot && board.talk(slot)) ?? null
+}
+
+// It comes back as the conversation does, and with that one only. It was opened with a press before, and
+// the core looks at the address again. It doesn't get the keyboard.
+$effect(() => {
+  const [room, view] = [roomHere(), views.get(current)]
+  if (!taken || !local.value || !room || !view || toOpen !== undefined) return
+  const { workspace, board } = room
+  if (broughtBack.has(board)) return
+  broughtBack.add(board)
+  untrack(() => {
+    const key = keptPageOf(workspace.id)
+    const kept = JSON.parse(sessionStorage.getItem(key) ?? 'null') as [Ref, string] | null
+    sessionStorage.removeItem(key)
+    const slot = board.talking()
+    if (!kept || !slot || safe || inApp || !api.localPage) return
+    const [talk, address] = kept
+    if (!isSameTalk(talk, talkOf(board)) || !isLocal(new URL(address))) return
+    const id = board.openWeb(address, slot.id, 'soon')
+    view.show(id)
+    // On a phone, the conversation is the one to show first.
+    view.show(slot.id)
+    setTimeout(() => {
+      const page = board.slots.find((one) => one.id === id)
+      if (page?.returns === 'soon') page.returns = true
+    }, provesItself)
+  })
+})
+$effect(() => {
+  for (const { workspace, board } of rooms) {
+    const [page, talk] = [board.slots.find(({ web }) => web !== undefined), talkOf(board)]
+    if (!broughtBack.has(board)) continue
+    if (page?.returns === true && talk)
+      sessionStorage.setItem(keptPageOf(workspace.id), JSON.stringify([talk, page.web]))
+    else sessionStorage.removeItem(keptPageOf(workspace.id))
+  }
+})
+
 async function keep(workspace: Workspace, board: Board) {
   const { base } = workspace
   if (!base) return
@@ -1104,6 +1150,11 @@ async function workOnFor(conversation: Ref) {
   target?.dispatchEvent(new Event('flab:work-on', { bubbles: true }))
 }
 
+async function commitFor(conversation: Ref) {
+  const target = await showTalk(conversation)
+  target?.dispatchEvent(new Event('flab:commit', { bubbles: true }))
+}
+
 /** The person wants to look at a repository, and there is no product yet. */
 let lookLater = $state(false)
 
@@ -1151,7 +1202,7 @@ async function askAgent(what: SetUp, product?: string) {
  * that just happened.
  */
 async function showMap(by: number) {
-  const asks = document.querySelector(`#slot-${by} iframe`)
+  const asks = frameIn(document.getElementById(`slot-${by}`))
   if (!asks || !(await isActivated(asks))) return false
   return showBeside(by, 'flab/agents', ['run'])
 }
@@ -1181,19 +1232,29 @@ async function showBeside(by: number, which: string | Tool, without: string[] = 
   await tick()
   const panel = document.getElementById(`slot-${id}`)
   panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  const frame = panel?.querySelector('iframe') ?? undefined
-  // The press was in the panel that wanted it.
-  brings(frame)
-  frame?.focus({ preventScroll: true })
+  const frame = frameIn(panel)
+  // The press was in the panel that wanted it. See `giveBack` for why it goes to the window in there:
+  // otherwise, the next press in another tool counts as none.
+  bringTo(frame)
   // A tool that is still loading gets it again, unless the person has gone elsewhere since.
   const again = () => {
-    if (document.activeElement !== frame) return
+    if (withKeyboard() !== frame) return
     frame?.blur()
-    brings(frame)
-    frame?.focus({ preventScroll: true })
+    bringTo(frame)
   }
   if (isNew) panel?.addEventListener('flab:ready', again, { once: true })
   return true
+}
+
+/** Shows the page of a server on this computer beside the panel where the person pressed its address. */
+async function showLocal(address: string, by: number) {
+  const id = rooms.find(({ workspace }) => workspace.id === current)?.board.openWeb(address, by)
+  if (id === undefined) return
+  views.get(current)?.show(id)
+  await tick()
+  const panel = document.getElementById(`slot-${id}`)
+  panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  panel?.focus({ preventScroll: true })
 }
 
 const hasTools = (id: WorkspaceId) =>
@@ -1260,7 +1321,7 @@ let next = $state.raw<{ said: string; does: string; go(): unknown }>()
 let saidIn: HTMLIFrameElement | undefined
 $effect(() => {
   if (!said) return
-  const at = document.activeElement
+  const at = withKeyboard()
   if (at instanceof HTMLIFrameElement) saidIn = at
   // On a button of these words, it came from where it was before.
   else if (!at?.closest('[role=status]')) saidIn = undefined
@@ -1762,7 +1823,7 @@ const talkInFront = $derived.by(() => {
 })
 
 const commands = $derived<Command[]>([
-  { label: 'New work item', group: 'Work', run: () => newWork() },
+  { label: 'New work item', group: 'Work', keys: chosenKeys.of('new_work'), run: () => newWork() },
   ...(api.ready
     ? [{ label: 'Setup', group: 'Flab', words: 'get ready', run: () => goTo('setup') }]
     : []),
@@ -1788,7 +1849,14 @@ const commands = $derived<Command[]>([
           run: () => workOnFor(talkInFront),
         },
         {
+          label: 'Commit, push or open a pull request',
+          group: 'Conversation',
+          words: 'git branch github checks',
+          run: () => commitFor(talkInFront),
+        },
+        {
           label: 'Show or hide the terminal',
+          keys: chosenKeys.of('terminal'),
           group: 'Conversation',
           words: 'shell console',
           run: toggleTerminal,
@@ -1835,6 +1903,7 @@ const commands = $derived<Command[]>([
         { label: 'Engines', group: 'Settings', words: 'model', run: settingsPart('engines') },
         { label: 'Your day', group: 'Settings', words: 'daily file', run: settingsPart('day') },
         { label: 'Flab repository', group: 'Settings', words: 'git', run: settingsPart('repository') },
+        { label: 'Keys', group: 'Settings', words: 'keyboard shortcuts', run: settingsPart('keys') },
       ]
     : []),
   ...(!safe && arranger && rooms.some(({ workspace }) => workspace.id === current && workspace.layout)
@@ -1950,7 +2019,7 @@ function findTalk(words: string) {
 let before: Element | null = null
 
 function openCommands() {
-  if (!dialog) before = document.activeElement
+  if (!dialog) before = withKeyboard()
   dialog = 'commands'
   inFront = []
   const board = rooms.find(({ workspace }) => workspace.id === current)?.board
@@ -1964,7 +2033,7 @@ async function openCommandsFromTool() {
 }
 
 function newWork(below?: Work) {
-  if (!dialog) before = document.activeElement
+  if (!dialog) before = withKeyboard()
   newBelow = below
   dialog = 'new-work'
 }
@@ -1986,19 +2055,19 @@ function wordsFor({ ref }: Work) {
 }
 
 function openLinks(work: Work, answer?: (changed: boolean) => void) {
-  if (!dialog) before = document.activeElement
+  if (!dialog) before = withKeyboard()
   linksOf = answer ? { work, answer } : { work }
   dialog = 'links'
 }
 
 function openAttached(work: Work, answer?: (changed: boolean) => void) {
-  if (!dialog) before = document.activeElement
+  if (!dialog) before = withKeyboard()
   attachedOf = answer ? { work, answer } : { work }
   dialog = 'attach'
 }
 
 function openNotes(work: Work, show: NotesShow = 'text', answer?: (changed: boolean) => void) {
-  if (!dialog) before = document.activeElement
+  if (!dialog) before = withKeyboard()
   notesOf = { work, show, ...(answer && { answer }) }
   dialog = 'notes'
 }
@@ -2064,7 +2133,7 @@ async function seenClosed() {
 /** The plan of the commit is the question here. */
 async function saveFactory(tool: Tool, target: Ref, values: ActionValues | undefined) {
   if (tool.from === 'flab' ? isBusy() : !mayInterrupt()) return { result: 'declined' } as const
-  before = document.activeElement
+  before = withKeyboard()
   const result = await factorySave?.save(tool.title, target, values)
   giveBack()
   return result ?? ({ result: 'declined' } as const)
@@ -2209,7 +2278,7 @@ const isWithoutProduct = () => products.value?.length === 0 || hasNoProducts()
 
 function startRun() {
   if (isWithoutProduct()) return toAddProduct()
-  if (!dialog) before = document.activeElement
+  if (!dialog) before = withKeyboard()
   dialog = 'start'
 }
 
@@ -2224,7 +2293,7 @@ async function startForTool(tool: Tool, target: Ref): Promise<ActionResult> {
   }
   // Flab's own tools ask only when somebody presses the button, also soon after another question.
   if (tool.from === 'flab' ? isBusy() : !mayInterrupt()) return { result: 'declined' }
-  before = document.activeElement
+  before = withKeyboard()
   const started = await new Promise<boolean>((answer) => {
     startFrom = { work, answer }
     dialog = 'start'
@@ -2254,7 +2323,7 @@ $effect(() => {
 
 function checkHere(ticket?: Ticket, answer?: (started: boolean) => void) {
   if (isWithoutProduct()) return toAddProduct()
-  if (!dialog) before = document.activeElement
+  if (!dialog) before = withKeyboard()
   checking = { ...(ticket && { ticket }), ...(answer && { answer }) }
   dialog = 'check'
 }
@@ -2267,7 +2336,7 @@ async function checkForTool(tool: Tool, target: Ref): Promise<ActionResult> {
     return { result: 'refused', reason: 'There is no product yet. Add one in Setup.' }
   }
   if (tool.from === 'flab' ? isBusy() : !mayInterrupt()) return { result: 'declined' }
-  before = document.activeElement
+  before = withKeyboard()
   const started = await new Promise<boolean>((answer) => checkHere(pull, answer))
   return { result: started ? 'done' : 'declined' }
 }
@@ -2278,7 +2347,7 @@ async function checkForTool(tool: Tool, target: Ref): Promise<ActionResult> {
  */
 function ask(question: Omit<Asking, 'answer'>, theyBegan = false) {
   if (asking || allowing || (!theyBegan && !mayInterrupt())) return Promise.resolve(false)
-  before = document.activeElement
+  before = withKeyboard()
   return new Promise<boolean>((resolve) => {
     asking = {
       ...question,
@@ -2294,7 +2363,7 @@ function ask(question: Omit<Asking, 'answer'>, theyBegan = false) {
 /** Shows the command of an action before it runs for the first time. The rest is as for `ask`. */
 function allowCommand(asks: ActionAsks, theyBegan: boolean) {
   if (asking || allowing || (!theyBegan && !mayInterrupt())) return Promise.resolve(false)
-  before = document.activeElement
+  before = withKeyboard()
   return new Promise<boolean>((resolve) => {
     allowing = {
       ...asks,
@@ -2633,6 +2702,37 @@ function draftFor(tool: Tool, target: Ref, { text = '', instead }: ActionValues 
     : refused('There is a text in the field already.')
 }
 
+/** "Stop" at one agent below the main one. It asks as little as answering a run does. */
+async function stopAgentFor(
+  tool: Tool,
+  target: Ref,
+  { agent = '' }: ActionValues = {},
+  way: Way,
+): Promise<ActionResult> {
+  const refused = (reason: string): ActionResult => ({ result: 'refused', reason })
+  if (target.kind !== 'flab/conversation' || isThere(target))
+    return refused('Only an agent of a conversation on this computer can be stopped alone.')
+  const id = String(agent)
+  if (tool.from !== 'flab') {
+    const conversation = (await readOnce(target).catch(() => undefined)) as Conversation | undefined
+    const found = conversation?.agents?.find((one) => one.id === id)
+    if (!found) return refused('There is no such agent.')
+    const name = quoted(found.title || 'an agent')
+    const instead = await askOr({
+      title: `Stop ${name}?`,
+      text: `The tool ${quoted(tool.title)} in ${folderOf(tool)} wants to do this. The agent stops, with those that it started. The others go on.`,
+      yes: 'Stop it',
+      no: 'Let it work',
+      line: { would: `stop ${name}` },
+    }, way)
+    if (instead) return instead
+  }
+  const talked = await api.talks.stopAgent(target.id, id)
+  if (talked.result === 'done') return { result: 'done' }
+  if (talked.result === 'refused') return refused(talked.reason)
+  return { result: 'unknown', reason: talked.reason }
+}
+
 /** Someone wrote a comment in a tool, or chose a passage there. It waits at the field, and then the keyboard is there. */
 async function commentFor(
   tool: Tool,
@@ -2827,6 +2927,7 @@ const services: Services = {
       return formForTool(tool, action, target, values)
     if (action === 'flab/conversation.comment') return commentFor(tool, target, values)
     if (action === 'flab/conversation.draft') return draftFor(tool, target, values)
+    if (action === 'flab/conversation.stop_agent') return stopAgentFor(tool, target, values, way)
     if (action === 'flab/factory.save') return saveFactory(tool, target, values)
     if (action === 'flab/note.edit') return noteForTool(tool, target, values)
     if (action === 'flab/panel.make') return panelForTool(values)
@@ -2840,7 +2941,7 @@ const services: Services = {
     const done = way.now && (await doneBy(action, target, values))
     return { agreed: true, ...(done && { after: sayAfter(done) }) }
   },
-  async onOpen(tool, address, { isGiven, open, isSure, hold }) {
+  async onOpen(tool, address, { isGiven, open, isSure, hold }, by) {
     await seenClosed()
     const isOwn = tool.from === 'flab'
     const url = URL.canParse(address) ? new URL(address) : undefined
@@ -2861,22 +2962,26 @@ const services: Services = {
     // Where it can have been a press beside the tool, Flab asks, as for all that happens at once.
     const isNow = !hold && isAllowed && isSure && !isNamed
     if (isNow && !(isOwn ? !isBusy() : mayInterrupt())) return false
-    if (isNow && open(url.href)) return true
+    // The window of the app lets nothing through to another port, so there it stays the browser.
+    const isHere = !hold && !inApp && api.localPage !== undefined && isLocal(url)
+    const show = isHere ? (href: string) => void showLocal(href, by) : undefined
+    const place = show ? 'beside it' : inApp ? 'in your browser' : 'in a new tab'
+    if (isNow && open(url.href, show)) return true
     // What comes too late or is in doubt needs one more press, and what isn't allowed yet a yes.
     const lasts = !hold && !isAllowed && !isNamed && api.links !== undefined
     const agreed = await askIn(hold, {
       title: lasts ? `Open links to ${url.host} from this tool?` : `Open ${url.host}?`,
-      text: `The tool ${quoted(tool.title)} wants to open this address in ${inApp ? 'your browser' : 'a new tab'}. Whoever is there can read all of it.${lasts ? ` After your yes, Flab doesn’t ask again for ${url.host} and this tool, and the tool can put what it reads into such an address.` : ''}`,
+      text: `The tool ${quoted(tool.title)} wants to open this address ${place}. Whoever is there can read all of it.${lasts ? ` After your yes, Flab doesn’t ask again for ${url.host} and this tool, and the tool can put what it reads into such an address.` : ''}`,
       exactly: url.href,
       yes: lasts ? 'Open them' : 'Open it',
       // From the press itself: WebKit opens nothing once the dialog has closed.
       press: () => {
-        openWindow(url.href)
+        ;(show ?? openWindow)(url.href)
         if (lasts) void api.links?.allow(tool.name, url.origin)
       },
       no: lasts ? 'Don’t open them' : 'Don’t open it',
       line: {
-        would: `open ${url.host} in ${inApp ? 'your browser' : 'a new tab'}`,
+        would: `open ${url.host} ${place}`,
         text: 'Whoever is there can read all of this address.',
       },
     }, isNow)
@@ -2924,6 +3029,12 @@ function giveBack() {
   })
 }
 
+// What a person chose in `settings.json`, which is read again when Flab may have another one.
+$effect(() => {
+  const written = readyNow?.now?.settings.keys
+  untrack(() => chosenKeys.use(written))
+})
+
 /** Shows or hides the one of the conversation in front. False if there is none. */
 function toggleTerminal() {
   if (document.querySelector('dialog[open]')) return false
@@ -2938,12 +3049,13 @@ function toggleTerminal() {
 }
 
 function onkeydown(event: KeyboardEvent) {
-  if (opensTerminal(event)) {
+  const action = chosenKeys.actionFor(event)
+  if (action === 'terminal') {
     // Who holds the keys pressed them once.
     if (event.repeat || toggleTerminal()) event.preventDefault()
     return
   }
-  if (!opensCommands(event) && !opensNewWork(event)) return
+  if (action !== 'commands' && action !== 'new_work') return
   event.preventDefault()
   // What somebody writes there must not go away. A form that has closed says so a moment later,
   // and until then only the page shows that no dialog is open.
@@ -2959,7 +3071,7 @@ function onkeydown(event: KeyboardEvent) {
     dialog === 'notes' ||
     talk.forms.size
   if (inForm && document.querySelector('dialog[open]')) return
-  if (opensCommands(event)) openCommands()
+  if (action === 'commands') openCommands()
   else newWork()
 }
 

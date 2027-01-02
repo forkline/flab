@@ -331,6 +331,7 @@ const PARTS = [
   'Connections',
   'Your day',
   'Flab repository',
+  'Keys',
 ] as const
 
 for (const colorScheme of ['light', 'dark'] as const) {

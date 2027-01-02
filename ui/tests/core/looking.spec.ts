@@ -88,7 +88,9 @@ test('who reads or types in a tool’s frame looks at it', async ({ page, create
   // Now the frame has the keyboard, and not Flab's page.
   await talk(page).getByText('It rounds.').first().click()
   await page.keyboard.press('ArrowDown')
-  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.shadowRoot?.activeElement?.tagName))
+    .toBe('IFRAME')
   const before = words.length
   // It is said again every 15 seconds, and never that nobody looks.
   await expect.poll(() => words.length, { timeout: 40_000 }).toBeGreaterThan(before + 1)

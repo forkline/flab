@@ -8,6 +8,7 @@
 import type { Ref } from '@forkline/flab-tool'
 import { onDestroy, untrack } from 'svelte'
 import { type Command, findCommands } from './commands.ts'
+import { shortcut } from './keys.ts'
 import { when } from './shared.ts'
 import Quote from './talk/Quote.svelte'
 import type { Found, FoundIn } from './talk/source.ts'
@@ -213,11 +214,13 @@ function onkeydown(event: KeyboardEvent) {
     tabindex="-1"
     class={{ talk: row.is === 'talk' }}
     aria-selected={index === chosen}
+    aria-keyshortcuts={row.is === 'command' && row.command.keys ? shortcut(row.command.keys) : undefined}
     aria-disabled={row.is !== 'command' && !steady.ready}
     onclick={(event) => press(row, event)}
   >
     {#if row.is === 'command'}
       <span>{row.command.label}</span>
+      {#if row.command.keys}<kbd class="quiet" aria-hidden="true">{row.command.keys}</kbd>{/if}
       <small class="quiet">{row.command.group}</small>
     {:else if row.is === 'finder'}
       <span>More conversations with these words…</span>
@@ -352,6 +355,12 @@ function onkeydown(event: KeyboardEvent) {
     to {
       mask-image: linear-gradient(#000 100%, #000);
     }
+  }
+
+  kbd {
+    margin-left: auto;
+    font: var(--flab-type-size-code) var(--flab-type-code);
+    white-space: nowrap;
   }
 
   [role='option'] {

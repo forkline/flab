@@ -8,7 +8,8 @@ import { openTalk, ran, write as send, talk } from './talking.ts'
 
 /** Nothing has to listen there: the test answers for all of it, and counts what was asked. */
 const port = '5999'
-const local = `http://localhost:${port}/`
+/** The numbers of this computer that no policy can name, so it never opens in Flab. */
+const local = `http://[::1]:${port}/`
 
 async function elsewhere(context: BrowserContext) {
   const asked: string[] = []
@@ -47,7 +48,7 @@ test('an address that a step printed opens with a press', async ({
 }) => {
   const asked = await elsewhere(context)
   const printed = [
-    `  Local:   \x1b[36mhttp://localhost:\x1b[1m${port}\x1b[22m/\x1b[0m`,
+    `  Local:   \x1b[36mhttp://[::1]:\x1b[1m${port}\x1b[22m/\x1b[0m`,
     `  Network: http://0.0.0.0:${port}/.`,
     `  (http://[::1]:${port}/a?b=c#d)`,
     'Not these: http://localhost@evil.example/ http://evil.example/\u202egpj',
@@ -84,10 +85,17 @@ test('an address that a step printed opens with a press', async ({
   expect(asked).toEqual([])
 
   await opens(page, local, () => links.first().click())
-  // WebKit goes nowhere at 0.0.0.0 (experiment 159), so no page opens there to look at.
+  // WebKit goes nowhere at 0.0.0.0 (experiment 159), so no page opens there to look at. Everywhere
+  // else such a page opens beside it: `local-page.spec.ts`.
   await expect(links.nth(1)).toHaveAttribute('href', `http://0.0.0.0:${port}/`)
   if (browserName !== 'webkit') {
-    await opens(page, `http://0.0.0.0:${port}/`, () => links.nth(1).click())
+    await links.nth(1).click()
+    const beside = page.getByRole('region', { name: `The page at 0.0.0.0:${port}`, exact: true })
+    await expect(beside).toContainText(`Nothing answers at 0.0.0.0:${port}.`)
+    expect(asked).toEqual([local])
+    await beside.getByRole('button', { name: /^Close/ }).click()
+    await summary.click()
+    await summary.click()
   }
   await summary.focus()
   await tabTo(page, links.nth(2))

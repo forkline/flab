@@ -14,6 +14,7 @@ import {
   unchosenWords,
   usualWords,
 } from '../form/models.svelte.ts'
+import { withKeyboard } from '../frames.ts'
 import { visibly } from '../visibly.ts'
 import { type ContextUse, contextOf } from './context.ts'
 import Efforts from './Efforts.svelte'
@@ -233,7 +234,7 @@ $effect(() => {
     const at = event.target as Node
     if (!button.contains(at) && !panel?.contains(at)) close()
   }}
-  onblur={() => document.activeElement instanceof HTMLIFrameElement && close()}
+  onblur={() => withKeyboard() instanceof HTMLIFrameElement && close()}
 />
 
 <div

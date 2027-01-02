@@ -6,6 +6,7 @@ export const PARTS = {
   connections: 'Connections',
   day: 'Your day',
   repository: 'Flab repository',
+  keys: 'Keys',
 } as const
 
 export type PartName = keyof typeof PARTS
@@ -17,6 +18,7 @@ export const PICTURES: Record<PartName, string> = {
   connections: 'M10 14l4-4M8 11l-2 2a3.500 3.500 0 005 5l2-2M16 13l2-2a3.500 3.500 0 00-5-5l-2 2',
   day: 'M5 6h14v14H5zM5 10h14M9 4v4M15 4v4',
   repository: 'M4 6h6l2 3h8v10H4z',
+  keys: 'M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8',
 }
 
 /** What the parts were called, in Setup and in Settings, and which line or field of a part it was. */

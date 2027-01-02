@@ -12,7 +12,15 @@ import type {
   ThereChange,
 } from '@forkline/flab-tool'
 import type { PictureData } from '@forkline/flab-tool/protocol'
-import { type DraftWorkspace, type KeptWorkspace, type NewNotes, Refusal } from '../api.ts'
+import {
+  type DraftWorkspace,
+  type GitLook,
+  type GitStep,
+  type KeptWorkspace,
+  type NewNotes,
+  type PullRequestChecks,
+  Refusal,
+} from '../api.ts'
 import { readEvents } from '../events.ts'
 
 export type { Card, Picture }
@@ -305,7 +313,7 @@ export interface Loses {
   others?: string[]
   more_others?: number
   copy?: {
-    files: { path: string; change: 'added' | 'changed' | 'removed' }[]
+    files: { path: string; change: 'added' | 'changed' | 'removed'; private?: boolean }[]
     more_files: number
     ignored: string[]
     more_ignored: number
@@ -553,8 +561,31 @@ export interface Talks {
   answer(id: string, request: string, answer: Answer): Promise<Talked>
   /** `turn` is the one that the person saw. With `send`, the messages that wait go out after it. */
   stop(id: string, turn: number, send: boolean): Promise<Talked>
+  /** Stops this one agent and those below it. The others go on. */
+  stopAgent(id: string, agent: string): Promise<Talked>
   /** Counts what the private copy holds. Changes nothing. */
   copy(id: string): Promise<InCopy>
+  /** Commits, pushes and the pull request of a conversation. Never for a tool. */
+  outward: {
+    /** The steps so far. Asks nobody. */
+    steps(id: string): Promise<GitStep[]>
+    /** Changes nothing. With `onlyHere` it asks neither the remote nor GitHub. */
+    look(id: string, wish: { branch?: string; onlyHere?: boolean }): Promise<Outcome<GitLook>>
+    /** Each is one press of the person, for exactly what a look said. */
+    commit(
+      id: string,
+      wish: { branch: string; files: string[]; message: string; seen: string },
+    ): Promise<Outcome<GitStep>>
+    push(id: string, wish: { branch: string; seen: string }): Promise<Outcome<GitStep>>
+    pullRequest(
+      id: string,
+      wish: { branch: string; title: string; body: string; draft: boolean; seen: string },
+    ): Promise<Outcome<GitStep>>
+    /** Without a press, it reads again only for a while after one. */
+    checks(id: string, press: boolean): Promise<Outcome<PullRequestChecks>>
+    /** What others wrote goes along as cards, by its ids. */
+    send(id: string, wish: { items: string[]; text: string; key: string }): Promise<Talked>
+  }
   /** What “Next step” begins with. Changes nothing. */
   next(id: string): Promise<NextLook>
   /** Makes what the person pressed the button for. */
@@ -622,6 +653,7 @@ export function talksOf({ get, post, give, follow, picture, pathOf }: Core): Tal
     }
   }
   const of = (id: string, what: string) => pathOf('conversations', id, what)
+  const inRepository = (id: string, what: string) => pathOf('conversations', id, 'repository', what)
   async function outcome<T>(path: string, body: unknown): Promise<Outcome<T>> {
     try {
       return { result: 'done', value: (await post(path, body)) as T }
@@ -705,6 +737,16 @@ export function talksOf({ get, post, give, follow, picture, pathOf }: Core): Tal
     // What is undefined isn't sent.
     begin: (talk) => change('conversations', talk),
     copy: (id) => get(of(id, 'copy')) as Promise<InCopy>,
+    outward: {
+      steps: async (id) => ((await get(of(id, 'repository'))) as { steps: GitStep[] }).steps,
+      look: (id, { branch, onlyHere }) =>
+        outcome(inRepository(id, 'look'), { branch, only_here: onlyHere }),
+      commit: (id, wish) => outcome(inRepository(id, 'commit'), wish),
+      push: (id, wish) => outcome(inRepository(id, 'push'), wish),
+      pullRequest: (id, wish) => outcome(inRepository(id, 'pull-request'), wish),
+      checks: (id, press) => outcome(inRepository(id, 'checks'), { press }),
+      send: (id, wish) => change(inRepository(id, 'send'), wish),
+    },
     next: (id) => get(of(id, 'next')) as Promise<NextLook>,
     make: (id, next) => outcome(of(id, 'next'), next),
     summarize: (id, key, note) => outcome(of(id, 'summary'), { key, note }),
@@ -734,6 +776,7 @@ export function talksOf({ get, post, give, follow, picture, pathOf }: Core): Tal
     },
     answer: (id, request, answer) => change(of(id, 'answer'), { request, ...answer }),
     stop: (id, turn, send) => change(of(id, 'stop'), { turn, send }),
+    stopAgent: (id, agent) => change(of(id, 'stop-agent'), { agent }),
     change: (id, what) => change(of(id, 'change'), what),
     putAway: (id, tool, revision) => change(of(id, 'put-tool-away'), { tool, revision }),
     draft: (id) => get(of(id, 'workspace')) as Promise<DraftWorkspace>,
@@ -828,6 +871,15 @@ export const noTalks: Talks = {
   copyRemoval: async () => undefined,
   remove: async () => ({ result: 'refused', reason }),
   copy: async () => ({ files: 0, added: 0, removed: 0 }),
+  outward: {
+    steps: async () => [],
+    look: async () => ({ result: 'refused', reason }),
+    commit: async () => ({ result: 'refused', reason }),
+    push: async () => ({ result: 'refused', reason }),
+    pullRequest: async () => ({ result: 'refused', reason }),
+    checks: async () => ({ result: 'refused', reason }),
+    send: refused,
+  },
   next: async () => ({ title: '', text: '', answer: '', copy: null }),
   make: async () => ({ result: 'refused', reason }),
   summarize: async () => ({ result: 'refused', reason }),
@@ -844,6 +896,7 @@ export const noTalks: Talks = {
   picture: () => Promise.reject(new Error(reason)),
   answer: refused,
   stop: refused,
+  stopAgent: refused,
   change: refused,
   putAway: refused,
   draft: () => Promise.reject(new Error(reason)),
