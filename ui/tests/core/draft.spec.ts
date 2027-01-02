@@ -190,6 +190,29 @@ for (const [width, height] of [
     await expect(here.frameLocator('iframe[title="Counter"]').getByText('Pressed 0')).toBeVisible()
   })
 
+test('“Open it” is there only once the page has the workspace that it leads to', async ({
+  page,
+  create,
+}) => {
+  await page.setViewportSize({ width: 1360, height: 820 })
+  await begin(page, create, [arranges(beside(), 0), { say: 'Done.' }])
+  await send(page, 'Put my runs at its left')
+  await expect(title(page)).toHaveValue('Costs')
+  // The list of workspaces comes after the word that it is kept, as on a busy computer.
+  const listed = Promise.withResolvers<void>()
+  await page.route(/\/api\/workspaces$/, async (route) => {
+    await listed.promise
+    await route.continue()
+  })
+  await press(page, 'Keep')
+  await expect(bar(page)).toContainText('Kept.')
+  const open = bar(page).getByRole('link', { name: 'Open it' })
+  await expect(open).toHaveCount(0)
+  listed.resolve()
+  await open.click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Costs')
+})
+
 test('a title that the person gives counts, and the draft is there after a reload', async ({
   page,
   create,

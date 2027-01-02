@@ -256,7 +256,12 @@ const isMade = (slot: Opened) =>
 
 {#snippet bar()}
   {#if drafting && draft && !alone}
-    <DraftBar {drafting} onKeep={keep} />
+    <!-- “Kept” can be here before the list of workspaces, and a link would lead to Today then. -->
+    <DraftBar
+      {drafting}
+      isListed={places.some(({ id }) => id === draft.kept?.name)}
+      onKeep={keep}
+    />
   {/if}
 {/snippet}
 
