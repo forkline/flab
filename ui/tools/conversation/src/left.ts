@@ -40,9 +40,26 @@ export function withLeftBehind(
   /** In their order. Older ones can still come before them. */
   const items: { entry: Entry; element: HTMLElement }[] = []
   const backs = new Map<string, Back>()
+  /** Those that failed on the way. They may have changed files already, so they can be undone too. */
+  const failed = new Map<string, HTMLElement>()
   const undone = new Set<string>()
   let now: Conversation | undefined
   let hasNews = false
+
+  function takesBack(id: string) {
+    const wrong = make('p', 'wrong small')
+    wrong.setAttribute('role', 'status')
+    const takeBack = button('Undo', async () => {
+      if (takeBack.ariaBusy) return
+      takeBack.ariaBusy = 'true'
+      setText(wrong, '')
+      setText(wrong, wrongWith(await undo(id)))
+      takeBack.ariaBusy = null
+    })
+    takeBack.className = 'undo'
+    takeBack.hidden = true
+    return { takeBack, wrong }
+  }
 
   function lineOf(note: Note, element: HTMLElement): Back {
     const words = make('span')
@@ -51,20 +68,11 @@ export function withLeftBehind(
       hold(show, { place: element })
     })
     open.append(words)
-    const takeBack = button('Undo', async () => {
-      if (takeBack.ariaBusy) return
-      takeBack.ariaBusy = 'true'
-      setText(wrong, '')
-      setText(wrong, wrongWith(await undo(note.back ?? '')))
-      takeBack.ariaBusy = null
-    })
-    takeBack.className = 'undo'
+    const { takeBack, wrong } = takesBack(note.back ?? '')
     const row = make('div')
     row.append(open, takeBack)
     const files = make('p', 'small quiet')
     const limits = make('ul', 'small quiet')
-    const wrong = make('p', 'wrong small')
-    wrong.setAttribute('role', 'status')
     element.replaceChildren(row, files, limits, wrong)
     const back: Back = {
       note,
@@ -98,6 +106,8 @@ export function withLeftBehind(
   /** Puts on the page which entries are left behind, and what each line says. */
   function show() {
     hasNews = false
+    for (const [id, takeBack] of failed)
+      takeBack.hidden = !now?.backs?.find((went) => went.id === id)?.can_undo
     const behind = new Map<HTMLElement, Back>()
     // The latest counts: an earlier one can be among what it left behind.
     for (const back of [...backs.values()].reverse()) {
@@ -134,6 +144,13 @@ export function withLeftBehind(
   function note(entry: Entry, element: HTMLElement) {
     if (entry.type !== 'note') return
     if (entry.what === 'undone' && entry.undoes) undone.add(entry.undoes)
+    if (entry.what === 'back_failed' && entry.back) {
+      const { takeBack, wrong } = takesBack(entry.back)
+      element.querySelector('p')?.append(' ', takeBack)
+      element.append(wrong)
+      failed.set(entry.back, takeBack)
+      return true
+    }
     if (entry.what === 'went_back' && entry.back && entry.since !== undefined)
       backs.set(entry.back, lineOf(entry, element))
     else return entry.what === 'undone'
@@ -161,7 +178,7 @@ export function withLeftBehind(
     },
     tell(conversation) {
       now = conversation
-      if (backs.size > 0) show()
+      if (backs.size > 0 || failed.size > 0) show()
     },
     reveal(element) {
       const fold = () => folding.reveal(element)

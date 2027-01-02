@@ -794,8 +794,10 @@ function note(first: Entry): Drawn {
   // What was left behind is a line that opens. See `left.ts`.
   const isBack = first.type === 'note' && first.what === 'went_back' && first.since !== undefined
   const element = article(isBack ? 'back' : 'note')
-  const line = make('p', 'small')
-  element.append(line)
+  const place = make('p', 'small')
+  const line = make('span')
+  place.append(line)
+  element.append(place)
   let isTold = false
   let latest = first
   shortens.set(element, () => {

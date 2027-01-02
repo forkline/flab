@@ -1288,6 +1288,10 @@ flab.watchComments('conversation', (comments) => draw(comments))
 - **Without `comment`, it is a passage that the person chose,** such as from an answer, and one of the 10 cards of a message.
 - **`at` is a number that means a place to your tool.** A press on the card calls what you gave to `flab.onGo`, with that number, if your tool still shows the conversation above its field.
 
+### Showing the change at a file
+
+`flab.show({ ...conversation, file: 'src/receipt.ts' })` opens the change of the conversation that your tool shows, beside it, at this file. It needs a press in the tool, as every `show`. A tool that shows a change itself hears of it with `flab.onFile((path) => …)`. That can come before its inputs, and the path is only a wish: look it up in what changed.
+
 ### Finding words in your tool
 
 ```ts

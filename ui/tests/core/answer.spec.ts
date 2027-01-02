@@ -142,6 +142,8 @@ test('marks at the edge lead to what one wrote', async ({ page, create }) => {
   const marks = talk(page).locator('#turns > button')
   await expect(marks).toHaveCount(3)
   await marks.first().click()
-  await expect(talk(page).getByRole('main').getByText('The first', { exact: true })).toBeInViewport()
+  await expect(
+    talk(page).getByRole('main').getByText('The first', { exact: true }),
+  ).toBeInViewport()
   await expect(marks.first()).toHaveClass(/now/)
 })

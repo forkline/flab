@@ -106,12 +106,13 @@ flab.watch('run', async (run, view) => {
 | `flab.publish(event, ref, data)` | Tells the tools that listen |
 | `flab.on(event, hear)`, `flab.events(event)` | Hears events from now on, and reads the last ones |
 | `flab.describe(kind)` | What some tool says about a kind |
-| `flab.show(ref)` | Goes to where Flab shows this run, work item or other thing. A `flab/agent` opens the map of the agents of the conversation that your panel shows, next to it. Only after a click or a key. |
+| `flab.show(ref)` | Goes to where Flab shows this run, work item or other thing. A `flab/agent` opens the map of the agents of the conversation that your panel shows, next to it. With the conversation that your panel shows and `file`, a path, it opens the change at that file. Only after a click or a key. |
 | `flab.newWork(below)` | Opens Flab’s own field for a new work item, and the person decides. With a work item, the new one is below it. Only after a click or a key, such as a button in an empty place. |
 | `flab.open(address)` | Opens a link. Flab asks once for each server, and not for the links of a ticket. Only after a click or a key. |
 | `flab.store.get(key)`, `flab.store.set(key, value)` | Small things that only this tool reads |
 | `flab.onFind(hear)` | The person pressed Ctrl+F or ⌘F beside your tool, or chose it in the menu of its panel. In your tool itself, the key is yours. |
 | `flab.onGo(hear)` | The person wants to see an entry of the conversation that your tool shows. `hear` gets its number. |
+| `flab.onFile(hear)` | The person wants to see a file in the change that your tool shows. `hear` gets its path. |
 | `flab.settings`, `flab.onSettings(hear)` | The values of your `settings` as they are now, and when one changed |
 
 A setting is something that a colleague may want a little different. Declare it in `extension.yaml`: `settings: { period: { title: From the last, choices: [7d, 30d] } }`. It is one line of text, or one of `choices` of which the first is the usual one; the other words are `hint`, `advice` (what to choose and why, in a sentence) and `optional`. Never a secret. The workspace file and the person set values, and `flab.settings.period` is the one that counts. In a panel without code `"{period}"` in `where` and `since` stands for it. A value is never part of a command line.

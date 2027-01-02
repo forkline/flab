@@ -63,7 +63,7 @@ async function shoot(browser: Browser, width: number, colorScheme: 'light' | 'da
   // On a phone, one panel is there at a time.
   const beside = slot(page, 'Conversation').nth(isPhone ? 0 : 1)
   await beside.getByRole('button', { name: 'Send' }).click()
-  await beside.frameLocator('iframe').getByText('It says what is in it.').waitFor()
+  await beside.frameLocator('iframe').getByText('It says what is in it.').waitFor({ timeout: 45_000 }).catch(async (why) => { await picture('fails'); throw why })
   await picture('aside')
   await context.close()
   await bench.close()

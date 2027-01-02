@@ -324,12 +324,12 @@ main > div > .box:nth-last-child(-n + 2 of .box:not([hidden])) > article,
   list-style: disc;
 }
 
-.back > p:empty,
+:is(.back, .note) > p:empty,
 #from > p:empty {
   display: none;
 }
 
-.back .undo {
+:is(.back, .note) .undo {
   min-height: 28px;
   padding: 2px 10px;
   font-size: 13px;
@@ -357,7 +357,7 @@ main > div > .box:nth-last-child(-n + 2 of .box:not([hidden])) > article,
 }
 
 #from .wrong,
-.back .wrong {
+:is(.back, .note) .wrong {
   color: var(--flab-attention-text);
 }
 
