@@ -69,7 +69,8 @@ export function doesIn({ asks = '', description }: Mode) {
   return description ? quoted(description) : unsaid
 }
 
-const saysHowMuch = ({ asks = '' }: Pick<Mode, 'asks'>) => Object.hasOwn(ASKS, asks)
+/** The engine says how much it asks in it, in a way that Flab has words for. */
+export const saysHowMuch = ({ asks = '' }: Pick<Mode, 'asks'>) => Object.hasOwn(ASKS, asks)
 
 /** On the button that sends what waits, with the name to tell modes apart that ask the same. */
 export function sendsIn(mode: Mode, messages: number) {

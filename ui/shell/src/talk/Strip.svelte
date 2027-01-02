@@ -2148,6 +2148,13 @@ $effect(() => {
                 {known}
                 chosen={conversation ? nextModel : wish.model || undefined}
                 effort={(conversation ? nextEffort : wish.effort) || undefined}
+                isElsewhere={(model) =>
+                  wish.engines.some(
+                    (other) =>
+                      other !== engine &&
+                      wish.shown(other).missing === undefined &&
+                      models?.of(other).list?.models.some(({ name }) => name === model),
+                  )}
                 conversation={conversation
                   ? {
                       model: talk?.model,
@@ -2429,10 +2436,6 @@ $effect(() => {
     min-height: 42%;
   }
 
-  .middle .content {
-    margin-top: auto;
-  }
-
   @media (height < 560px) {
     .middle .above {
       min-height: 0;
@@ -2544,6 +2547,10 @@ $effect(() => {
     gap: 10px;
     /* The outline of a button at the edge. */
     padding: 2px 4px;
+  }
+
+  .middle .content {
+    margin-top: auto;
   }
 
   .asks {

@@ -49,7 +49,7 @@ async function begin(page: Page, bench: Bench, turns: Turns) {
   await expect(menu(page).getByRole('button', { name: 'Ask again' })).toBeVisible()
 }
 
-test('the effort stands in the list of the model, and in the field if it isn’t the usual one', async ({
+test('the effort stands in the list of the model, and in the field', async ({
   page,
   create,
 }) => {
@@ -63,7 +63,7 @@ test('the effort stands in the list of the model, and in the field if it isn’t
   ])
   await expect(efforts(page).getByRole('button', { pressed: true })).toHaveText('Medium, its usual')
   await page.keyboard.press('Escape')
-  await expect(choice(page)).toHaveText('Engine and model: OpenCode · OpenAI Middle')
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · OpenAI Middle · Medium')
 
   await takeEffort(page, 'Extra high')
   await expect(choice(page)).toHaveText('Engine and model: OpenCode · OpenAI Middle · Extra high')

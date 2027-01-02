@@ -41,7 +41,7 @@ const denied = (page: Page, title: string) =>
 // then finds no Flab any more.
 test.afterEach(async ({ page }) => await page.unrouteAll({ behavior: 'ignoreErrors' }))
 
-test('an engine that can’t be used says why as soon as the list is open', async ({
+test('an engine that can’t be used says so as soon as the list is open, and why on a press', async ({
   page,
   create,
 }) => {
@@ -63,8 +63,21 @@ test('an engine that can’t be used says why as soon as the list is open', asyn
   )
   await expect(engineOf(page, 'OpenCode')).toBeEnabled()
   await expect(engineOf(page, 'OpenCode')).toHaveAccessibleDescription('')
-  for (const why of ['Flab can’t find its program', 'Nobody is signed in.'])
-    await expect(menu(page).getByText(why)).toBeInViewport({ ratio: 1 })
+  // One line for each, with only what is wrong, and the rest is one press away.
+  for (const [what, why] of [
+    ['Not installed', 'Flab can’t find its program'],
+    ['Not signed in', 'Nobody is signed in.'],
+  ] as const) {
+    const more = menu(page).getByRole('button', { name: `${what}: ` })
+    await expect(more).toHaveText(what)
+    const wide = () =>
+      menu(page)
+        .getByText(why)
+        .evaluate((it) => it.getBoundingClientRect().width)
+    expect(await wide()).toBeLessThan(2)
+    await more.click()
+    await expect.poll(wide).toBeGreaterThan(100)
+  }
 
   // Somebody can sign in later, so it can be chosen, as before.
   await engineOf(page, 'Claude Code').check()

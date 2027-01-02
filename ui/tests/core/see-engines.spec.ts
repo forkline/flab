@@ -346,12 +346,16 @@ test('the popup of the engine and the model says it too', async ({ page, create 
   for (const width of WIDTHS) {
     await resize(page, { width, height: 844 })
     await openChoice(page)
+    // One line for each engine, with the rest a press away.
+    const closed = menu(page).locator('fieldset [aria-expanded="false"]')
+    await expect(closed).not.toHaveCount(0)
+    for (let left = await closed.count(); left > 0; left--) await closed.first().click()
     for (const words of Object.values(said).flat())
       await expect(menu(page).getByText(words).first()).toBeAttached()
     await expect(menu(page).getByText('Nobody is signed in.')).toHaveCount(1)
     await expect(menu(page)).toContainText('aren’t known: Flab can’t ask it.')
     expect(await menu(page).evaluate((list) => list.scrollWidth - list.clientWidth)).toBe(0)
-    expect((await menu(page).boundingBox())?.height).toBeLessThanOrEqual(480)
+    expect((await menu(page).boundingBox())?.height).toBeLessThanOrEqual(520)
     // It belongs to no choice, so it isn't read with the name.
     await expect(menu(page).getByRole('radio', { name: 'tried' })).toHaveAccessibleDescription('')
     await page.keyboard.press('Escape')

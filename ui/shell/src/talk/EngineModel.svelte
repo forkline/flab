@@ -46,6 +46,8 @@ interface Props {
   chosen: string | undefined
   /** How much effort a person chose for it. */
   effort: string | undefined
+  /** Another engine has a model of this name too. */
+  isElsewhere(model: string): boolean
   /** A conversation that is there. */
   conversation?: Going | undefined
   /** Flab hasn’t said yet which engine and model it is. */
@@ -73,6 +75,7 @@ const {
   known,
   chosen,
   effort,
+  isElsewhere,
   conversation,
   loading,
   refused,
@@ -99,20 +102,16 @@ const usualOne = $derived(usualEffort(known, counts))
 const takes = $derived(
   effort ?? (conversation && counts === current ? conversation.effort : undefined) ?? usualOne,
 )
-/** Only what isn’t as always is worth the room. */
-const names = $derived(
-  takes && efforts.length > 0 && takes !== usualOne && (usualOne || effort)
-    ? ` · ${nameOfLevel(known, counts, takes)}`
-    : '',
+/** How much effort stands beside the model, as far as it is known. */
+const level = $derived(
+  takes && efforts.length > 0 ? ` · ${nameOfLevel(known, counts, takes)}` : '',
 )
 /** `default` is no model, and says nothing beside the engine. */
-const what = $derived(
-  visibly(
-    counts && counts !== 'default' ? `${title} · ${nameOfModel(known, counts)}` : title,
-  ) + names,
-)
-/** Where there is little room, only the model. */
-const before = $derived(what.startsWith(`${visibly(title)} · `) ? `${visibly(title)} · ` : '')
+const model = $derived(counts && counts !== 'default' ? nameOfModel(known, counts) : undefined)
+const what = $derived(visibly(model ? `${title} · ${model}` : title) + level)
+/** The model says more than its engine, unless another engine has one of that name too. */
+const before = $derived(model ? `${visibly(title)} · ` : '')
+const needsEngine = $derived(model !== undefined && isElsewhere(model))
 
 /**
  * The usual one, or else the engine’s own, comes first. A conversation that is there can only take a
@@ -149,7 +148,7 @@ function place() {
   const begins = (left + right) / 2 > innerWidth / 2 ? right - wide : left
   panel.style.width = `${wide}px`
   panel.style.left = `${Math.max(8, Math.min(begins, innerWidth - wide - 8))}px`
-  panel.style.maxHeight = `${Math.max(0, Math.min(480, isBelow ? below : above))}px`
+  panel.style.maxHeight = `${Math.max(0, Math.min(520, isBelow ? below : above))}px`
   panel.style.top = isBelow ? `${around.bottom + 4}px` : 'auto'
   panel.style.bottom = isBelow ? 'auto' : `${innerHeight - around.top + 4}px`
 }
@@ -258,7 +257,7 @@ $effect(() => {
     }}
   >
     <span class="words">Engine and model: </span>
-    <span class="what">{#if loading}Loading…{:else}<span class="engine-name">{before}</span>{what.slice(before.length)}{/if}</span>
+    <span class="what">{#if loading}Loading…{:else}<span class={['engine-name', !needsEngine && 'words']}>{before}</span>{what.slice(before.length)}{/if}</span>
     <span class="arrow" aria-hidden="true"></span>
   </button>
   {#if open}
@@ -313,9 +312,6 @@ $effect(() => {
           <p class="quiet">{more}</p>
         </div>
       {/if}
-      {#if efforts.length > 0}
-        <Efforts {efforts} value={takes} usual={usualOne} onChoose={chooseEffort} />
-      {/if}
       <input
         bind:this={search}
         class="search"
@@ -348,8 +344,12 @@ $effect(() => {
         {first}
         {marks}
         sought={typed.trim()}
+        isBrief
         onChoose={choose}
       />
+      {#if efforts.length > 0}
+        <Efforts {efforts} value={takes} usual={usualOne} onChoose={chooseEffort} />
+      {/if}
       {#if onAsk}<ModelsAsked engine={title} {known} {onAsk} />{/if}
     </div>
   {/if}
@@ -384,8 +384,7 @@ $effect(() => {
     box-shadow: none;
   }
 
-  /* The name of the model says more than its engine. A screen reader still gets both, and the list has
-     them. */
+  /* Where there is little room, only the model. A screen reader still gets both, and the list has them. */
   @container strip (width < 720px) {
     .engine-name {
       position: absolute;
@@ -513,7 +512,7 @@ $effect(() => {
   fieldset {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
+    gap: 2px;
     margin: 0;
     padding: 0;
     border: 0;
@@ -570,7 +569,7 @@ $effect(() => {
   .search {
     box-sizing: border-box;
     width: 100%;
-    min-height: 44px;
+    min-height: 36px;
     padding: 0 12px;
     border: 1px solid var(--flab-text-quiet);
     border-radius: var(--flab-shape-item);
@@ -580,9 +579,10 @@ $effect(() => {
     text-overflow: ellipsis;
   }
 
-  @media (width < 760px) {
+  @media (pointer: coarse), (width < 760px) {
     /* Smaller, and a phone makes the whole page larger when somebody writes. */
     .search {
+      min-height: 44px;
       font-size: 16px;
     }
   }
