@@ -4,7 +4,18 @@ import { join } from 'node:path'
 import { chromium, expect, type Page } from '@playwright/test'
 import { command } from '../flab.ts'
 import { Bench, type Step, type Turns } from './bench.ts'
-import { choose, field, openTalk, press, ran, status, strip, talk, write } from './talking.ts'
+import {
+  choose,
+  field,
+  letItAsk,
+  openTalk,
+  press,
+  ran,
+  status,
+  strip,
+  talk,
+  write,
+} from './talking.ts'
 import { add } from './work.ts'
 
 const folder = join(
@@ -173,6 +184,7 @@ for (const theme of themes) {
       }, theme)
       await openTalk(page, bench)
       if (name !== 'new' && !scene.before) {
+        if (name === 'permission') await letItAsk(page)
         await write(page, 'Why is the total of a refund one cent off?')
         await expect(status(page)).toBeVisible()
       }

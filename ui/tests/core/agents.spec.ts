@@ -8,6 +8,7 @@ import {
   asked,
   click,
   field,
+  letItAsk,
   more,
   openList,
   openTalk,
@@ -86,6 +87,7 @@ test('a press that takes the keys from Flab’s field still does what it was on'
   const bench = await create({ talk: [threeAgents] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Move the callers')
   await expect(line(page)).toHaveText('4 agents · 2 work · 1 asks you')
   await expect(line(page)).toBeInViewport({ ratio: 1 })
@@ -113,6 +115,7 @@ test('a new map has the keyboard, and the first key finds its tree', async ({ pa
     }).observe(document, { childList: true, subtree: true })
   })
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Move the callers')
   await expect(line(page)).toHaveText('4 agents · 2 work · 1 asks you')
   await reads(page)
@@ -134,6 +137,7 @@ test('the folded line opens the map next to the conversation, and closing leads 
   const bench = await create({ talk: [threeAgents] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Move the callers')
   await expect(line(page)).toHaveText('4 agents · 2 work · 1 asks you')
   // Flab's question takes most of the room, and the line is still whole.
@@ -188,6 +192,7 @@ test('on a phone, the map is a tab of its own, and closing it leads back', async
   const bench = await create({ talk: [threeAgents] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Move the callers')
   await expect(line(page)).toHaveText('4 agents · 2 work · 1 asks you')
   await reads(page)
@@ -235,6 +240,7 @@ test('a tool gets the map only right after a press, one, of what its panel shows
   writeAsker(bench, 'inputs:\n  conversation: flab/conversation\n')
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Move the callers')
   await expect(line(page)).toBeVisible()
   await command(page, 'Open Asker')
@@ -278,6 +284,7 @@ test('a tool gets the map also if the browser says of the press a moment later',
     Object.defineProperty(navigator, 'userActivation', { value: late })
   })
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Move the callers')
   await expect(line(page)).toBeVisible()
   await command(page, 'Open Asker')
@@ -309,6 +316,7 @@ addEventListener('focus', () => {
   )
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Move the callers')
   await expect(line(page)).toBeVisible()
   await command(page, 'Open Asker')
@@ -374,6 +382,7 @@ test('the question that the map leads to is that of the conversation it shows no
   const bench = await create({ talk: [turn('s1'), turn('s2')] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Alpha')
   await expect(line(page)).toBeVisible()
   await command(page, 'Open Agents')
@@ -450,6 +459,7 @@ test('the tool follows the conversation, reads an agent and leads to its questio
   const bench = await create({ talk: [threeAgents] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Move the callers')
   await asked(bench)
   await expect(strip(page).getByRole('article', { name: /^May / })).toBeVisible()
@@ -482,6 +492,7 @@ test('the tool keeps showing the agents when the conversation that it follows is
   const bench = await create({ talk: [threeAgents] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Move the callers')
   await asked(bench)
   await command(page, 'Open Agents')
@@ -499,6 +510,7 @@ test('on a phone, the selected agent stays in sight above what is said about it'
   const bench = await create({ talk: [threeAgents] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Move the callers')
   await openList(page)
   await command(page, 'Open Agents')
@@ -775,6 +787,7 @@ test('without the runs, the agents stay, and both say that the runs are missing'
     route.fulfill({ status: 500, json: { error: 'broken' } }),
   )
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Move the callers')
   await expect(line(page)).toHaveText('4 agents · 2 work · 1 asks you · its runs can’t be read')
   await command(page, 'Open Agents')

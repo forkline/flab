@@ -17,7 +17,7 @@ use flab_runner::talk::{
     self, Allowed, Asks, BeginsIn, Card, Changed, Choice, Closing, Included, Limited, Long, Look,
     Makes, Open, Picture, Place, Said, ShownMode, Started, State, Usage, What, WithBytes,
 };
-use flab_runner::{Begins, ForPerson, Mode, Preparation, Spot, is_model, offered};
+use flab_runner::{Begins, FULL_ACCESS, ForPerson, Mode, Preparation, Spot, is_model, offered};
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
@@ -371,6 +371,14 @@ pub struct NewConversation {
     pub workspace: Option<WorkspaceWish>,
 }
 
+/// What begins a conversation.
+pub(crate) enum Begun {
+    /// A first message, in Flab's field or from elsewhere.
+    Talk,
+    /// What a person set for the end of their day, with the automation if its time began it.
+    EndOfDay(Option<talk::Automation>),
+}
+
 /// See `docs/decisions/0055-where-a-conversation-works.md`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -677,8 +685,7 @@ pub struct EngineAbout {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chosen_mode: Option<String>,
     /// What a conversation that the person begins has before Flab ever heard it, if Flab knows.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub at_first: Option<ForPerson>,
+    pub at_first: ForPerson,
     /// The program that it needs, if that isn't on this computer, so that the page can say it
     /// before anything is written. An engine that is here can still fail to start or to sign in.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -758,6 +765,8 @@ fn given<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
 ) -> std::result::Result<Option<Option<T>>, D::Error> {
     Option::deserialize(deserializer).map(Some)
 }
+
+const ONLY_A_PERSON: &str = "only a person can choose the mode that asks nothing, on Flab's page";
 
 /// For what only a person on Flab's page can ask for.
 pub(crate) fn only_the_person(by: &Asker) -> Result<()> {
@@ -1236,7 +1245,7 @@ impl Core {
     /// Makes a conversation with its first message, and returns once a runner works on it.
     pub async fn talk(&self, new: NewConversation, by: &Asker) -> Result<Conversation> {
         may_talk(by)?;
-        self.begin_talk(new, by, None).await
+        self.begin_talk(new, by, Begun::Talk).await
     }
 
     /// The same, for whoever was already let in: a person, or an automation that one set.
@@ -1244,7 +1253,7 @@ impl Core {
         &self,
         new: NewConversation,
         by: &Asker,
-        automation: Option<talk::Automation>,
+        begun: Begun,
     ) -> Result<Conversation> {
         if new.works_on.is_some() {
             self.may_work_on(new.works_on.as_deref(), by)?;
@@ -1280,10 +1289,14 @@ impl Core {
         };
         let id = new_id()?;
         let mut about = self.about(&id, &new, by).await?;
-        if automation.is_some() {
+        if let Begun::EndOfDay(automation) = begun {
+            // Also if the person pressed the button: there is no field that says the mode.
             about.engine.begins = None;
+            about.automation = automation;
         }
-        about.automation = automation;
+        if about.engine.mode.as_deref() == Some(FULL_ACCESS) && !about.may_ask_nothing() {
+            return Err(Error::NotAllowed(ONLY_A_PERSON.to_owned()));
+        }
 
         // Prepared out of sight, so that one is either complete with its message or not there.
         let all = self.conversations_dir();
@@ -1430,27 +1443,27 @@ impl Core {
         })))
     }
 
-    /// Fails for a program that wants the mode that asks nothing, or one of which nobody knows yet
-    /// how much it asks: only the person gives that, in Flab's field.
+    /// Fails for a program that wants the mode that asks nothing, Flab's own or one of the engine, or
+    /// one of which nobody knows yet how much it asks: only the person gives that, in Flab's field.
     fn may_choose_mode(&self, id: &str, mode: &str, by: &Asker) -> Result<()> {
         if only_the_person(by).is_ok() {
             return Ok(());
         }
         let about = talk::Conversation::load(&self.conversation_folder(id)?)?;
         let known = harness::by_command(&about.engine.command).before_it_is_heard();
-        let known = known.and_then(|known| known.mode).into_iter();
         let opened = self.conversation(id)?.summary.opened;
+        let is_heard = opened.is_some();
         let offered = opened.into_iter().flat_map(|opened| opened.modes);
-        let all: Vec<Mode> = known.chain(offered).collect();
-        if all.is_empty() {
+        let all = known.modes.into_iter().chain(offered);
+        let all: Vec<Mode> = all.filter(|one| one.mode == mode).collect();
+        if all.is_empty() && !is_heard {
             let message = "the engine hasn't said its modes yet, so only a person can choose one, on \
                            Flab's page";
             return Err(Error::NotAllowed(message.to_owned()));
         }
-        let asks_nothing = |one: &Mode| one.mode == mode && one.asks.as_deref() == Some("never");
-        if all.iter().any(asks_nothing) {
-            let message = "only a person can choose the mode that asks nothing, on Flab's page";
-            return Err(Error::NotAllowed(message.to_owned()));
+        let asks_nothing = |one: &Mode| one.asks.as_deref() == Some("never");
+        if mode == FULL_ACCESS || all.iter().any(asks_nothing) {
+            return Err(Error::NotAllowed(ONLY_A_PERSON.to_owned()));
         }
         Ok(())
     }

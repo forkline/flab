@@ -29,7 +29,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-use crate::models::{ForPerson, shown};
+use crate::models::{self, ForPerson, shown};
 use crate::talk::{ContextUse, Tasks};
 
 /// One thing that an engine starts or uses of a repository without asking.
@@ -478,10 +478,19 @@ pub(crate) trait Harness: Sync {
         None
     }
 
-    /// What a conversation that the person begins has, before this engine was ever started. Only
-    /// for one of which Flab knows it.
-    fn before_it_is_heard(&self) -> Option<ForPerson> {
-        None
+    /// What a conversation that the person begins has, as far as Flab knows it before this engine was
+    /// ever started.
+    fn before_it_is_heard(&self) -> ForPerson {
+        ForPerson {
+            mode: Some(models::full_access()),
+            modes: models::with_full_access(Vec::new()),
+        }
+    }
+
+    /// It has a mode that asks nothing, also where a session doesn't offer it. So Flab never gives it
+    /// another one in its place, such as where its settings switch that off.
+    fn has_full_access(&self) -> bool {
+        false
     }
 
     /// Why a session doesn't offer this mode, if it is one that the engine has only sometimes.
@@ -781,7 +790,7 @@ impl ByCommand<'_> {
     }
 
     /// See [`Harness::before_it_is_heard`].
-    pub fn before_it_is_heard(&self) -> Option<ForPerson> {
+    pub fn before_it_is_heard(&self) -> ForPerson {
         self.harness.before_it_is_heard()
     }
 

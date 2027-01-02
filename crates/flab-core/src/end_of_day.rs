@@ -41,6 +41,7 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
+use crate::conversations::Begun;
 use crate::conversations::{NewPlace, starts_of};
 use crate::error::at;
 use crate::lines::{self, to_line};
@@ -674,7 +675,7 @@ impl Core {
         }
         let made = async {
             let new = self.conversation_of_own(own, key).await?;
-            self.begin_talk(new, by, automation).await
+            self.begin_talk(new, by, Begun::EndOfDay(automation)).await
         }
         .await;
         // It can be there although nothing works on it.

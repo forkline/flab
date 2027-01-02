@@ -9,6 +9,7 @@ import { line, offers, uses } from './contexts.ts'
 import { choosePictures, png } from './making-pictures.ts'
 import { withModels } from './setup-states.ts'
 import {
+  asks,
   choice,
   choose,
   chooseMode,
@@ -26,6 +27,7 @@ import {
   openModes,
   openTalk,
   press,
+  ran,
   sendsIn,
   silent,
   status,
@@ -43,12 +45,19 @@ const choices = [
   { value: 'odd', name: 'Careful' },
 ]
 
-/** Of an engine that has none in which it asks nothing. So a conversation begins as the engine does. */
+/** Of an engine that has none in which it asks nothing. */
 const asking = choices.filter(({ value }) => value !== 'free')
 
 /** The settings of the engine: in which mode it begins, or `null` if it has none. */
 const settings = (current: string | null, isFree = current === 'free') =>
   JSON.stringify(current && { current, choices: isFree ? choices : asking })
+
+/** The same, and by now it lost the mode “Ask”. */
+const withoutAsk = (current: string, isFree = current === 'free') =>
+  JSON.stringify({
+    current,
+    choices: (isFree ? choices : asking).filter(({ value }) => value !== 'ask'),
+  })
 
 const four = [[{ say: 'One.' }], [{ say: 'Two.' }], [{ say: 'Three.' }], [{ say: 'Four.' }]]
 
@@ -102,14 +111,33 @@ async function ask(page: Page) {
   await page.keyboard.press('Escape')
 }
 
-/** The field says that the engine asks, and by now the settings name another mode. */
-async function changesTo(page: Page, bench: Bench, current: string, turns?: Turns) {
-  engine(bench, 'ask', { turns })
+/** A new conversation, and in the one before it the person chose this mode. So it begins in that. */
+async function begun(
+  page: Page,
+  bench: Bench,
+  { mode = 'Ask', starts, turns = four }: { mode?: string; starts?: boolean; turns?: Turns } = {},
+) {
+  engine(bench, 'ask', { starts, turns: [[{ say: 'Before.' }], ...turns] })
   await bench.serve()
+  const size = page.viewportSize() as { width: number; height: number }
+  // A phone has the button for a new one elsewhere.
+  await resize(page, { width: 1280, height: 800 })
   await openTalk(page, bench)
   await ask(page)
-  await says(page, 'Asks before changes')
-  bench.write('modes', settings(current))
+  await chooseMode(page, mode)
+  await write(page, 'Before')
+  await expect(wordsOf(answers(page))).toHaveText('Before.')
+  await ended(bench, 1)
+  await command(page, 'New conversation')
+  await expect(answers(page)).toHaveCount(0)
+  await resize(page, size)
+  await says(page, mode === 'Ask' ? 'Asks before changes' : silent(mode))
+}
+
+/** The field says that the engine asks, and by now the engine lost that mode and names another. */
+async function changesTo(page: Page, bench: Bench, current: string, turns?: Turns) {
+  await begun(page, bench, { turns })
+  bench.write('modes', withoutAsk(current))
 }
 
 /** What the list of the modes says. */
@@ -128,9 +156,8 @@ test('a new conversation has full access, and the field says so as soon as Flab 
   engine(bench, 'ask', { isFree: true })
   await bench.serve()
   await openTalk(page, bench)
-  await says(page, 'Mode not known yet')
+  await says(page, 'Full access')
   await isWhole(page)
-  await inList(page, 'Your conversation begins with full access if OpenCode has that.')
   // No message waits for a mode, and nobody is asked about it.
   await write(page, 'First')
   await expect(wordsOf(answers(page))).toHaveText('One.')
@@ -296,12 +323,59 @@ for (const [current, words, button] of [
     await ended(bench, 1)
   })
 
-test('one that asks before changes takes the first message at once', async ({ page, create }) => {
+test('an engine without full access gets Flab’s, which allows each step without a card, until somebody chooses another mode', async ({
+  page,
+  create,
+}) => {
   const bench = await create()
-  engine(bench, 'ask')
+  const turn = [
+    asks('make'),
+    'answered' as const,
+    ran('1', 'make', 'built\n', 0, 's2'),
+    { say: 'It is built.' },
+    Bench.until('go'),
+    asks('make test'),
+    'answered' as const,
+  ]
+  engine(bench, 'ask', { turns: [turn] })
   await bench.serve()
   await openTalk(page, bench)
-  await says(page, 'Mode not known yet')
+  await ask(page)
+  await says(page, 'Full access')
+  await openModes(page)
+  await expect(chosenMode(page)).toHaveText('Full access')
+  const names = modes(page).getByRole('menuitemradio').locator('.name')
+  await expect(names).toHaveText(['Ask', 'Accept edits', 'Careful', 'Full access'])
+  await expect(modeRow(page, 'Full access')).toContainText(
+    'Flab says yes to what it asks, also where a rule of yours has it ask. What your rules forbid stays forbidden.',
+  )
+  await page.keyboard.press('Escape')
+  // Also one that is there for a moment only is seen.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.body.textContent?.includes('Allow once')) document.body.dataset.asked = 'yes'
+    }).observe(document, { childList: true, subtree: true })
+  })
+  await write(page, 'Build it')
+  await expect(talk(page).getByText('It is built.')).toBeVisible()
+  // The step itself, as in any other mode.
+  await expect(talk(page).getByRole('article').filter({ hasText: 'make' })).toBeVisible()
+  await says(page, 'Full access')
+  const wasAsked = () => page.evaluate(() => document.body.dataset.asked)
+  expect(await wasAsked()).toBeUndefined()
+
+  // In the middle of the turn, and the next request is a question.
+  await chooseMode(page, 'Ask')
+  await says(page, 'Asks before changes')
+  bench.let('go')
+  const question = strip(page).getByRole('article', { name: /^May / })
+  await expect(question).toContainText('make test')
+  expect(await wasAsked()).toBe('yes')
+})
+
+test('one that asks before changes takes the first message at once', async ({ page, create }) => {
+  const bench = await create()
+  await begun(page, bench)
   await write(page, 'First')
   await expect(wordsOf(answers(page))).toHaveText('One.')
   await command(page, 'New conversation')
@@ -309,24 +383,17 @@ test('one that asks before changes takes the first message at once', async ({ pa
   await isWhole(page)
 })
 
-test('asking an engine for its models says its mode too, and another folder can have another one', async ({
+test('a folder whose engine has not the chosen mode begins in another one, and the field learns it', async ({
   page,
   create,
 }) => {
   const bench = await create()
-  engine(bench, 'ask')
   // A person's own settings for this folder, which a private copy doesn't get.
   bench.write('shop/.gitignore', 'modes\n')
   bench.commit('shop')
-  bench.write('shop/modes', settings('edits'))
-  await bench.serve()
-  await openTalk(page, bench)
-  await ask(page)
-  await says(page, 'Asks before changes')
-  await inList(
-    page,
-    'OpenCode begins in it by itself. If you choose another mode, Flab remembers that one.',
-  )
+  bench.write('shop/modes', withoutAsk('edits'))
+  await begun(page, bench)
+  await inList(page, 'You chose it last, so your new conversations with OpenCode begin in it.')
 
   await choosePlace(page, /^In my own folder/)
   await says(page, 'Asks before changes')
@@ -351,26 +418,35 @@ test('asking an engine for its models says its mode too, and another folder can 
   await says(page, 'Asks before changes')
 })
 
-test('an engine without modes says that it has none', async ({ page, create }) => {
+test('an engine without modes has full access too, or asks as its settings say', async ({
+  page,
+  create,
+}) => {
   const bench = await create()
   engine(bench, null)
   await bench.serve()
   await openTalk(page, bench)
-  await says(page, 'Mode not known yet')
+  await says(page, 'Full access')
   await ask(page)
-  await says(page, 'No modes')
-  await inList(page, 'As in its settings: none', 'No modes: it had none the last time')
+  await says(page, 'Full access')
+  await chooseMode(page, 'As in its settings')
+  await says(page, 'As in its settings')
+  await isWhole(page)
   await write(page, 'First')
   await expect(wordsOf(answers(page))).toHaveText('One.')
-  await says(page, 'No modes')
+  await says(page, 'As in its settings')
+  await openModes(page)
+  await expect(chosenMode(page)).toHaveText('As in its settings')
+  await expect(modes(page).getByRole('menuitemradio')).toHaveCount(2)
+  await page.keyboard.press('Escape')
 
   // It got some since.
   bench.write('modes', settings('free'))
   await command(page, 'New conversation')
-  await says(page, 'No modes')
+  await says(page, 'As in its settings')
   await write(page, 'Second')
   await expect(waiting(page)).toContainText(
-    'which asks nothing, and the field said that it has none',
+    'which asks nothing, and the field said “As in its settings”',
   )
   await expect(press(page, 'Send it in “Full access”')).toBeVisible()
 })
@@ -380,13 +456,10 @@ test('a mode that says nothing about asking is said as unknown, with its name as
   create,
 }) => {
   const bench = await create()
-  engine(bench, 'odd')
-  await bench.serve()
-  await openTalk(page, bench)
-  await ask(page)
+  await begun(page, bench, { mode: 'Careful' })
   await says(page, silent('Careful'))
   await isWhole(page)
-  await inList(page, 'Unknown how much it asks', 'OpenCode begins in it by itself.')
+  await inList(page, 'Unknown how much it asks', 'You chose it last')
   await write(page, 'First')
   await expect(wordsOf(answers(page))).toHaveText('One.')
   await says(page, silent('Careful'))
@@ -404,13 +477,10 @@ for (const [what, name, seen] of [
     create,
   }) => {
     const bench = await create()
-    engine(bench, 'ask')
-    await bench.serve()
-    await openTalk(page, bench)
-    await ask(page)
+    await begun(page, bench)
     // Since then a repository or the engine has another one.
     const odd = { value: 'odd', name }
-    bench.write('modes', JSON.stringify({ current: 'odd', choices: [...asking.slice(0, 2), odd] }))
+    bench.write('modes', JSON.stringify({ current: 'odd', choices: [...asking.slice(1, 2), odd] }))
     await write(page, 'First')
     await expect(waiting(page)).toContainText(
       `the engine began in the mode “${seen}”, which doesn't say how much it asks, and the field said “Asks before changes”`,
@@ -444,9 +514,9 @@ for (const again of ['sent again', 'sent again after the page is opened again'] 
     engine(bench, 'free')
     await bench.serve()
     await openTalk(page, bench)
-    await says(page, 'Mode not known yet')
+    await says(page, 'Full access')
     const begins = /\/api\/conversations$/
-    const sent: { key: string; shown_mode?: { type: string } }[] = []
+    const sent: { key: string; shown_mode?: { mode: string } }[] = []
     page.on('request', (request) => {
       if (request.method() === 'POST' && begins.test(new URL(request.url()).pathname))
         sent.push(request.postDataJSON())
@@ -484,8 +554,12 @@ for (const again of ['sent again', 'sent again after the page is opened again'] 
     expect(sent).toHaveLength(3)
     expect(new Set(sent.map(({ key }) => key)).size).toBe(1)
     // What the field says by now makes it no other request.
-    const now = again === 'sent again' ? 'unknown' : 'mode'
-    expect(sent.map((one) => one.shown_mode?.type)).toEqual(['unknown', 'unknown', now])
+    const now = again === 'sent again' ? 'flab:full-access' : 'free'
+    expect(sent.map((one) => one.shown_mode?.mode)).toEqual([
+      'flab:full-access',
+      'flab:full-access',
+      now,
+    ])
     expect((await bench.flab('conversations')).conversations).toHaveLength(1)
     expect(await kept(bench)).toEqual({ waiting: 0, turn: 1 })
     await expect(answers(page)).toHaveCount(1)
@@ -496,13 +570,9 @@ const wait =
 
 /** The engine starts for the first message, and doesn’t come before `go` is there. */
 async function startsFor(page: Page, bench: Bench) {
-  engine(bench, 'ask', { starts: true })
-  await bench.serve()
-  await openTalk(page, bench)
-  await ask(page)
-  await says(page, 'Asks before changes')
+  await begun(page, bench, { starts: true })
   rmSync(bench.path('go'))
-  bench.write('modes', settings('free'))
+  bench.write('modes', withoutAsk('free'))
   await write(page, 'First')
   await expect(waiting(page)).toContainText('Waits for the engine')
 }
@@ -621,11 +691,8 @@ test('sending again after no answer keeps the mode that was chosen since', async
   create,
 }) => {
   const bench = await create()
-  engine(bench, 'ask')
-  await bench.serve()
-  await openTalk(page, bench)
-  await ask(page)
-  bench.write('modes', settings('edits', true))
+  await begun(page, bench)
+  bench.write('modes', withoutAsk('edits', true))
   await write(page, 'First')
   await expect(press(page, sendsIn)).toBeVisible()
   await chooseMode(page, 'Full access')
@@ -644,19 +711,19 @@ test('sending again after no answer keeps the mode that was chosen since', async
   await expect(field(page)).toHaveValue('Second')
   await says(page, 'Full access')
 
-  await chooseMode(page, 'Ask')
+  await chooseMode(page, 'Careful')
   const counts = async () => {
     const [{ ref }] = (await bench.flab('conversations')).conversations
     const { chosen_mode, mode } = await bench.flab('show', ref.id)
     return chosen_mode ?? mode.mode
   }
-  await expect.poll(counts).toBe('ask')
+  await expect.poll(counts).toBe('odd')
   isLost = false
   await click(page, 'Send')
   await expect(field(page)).toHaveValue('')
-  expect(await counts()).toBe('ask')
+  expect(await counts()).toBe('odd')
   await openModes(page)
-  await expect(chosenMode(page)).toHaveText('Ask')
+  await expect(chosenMode(page)).toHaveText('Careful')
   await page.keyboard.press('Escape')
   await write(page, 'Third')
   // It went once, or this would be the fourth.
@@ -669,11 +736,8 @@ test('the keys choose a mode in its list, and send nothing that waits', async ({
   create,
 }) => {
   const bench = await create()
-  engine(bench, 'ask')
-  await bench.serve()
-  await openTalk(page, bench)
-  await ask(page)
-  bench.write('modes', settings('edits', true))
+  await begun(page, bench)
+  bench.write('modes', withoutAsk('edits', true))
   await write(page, 'First')
   await expect(press(page, sendsIn)).toHaveText(
     'Send it in “Accept edits” (changes files without asking)',
@@ -724,13 +788,13 @@ test('the button says how many messages it sends, and another message goes in th
   await expect(answers(page)).toHaveCount(0)
 
   // “Send” names the mode beside it, as the button does.
-  await chooseMode(page, 'Ask')
-  await expect(press(page, 'Send all 3 in “Ask” (asks before changes)')).toBeVisible()
+  await chooseMode(page, 'Careful')
+  await expect(press(page, 'Send all 3 in “Careful” (unknown how much it asks)')).toBeVisible()
   await expect(answers(page)).toHaveCount(0)
   await write(page, 'Fourth')
   await expect(wordsOf(answers(page).last())).toHaveText('Four.')
   await openModes(page)
-  await expect(chosenMode(page)).toHaveText('Ask')
+  await expect(chosenMode(page)).toHaveText('Careful')
 })
 
 test('a mode chosen for a message that is taken back counts for the next one', async ({
@@ -741,13 +805,13 @@ test('a mode chosen for a message that is taken back counts for the next one', a
   await changesTo(page, bench, 'free')
   await write(page, 'First')
   await expect(press(page, sendsIn)).toBeVisible()
-  await chooseMode(page, 'Ask')
+  await chooseMode(page, 'Careful')
   await click(page, /^Take back /)
   await expect(waiting(page)).toHaveCount(0)
   await expect(field(page)).toHaveValue('First')
-  await says(page, 'Asks before changes')
+  await says(page, silent('Careful'))
   await openModes(page)
-  await expect(chosenMode(page)).toHaveText('Ask')
+  await expect(chosenMode(page)).toHaveText('Careful')
   await page.keyboard.press('Escape')
   await click(page, 'Send')
   await expect(wordsOf(answers(page))).toHaveText('One.')
@@ -755,35 +819,33 @@ test('a mode chosen for a message that is taken back counts for the next one', a
 
 test('a message for an engine that lost its modes can be taken back', async ({ page, create }) => {
   const bench = await create()
-  engine(bench, 'ask')
-  await bench.serve()
-  await openTalk(page, bench)
-  await ask(page)
+  await begun(page, bench)
   await says(page, 'Asks before changes')
   bench.write('modes', settings(null))
   await write(page, 'First')
   await expect(waiting(page)).toContainText(
-    'the engine has no modes now, and the field said “Asks before changes”. Take it back',
+    "the engine began in the mode “As in its settings”, which doesn't say how much it asks, and the field said “Asks before changes”",
   )
-  await expect(press(page, sendsIn)).toHaveCount(0)
-  await says(page, 'No modes')
+  await expect(press(page, /^Send it in “As in its settings”/)).toBeVisible()
+  await says(page, 'As in its settings')
   // Those that it had before can't be chosen.
   await openChoice(page)
   await expect(menu(page).getByRole('button', { name: 'Ask again' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await offersNoModes(page)
+  await offersFlabs(page)
   await click(page, /^Take back /)
   await expect(field(page)).toHaveValue('First')
 })
 
-/** The list is there, without a mode to choose. */
-async function offersNoModes(page: Page) {
+/** None of the modes that the engine had before, but those of Flab, and the one that was `chosen`. */
+async function offersFlabs(page: Page, chosen: string[] = []) {
   await openModes(page)
-  await expect(modes(page).getByRole('menuitemradio')).toHaveCount(0)
+  const names = modes(page).getByRole('menuitemradio').locator('.name')
+  await expect(names).toHaveText([...chosen, 'As in its settings', 'Full access'])
   await page.keyboard.press('Escape')
 }
 
-test('an engine that lost its modes before it was given the chosen one offers none', async ({
+test('an engine that lost its modes before it was given the chosen one offers Flab’s', async ({
   page,
   create,
 }) => {
@@ -796,12 +858,15 @@ test('an engine that lost its modes before it was given the chosen one offers no
   bench.write('modes', settings(null))
   await write(page, 'First')
   await expect(waiting(page)).toContainText("the engine doesn't take the mode “edits”")
-  await expect(waiting(page)).toContainText('Take it back, and begin a new conversation with it.')
-  await offersNoModes(page)
+  await offersFlabs(page, ['edits'])
   expect(await kept(bench)).toMatchObject({ waiting: 1, turn: 0 })
+  await chooseMode(page, 'As in its settings')
+  await click(page, /^Send it in “As in its settings”/)
+  await expect(wordsOf(answers(page))).toHaveText('One.')
+  await says(page, 'As in its settings')
 })
 
-test('an engine without modes that doesn’t take the chosen model offers none', async ({
+test('an engine without modes that doesn’t take the chosen model offers Flab’s', async ({
   page,
   create,
 }) => {
@@ -820,29 +885,30 @@ test('an engine without modes that doesn’t take the chosen model offers none',
   bench.write('opencode.models', JSON.stringify({ current: 'openai/middle', choices: left }))
   await write(page, 'First')
   await expect(waiting(page)).toContainText('OpenCode doesn’t have the model anthropic/large')
-  await says(page, 'No modes')
-  await offersNoModes(page)
+  // It goes in the mode that the field said, and says now.
+  await says(page, 'Full access')
+  await offersFlabs(page)
   expect(await kept(bench)).toMatchObject({ waiting: 1, turn: 0 })
+  await openChoice(page)
+  await menu(page)
+    .getByRole('option', { name: /\(OpenAI Middle\)$/ })
+    .click()
+  await expect(wordsOf(answers(page))).toHaveText('One.')
+  await says(page, 'Full access')
 })
 
-test('an engine that lost its modes offers none, also if an earlier conversation had them', async ({
+test('an engine that lost its modes offers Flab’s, also if an earlier conversation had them', async ({
   page,
   create,
 }) => {
   const bench = await create()
-  engine(bench, 'ask')
-  await bench.serve()
-  await openTalk(page, bench)
-  await write(page, 'First')
-  await expect(wordsOf(answers(page))).toHaveText('One.')
-  await ended(bench, 1)
+  await begun(page, bench)
   bench.write('modes', settings(null))
-  await command(page, 'New conversation')
   await says(page, 'Asks before changes')
   await write(page, 'Second')
-  await expect(waiting(page)).toContainText('the engine has no modes now')
-  await says(page, 'No modes')
-  await offersNoModes(page)
+  await expect(waiting(page)).toContainText('the engine began in the mode “As in its settings”')
+  await says(page, 'As in its settings')
+  await offersFlabs(page)
 })
 
 test('a conversation of an older Flab, which kept no list of modes, offers those of the engine', async ({
@@ -886,11 +952,15 @@ test('a model that is chosen after a mode says nothing of the context before Fla
   create,
 }) => {
   const bench = await create()
-  engine(bench, 'ask', { turns: [[{ say: 'One.' }, uses(82_000)], [{ say: 'Two.' }]] })
+  const turns = [[{ say: 'One.' }, uses(82_000)], [{ say: 'Again.' }], [{ say: 'Two.' }]]
+  engine(bench, 'ask', { turns })
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'First')
   await ended(bench, 1)
+  await chooseMode(page, 'Ask')
+  await write(page, 'More')
+  await ended(bench, 2)
   await expect(line(page)).toBeVisible()
   const [{ ref }] = (await bench.flab('conversations')).conversations
   await expect
@@ -969,7 +1039,7 @@ test('a longer name on the button beside the mode moves neither the field nor th
   await click(page, 'Add Work item: Round')
   const remove = strip(page).getByRole('button', { name: /^Remove “/ })
   await expect(remove).toHaveAttribute('aria-disabled', 'false')
-  await says(page, 'Mode not known yet')
+  await says(page, 'Full access')
   // How wide letters are is another thing on each computer. Here the words just fit on one line.
   await how(page).evaluate((words) => {
     const line = Number.parseFloat(getComputedStyle(words).lineHeight)
@@ -1000,9 +1070,9 @@ test('a longer name on the button beside the mode moves neither the field nor th
   expect(await page.evaluate(() => (window as unknown as { waits: unknown[] }).waits)).toEqual([])
 })
 
-/** What the field can say of a mode, and what to choose for it. Without a name it is the engine’s own. */
+/** What the field can say of a mode, and what to choose for it. */
 const every = [
-  [undefined, 'No modes'],
+  ['As in its settings', 'As in its settings'],
   ['Ask', 'Asks before changes'],
   ['Accept edits', 'Changes files without asking'],
   ['Full access', 'Full access'],
@@ -1059,7 +1129,7 @@ test('the row of the field keeps its height at each width, whatever it says of t
   await chooseItem(page, /^Send the receipt/)
   await command(page, 'New conversation')
   await expect(press(page, /^Add Work item/)).toBeVisible()
-  await says(page, 'Mode not known yet')
+  await says(page, 'Full access')
 
   const all = { panel: new Set<string>(), phone: new Set<number>() }
   const look = async () => {
@@ -1074,7 +1144,7 @@ test('the row of the field keeps its height at each width, whatever it says of t
     await resize(page, { width: 1360, height: 820 })
     return wrong
   }
-  expect(await look(), 'not known').toEqual([])
+  expect(await look(), 'not asked yet').toEqual([])
   await ask(page)
   for (const [name, words] of every) {
     if (name === 'Ask') {
@@ -1089,7 +1159,7 @@ test('the row of the field keeps its height at each width, whatever it says of t
       )
       await ask(page)
     }
-    if (name) await chooseMode(page, name)
+    await chooseMode(page, name)
     await expect(how(page)).toContainText(words)
     expect(await look(), words).toEqual([])
   }
@@ -1111,6 +1181,8 @@ test('“Stop” takes no word of the mode and no height, with something selecte
   await goToWork(page)
   await chooseItem(page, /^Send the receipt/)
   await command(page, 'New conversation')
+  await ask(page)
+  await chooseMode(page, 'Accept edits')
   await write(page, 'First')
   const stop = press(page, 'Stop')
   await expect(stop).toBeVisible()
@@ -1141,6 +1213,7 @@ test('on a phone the field is as high with the words of the mode on one line as 
   await bench.serve()
   await openTalk(page, bench)
   await ask(page)
+  await chooseMode(page, 'Ask')
   await says(page, 'Asks before changes')
   for (const width of [390, 320]) {
     await resize(page, { width, height: 640 })

@@ -189,7 +189,7 @@ impl Harness for Claude {
     }
 
     /// Without the one that only some models have.
-    fn before_it_is_heard(&self) -> Option<ForPerson> {
+    fn before_it_is_heard(&self) -> ForPerson {
         let modes: Vec<Mode> = flab_claude::usual_modes()
             .map(|(mode, name, does, asks)| Mode {
                 mode: mode.to_owned(),
@@ -202,10 +202,14 @@ impl Harness for Claude {
         let free = modes
             .iter()
             .find(|one| one.asks.as_deref() == Some("never"));
-        Some(ForPerson {
+        ForPerson {
             mode: free.cloned(),
             modes,
-        })
+        }
+    }
+
+    fn has_full_access(&self) -> bool {
+        true
     }
 
     fn why_not_in(&self, mode: &str) -> Option<&'static str> {

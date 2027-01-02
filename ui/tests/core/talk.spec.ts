@@ -20,6 +20,7 @@ import {
   ended,
   field,
   gated,
+  letItAsk,
   menu,
   modeButton,
   modeRow,
@@ -72,6 +73,7 @@ test('a question for permission says exactly what is asked, and is answered once
   const bench = await create({ talk: [[asks('cargo test\u202e --all'), 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Run them')
   const card = strip(page).getByRole('article', { name: /^May / })
   await expect(card.locator('pre').first()).toHaveText('cargo test⟨202E⟩ --all')
@@ -493,6 +495,7 @@ test('words that are on their way with a “No” are not sent as a message too'
   })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Go')
   await expect(press(page, 'Allow once')).toBeVisible()
   const held = await holdAnswers(page, 'arrives')
@@ -529,6 +532,7 @@ test('words for a question stay its “No” after a visit to another conversati
   const bench = await create({ talk: turns })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Other')
   await ended(bench, 1)
   await command(page, 'New conversation')
@@ -582,6 +586,7 @@ test('an answer that did not arrive brings its question back, and the words stay
   const bench = await create({ talk: turns })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Go')
   await expect(strip(page).getByText('1 of 2')).toBeVisible()
   const held = await holdAnswers(page, 'is lost')
@@ -614,6 +619,7 @@ test('a lost answer does not take the question away for which somebody writes', 
   const bench = await create({ talk: turns })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Go')
   await expect(strip(page).getByText('1 of 2')).toBeVisible()
   const held = await holdAnswers(page, 'is lost')
@@ -754,6 +760,7 @@ test('a card shows all of a long change, and nothing of it scrolls sideways', as
   })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Change it')
   const card = strip(page).getByRole('article')
   await expect(card).toContainText('line 299')
@@ -778,6 +785,7 @@ test('what can’t be shown can’t be allowed', async ({ page, create }) => {
   })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Change it')
   const card = strip(page).getByRole('article')
   await expect(card).toContainText('Flab can’t show all of it')
@@ -806,6 +814,7 @@ for (const [where, width, height] of [
     const bench = await create({ talk: [[asks(command), 'answered']] })
     await bench.serve()
     await openTalk(page, bench)
+    await letItAsk(page)
     await write(page, 'Run it')
     await asked(bench)
     const card = strip(page).getByRole('article')
@@ -890,6 +899,7 @@ for (const [width, height] of [
     const bench = await create({ talk: [[asks(command, 'packages/shop'), 'answered']] })
     await bench.serve()
     await openTalk(page, bench)
+    await letItAsk(page)
     await write(page, 'Run it')
     await asked(bench)
     await resize(page, { width, height })
@@ -943,6 +953,7 @@ for (const [width, height] of [
     const bench = await create({ talk: [[Bench.until('go'), asks('pnpm test'), 'answered']] })
     await bench.serve()
     await openTalk(page, bench)
+    await letItAsk(page)
     await write(page, 'Run it')
     await field(page).fill('Kept')
     // Whoever is in the field before the question comes keeps all of it.
@@ -970,6 +981,7 @@ for (const [width, height] of [
     const bench = await create({ talk: [[asks(command), 'answered']] })
     await bench.serve()
     await openTalk(page, bench)
+    await letItAsk(page)
     await write(page, 'Run it')
     await asked(bench)
     await resize(page, { width, height })
@@ -986,6 +998,7 @@ test('a command that fits keeps no place for a line about scrolling', async ({ p
   const bench = await create({ talk: [[asks(command, 'packages/shop'), 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   // Too little room while the question comes, as for a moment on a phone, before the conversation
   // has the whole screen.
   await resize(page, { width: 390, height: 380 })
@@ -1045,6 +1058,7 @@ test('the line about scrolling doesn’t keep the end of a command that fits out
   const bench = await create({ talk: [[asks(command, 'packages/shop'), 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await resize(page, { width: 390, height: 380 })
   await write(page, 'Run it')
   await asked(bench)
@@ -1085,6 +1099,7 @@ test('a command that is a little too long still has to be scrolled to its end', 
   const bench = await create({ talk: [[asks(command, 'packages/shop'), 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await resize(page, { width: 390, height: 380 })
   await write(page, 'Run it')
   await asked(bench)
@@ -1132,6 +1147,7 @@ test('after a tool, what Flab opens takes keys, and a mouse counts at once', asy
   const bench = await create({ talk: [[asks('make'), 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await command(page, 'Open Runs')
   // A workspace out of sight can have one too.
   const tool = slot(page, 'Runs').locator('iframe')
@@ -1180,6 +1196,7 @@ for (const [width, height] of [
     })
     await bench.serve()
     await openTalk(page, bench)
+    await letItAsk(page)
     await write(page, 'Run them')
     const card = strip(page).getByRole('article')
     const no = card.getByRole('button', { name: 'No', exact: true })
@@ -1216,6 +1233,7 @@ test('what is allowed for the conversation is asked once, and can be taken back'
   const bench = await create({ talk: [[...once, ...once], once] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Test it')
   await expect(strip(page)).toContainText(
     '“Allow this command here”: Exactly this command, for all agents of this conversation.',
@@ -1243,6 +1261,7 @@ test('what is allowed is taken back also while the agent goes on asking', async 
   })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Test it')
   await click(page, 'Allow this command here')
   await more(page, 'About this conversation')
@@ -1275,6 +1294,7 @@ test('“No” can say what to do instead', async ({ page, create }) => {
   const bench = await create({ talk: [[asks('make test'), 'answered'], [{ say: 'All right.' }]] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Test it')
   await expect(press(page, 'Allow once')).toBeVisible()
   await field(page).fill('Only the receipts')
@@ -1317,6 +1337,7 @@ test('another page answers first, and nothing here is pressed by accident', asyn
   const bench = await create({ talk: [[asks('make test'), 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Test it')
   await expect(press(page, 'Allow once')).toBeVisible()
   const other = await context.newPage()
@@ -2192,6 +2213,8 @@ test('the keyboard can do everything', async ({ page, create }) => {
   })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
+  await field(page).focus()
   const ready = (name: string) =>
     expect(press(page, name)).not.toHaveAttribute('aria-disabled', 'true')
   await page.keyboard.type('Hello')
@@ -2316,6 +2339,7 @@ test('one yes is for commands that begin alike, and the question says so', async
   })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Test it')
   await expect(strip(page)).toContainText(
     '“Allow cargo test here”: Commands that begin with cargo test, for all agents of this conversation.',
@@ -2353,9 +2377,8 @@ test('how much an engine asks is chosen beside its model, and nothing warns of i
   await page.keyboard.press('Escape')
   await openModes(page)
   await expect(chosenMode(page)).toHaveText('Plan')
-  // What the engine says of it stands in quotes.
   await expect(modeRow(page, 'Plan')).toContainText(
-    '“Looks around and writes a plan, which you allow before it begins”',
+    'Looks around and writes a plan, and asks you before it changes something',
   )
   await modeRow(page, 'Full access').click()
   await openModes(page)
@@ -2407,7 +2430,7 @@ test('a mode that is chosen for a new conversation is that of the next one too, 
   await openTalk(page, bench)
   await write(page, 'Zero')
   await ended(bench, 1)
-  await expect(modeButton(page)).toContainText(silent('Plan'))
+  await expect(modeButton(page)).toContainText('Plans, asks before changes')
 
   await command(page, 'New conversation')
   await chooseMode(page, 'Full access')
@@ -2545,11 +2568,11 @@ test('a mode that the engine does not go back to holds the message until another
   await expect(modeRow(page, 'Full access')).toHaveCount(1)
   await modeRow(page, 'Plan').click()
   // The message goes with the button that then names the mode.
-  await expect(modeButton(page)).toContainText(silent('Plan'))
+  await expect(modeButton(page)).toContainText('Plans, asks before changes')
   await expect(waiting).toBeVisible()
-  await click(page, 'Send it in “Plan” (unknown how much it asks)')
+  await click(page, 'Send it in “Plan” (plans, asks before changes)')
   await expect(wordsOf(answers(page).last())).toHaveText('Two.')
-  await expect(modeButton(page)).toContainText(silent('Plan'))
+  await expect(modeButton(page)).toContainText('Plans, asks before changes')
 })
 
 /** A repository that starts and uses things, and an installed Claude Code to choose. */

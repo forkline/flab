@@ -66,15 +66,21 @@ fn a_person_can_choose_an_engine_and_sees_no_commands() {
     let names = answer["engines"].as_array().unwrap();
     assert!(names.contains(&json!("opencode")), "{answer}");
     assert!(names.iter().all(Value::is_string), "{answer}");
-    // Of the bench's own engines, which are scripts, Flab knows nothing.
+    // Of the bench's own engines, which are scripts, Flab knows nothing. Full access is its own.
+    let free = json!({"mode": "flab:full-access", "name": "Full access", "asks": "never"});
+    let at_first = json!({
+        "mode": free,
+        "modes": [{"mode": "flab:own", "name": "As in its settings"}, free],
+    });
     assert_eq!(
         answer["about"]["gone"],
-        json!({"title": "gone", "looks_in_repository": false, "missing": "flab-no-such-program"})
+        json!({"title": "gone", "looks_in_repository": false, "at_first": at_first,
+            "missing": "flab-no-such-program"})
     );
     // An engine that Flab offers has its title also under a command of the person's own.
     assert_eq!(
         answer["about"]["opencode"],
-        json!({"title": "OpenCode", "looks_in_repository": false})
+        json!({"title": "OpenCode", "looks_in_repository": false, "at_first": at_first})
     );
     // Of what Flab can't ask, there is no version and no sign-in.
     assert_eq!(server.get("/api/engines/gone"), Value::Null);
@@ -412,7 +418,9 @@ fn a_person_can_do_everything_and_each_way_in_is_recorded() {
     ]));
     let server = bench.serve();
     let page = Page::open(&bench, &server);
-    let (status, made) = page.post("/api/conversations", None, &new("First", "a"));
+    // One in which the engine asks.
+    let first = json!({"text": "First", "key": "a", "mode": "build"});
+    let (status, made) = page.post("/api/conversations", None, &first);
     assert_eq!(status, 200, "{made}");
     let own = id(&made);
     let person = json!({"who": "person", "through": "page"});

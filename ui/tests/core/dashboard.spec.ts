@@ -9,7 +9,7 @@ import { allowIt, command, resize, slot, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 import { choose, file, fill, form, goTo, save } from './forms.ts'
-import { asks, click, strip, write } from './talking.ts'
+import { asks, click, letItAsk, strip, write } from './talking.ts'
 import { addTracker, printing } from './tickets.ts'
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
@@ -364,6 +364,7 @@ test('a ticket that a person sends to a conversation has its agents, also on the
   const map = tool(page, 'Agents')
   await expect(map.getByText('Nothing works on this ticket.')).toBeVisible()
   await command(page, 'New conversation')
+  await letItAsk(page)
   await click(page, /^Add (?!a (?:picture|file)\b)/)
   await write(page, 'Look at this.')
   await expect(strip(page).getByRole('button', { name: /Allow/ }).first()).toBeVisible()

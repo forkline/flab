@@ -7,6 +7,7 @@ import type { Bench, Step } from './bench.ts'
 import {
   asks,
   field,
+  letItAsk,
   openList,
   openTalk,
   press,
@@ -578,6 +579,7 @@ test('one that asks is in the list by itself, above all others', async ({ page, 
   const bench = await create({ talk: [[asks('make'), 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Test it')
   await expect(press(page, 'Allow once')).toBeVisible()
   await command(page, 'New conversation')

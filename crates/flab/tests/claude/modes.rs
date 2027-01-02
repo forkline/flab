@@ -640,7 +640,9 @@ fn where_claude_code_gives_no_full_access_the_conversation_begins_as_it_does_by_
             assert_eq!(now(&chat), (mode.to_owned(), None), "{why}");
             assert_eq!(chat.words(), "One.", "{why}");
             let offered = chat.look().opened.unwrap().modes;
-            assert!(!offered.iter().any(|one| one.mode == "bypassPermissions"));
+            // Nor does Flab put its own in the place of what somebody switched off.
+            let free = |one: &Mode| one.asks.as_deref() == Some("never");
+            assert!(!offered.iter().any(free), "{offered:?}");
             chat
         };
         let new = || Chat::new(&script).shown(said_full_access());

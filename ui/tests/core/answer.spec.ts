@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { allowClipboard, slot } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { Bench, type Step } from './bench.ts'
-import { ended, openTalk, press, ran, strip, talk, write } from './talking.ts'
+import { ended, letItAsk, openTalk, press, ran, strip, talk, write } from './talking.ts'
 
 const step = (page: Page, name: string) => talk(page).getByRole('article').filter({ hasText: name })
 const line = (page: Page, name: string | RegExp) => talk(page).getByRole('button', { name })
@@ -105,6 +105,7 @@ test('what one allowed is said at its step, and what one refused keeps its line'
   })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Test it')
   await press(page, 'Allow once').click()
   await expect(strip(page).getByText('pnpm deploy').first()).toBeVisible()
