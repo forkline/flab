@@ -31,6 +31,10 @@ struct Fake {
     /// The number of the latest message of the model.
     messages: u64,
     interrupted: bool,
+    /// Messages that came while a turn ran and that the model hasn't got, and the ids of those that
+    /// it got in this turn.
+    queued: Vec<Value>,
+    taken: Vec<Value>,
     /// The mode that it is in, as each turn says it.
     mode: Value,
 }
@@ -107,11 +111,15 @@ fn main() {
         asked: 0,
         messages: 0,
         interrupted: false,
+        queued: Vec::new(),
+        taken: Vec::new(),
         mode: Value::Null,
     };
 
     loop {
-        let Some(message) = fake.read() else {
+        // What the model didn't get in the turn gets one of its own.
+        let waiting = (!fake.queued.is_empty()).then(|| fake.queued.remove(0));
+        let Some(message) = waiting.or_else(|| fake.read()) else {
             // Like a `claude` that waits for something in the background.
             if script["lingers"] == true {
                 thread::sleep(Duration::from_secs(30));
@@ -223,6 +231,10 @@ fn main() {
                 fs::write(&state_file, fake.state.to_string()).unwrap();
                 let steps = script["turns"][number].as_array().cloned();
                 fake.mode = settings["mode"].clone();
+                if !message["uuid"].is_null() {
+                    became(&message["uuid"], "started");
+                    fake.taken.push(message["uuid"].clone());
+                }
                 let key = script["key"].as_str().unwrap_or("none");
                 fake.turn(&steps.expect("a turn in the script"), key);
                 fs::write(&state_file, fake.state.to_string()).unwrap();
@@ -248,6 +260,11 @@ fn send(message: &Value) {
     let mut out = std::io::stdout().lock();
     writeln!(out, "{message}").unwrap();
     out.flush().unwrap();
+}
+
+/// What becomes of a message that came with an id.
+fn became(uuid: &Value, state: &str) {
+    send(&json!({"type": "command_lifecycle", "command_uuid": uuid, "state": state}));
 }
 
 fn success(id: &Value, response: &Value) {
@@ -416,6 +433,19 @@ impl Fake {
                         self.control(&message);
                     }
                 }
+                // Reads on until so many messages wait for the model, and gives it all that do.
+                "until_queued" => {
+                    while self.queued.len() < usize::try_from(value.as_u64().unwrap()).unwrap() {
+                        let message = self.read().expect("a message");
+                        self.control(&message);
+                    }
+                }
+                "take" => {
+                    for message in std::mem::take(&mut self.queued) {
+                        became(&message["uuid"], "started");
+                        self.taken.push(message["uuid"].clone());
+                    }
+                }
                 // How Claude Code is doing, and a line that is a message of its own.
                 "state" => send(
                     &json!({"type": "system", "subtype": "session_state_changed",
@@ -520,10 +550,19 @@ impl Fake {
         self.say(&text);
     }
 
-    /// An interrupt, or the answer to a request.
+    /// An interrupt, a message while the turn runs, or the answer to a request.
     fn control(&mut self, message: &Value) {
-        if message["request"]["subtype"] == "interrupt" {
-            success(&message["request_id"], &json!({"still_queued": []}));
+        if message["type"] == "user" {
+            became(&message["uuid"], "queued");
+            self.queued.push(message.clone());
+        } else if message["request"]["subtype"] == "interrupt" {
+            if message["request"]["cancel_queued"] == true {
+                for one in self.queued.drain(..) {
+                    became(&one["uuid"], "cancelled");
+                }
+            }
+            let still: Vec<_> = self.queued.iter().map(|one| &one["uuid"]).collect();
+            success(&message["request_id"], &json!({"still_queued": still}));
             self.interrupted = true;
         }
     }
@@ -558,6 +597,9 @@ impl Fake {
             result["result"] = why.into();
         }
         send(&result);
+        for uuid in self.taken.drain(..) {
+            became(&uuid, "completed");
+        }
     }
 }
 

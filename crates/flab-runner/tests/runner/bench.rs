@@ -15,6 +15,8 @@ use tempfile::TempDir;
 
 pub struct Bench {
     dir: TempDir,
+    /// A home folder that isn't in `dir`.
+    home: Option<TempDir>,
 }
 
 impl Bench {
@@ -22,6 +24,7 @@ impl Bench {
     pub fn new() -> Self {
         let bench = Self {
             dir: tempfile::tempdir().unwrap(),
+            home: None,
         };
         fs::create_dir(bench.repository()).unwrap();
         bench.git(&["init", "--quiet", "--initial-branch=main"]);
@@ -36,6 +39,11 @@ impl Bench {
     pub fn path(&self, name: &str) -> PathBuf {
         // Temporary folders are behind a symbolic link on some systems.
         self.dir.path().canonicalize().unwrap().join(name)
+    }
+
+    /// Gives it a home folder outside of all its other folders.
+    pub fn move_home_away(&mut self) {
+        self.home = Some(tempfile::tempdir().unwrap());
     }
 
     pub fn repository(&self) -> PathBuf {
@@ -63,7 +71,12 @@ impl Bench {
         let mut command = Command::new(program);
         command
             .current_dir(self.repository())
-            .env("HOME", self.path("home"))
+            .env(
+                "HOME",
+                self.home
+                    .as_ref()
+                    .map_or_else(|| self.path("home"), |home| home.path().to_owned()),
+            )
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_SYSTEM", "/dev/null")
             // Nothing that a test starts reaches another computer.

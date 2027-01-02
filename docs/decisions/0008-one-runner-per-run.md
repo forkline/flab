@@ -30,6 +30,8 @@ On 23 December 2026 a sandbox test ran `kill -9 -1` on a developer's machine, fi
 - A run that fails keeps its diff in Flab. A successful run without changes leaves no branch.
 - Commits that a worker made are kept. Flab adds one for uncommitted work.
 
+**What prepares a copy is part of the run.** The commands that the product names [to prepare a private copy](0055-where-a-conversation-works.md#commands-that-prepare-a-private-copy) run in each new copy of a run, once a person has allowed them, and the run records them with their time limit. Without that yes, no run of the product starts.
+
 ### A branch that somebody else may have written
 
 A run can also begin at a commit that your repository doesn't have: [Check it here](../plans/wave-4-work-everywhere.md#4-check-it-here). You see what it changes before anything of it runs, so getting it may not run anything either.
@@ -45,7 +47,7 @@ A run can also begin at a commit that your repository doesn't have: [Check it he
 
 ### The settings of a folder start nothing
 
-A folder that Flab works with has settings of its own in `.git`. They belong to the folder, and what Flab does there shouldn't depend on them. So Flab's Git goes by your own settings, and by a short list from the folder.
+A folder that Flab works with has settings of its own in `.git`. They belong to the folder, and what Flab does there shouldn't depend on them. So Flab's Git goes by your own settings, and by a short list from the folder. There is one exception: when you press "Commit" or "Push" for a conversation, Git does what your own `git` would, with the settings and hooks of the repository ([0055](0055-where-a-conversation-works.md#out-of-your-computer)).
 
 - **Flab finds the repository itself** ([`git/view.rs`](../../crates/flab-runner/src/git/view.rs)): the folder that has a `.git`, or else the next one further up. `core.worktree` may name only the folder that is there already. A `.git` file may lead only to a Git folder that says that it belongs here, as those of a linked worktree and of a submodule do. If something is wrong with it, Flab says so and doesn't take a repository further up in its place. The rules for `safe.directory` are Git's.
 - **Work goes back only to the repository that it began in.** A new folder in a repository looks the same as one whose own `.git` is gone, so the look says which repository it found. Before Flab makes a branch, it compares the repository with the one that the private copy borrows from, and a copy needs the commit that it is to begin with.

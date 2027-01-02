@@ -27,6 +27,7 @@ import {
   noInput,
   opensCommands,
   opensNewWork,
+  opensTerminal,
   type PictureData,
   pressed,
   type Request,
@@ -608,10 +609,17 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
   addEventListener(
     'keydown',
     (event) => {
-      const type = opensCommands(event) ? 'commands' : opensNewWork(event) ? 'new-work' : undefined
+      const type = opensCommands(event)
+        ? 'commands'
+        : opensNewWork(event)
+          ? 'new-work'
+          : opensTerminal(event)
+            ? 'terminal'
+            : undefined
       if (!type) return
       event.preventDefault()
       event.stopPropagation()
+      if (type === 'terminal' && event.repeat) return
       remember()
       send({ type })
     },

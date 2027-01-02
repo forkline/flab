@@ -11,6 +11,7 @@
     "./answer": "./src/answer/draw.ts",
     "./made": "./src/made.ts",
     "./panel": "./src/panel.ts",
+    "./printed": "./src/printed.ts",
     "./query": "./src/query.ts",
     "./when": "./src/when.ts",
     "./visibly": "./src/visibly.ts",

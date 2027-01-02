@@ -114,7 +114,8 @@ let {
     margin-left: auto;
   }
 
-  header > :global(:is(.menu ~ .close, .your-editor ~ .menu)) {
+  header
+    > :global(:is(.menu ~ .close, .your-editor ~ .menu, .your-editor ~ .your-terminal, .your-terminal ~ .menu)) {
     margin-left: 0;
   }
 

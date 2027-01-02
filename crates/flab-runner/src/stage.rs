@@ -35,6 +35,9 @@ pub struct Stage {
     pub timeout_seconds: u64,
     #[serde(default)]
     pub checks: Vec<Check>,
+    /// What prepares the working copy once it is made, before anything works in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepare: Option<crate::Preparation>,
 }
 
 /// A command that judges the work. Exit code 0 means it passed.

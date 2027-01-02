@@ -39,6 +39,7 @@ import NewWhere from './NewWhere.svelte'
 import NextStep from './NextStep.svelte'
 import Now from './Now.svelte'
 import PicturesAlong from './PicturesAlong.svelte'
+import PrepareCard from './PrepareCard.svelte'
 import { takenBack } from './pictures.svelte.ts'
 import RenameForm from './RenameForm.svelte'
 import ShownTools from './ShownTools.svelte'
@@ -1652,6 +1653,17 @@ $effect(() => {
           onDropWorkOn={() => services.dropWorkOn()}
         />
       {:else}
+        {#if talk?.unprepared && talk.product}
+          {#key conversation.id}
+            <PrepareCard
+              id="{id}-prepare"
+              {talks}
+              conversation={conversation.id}
+              product={talk.product}
+              unprepared={talk.unprepared}
+            />
+          {/key}
+        {/if}
         {#if asking}
           <section class="asks" aria-label="Flab asks you">
             {#if open.length > 1}

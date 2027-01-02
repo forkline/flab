@@ -21,11 +21,13 @@ use super::said::{self, Choice, Conversation, Said, What};
 use super::state::MAIN;
 use crate::agents::{AgentState, Agents, Speaker};
 use crate::harness;
-use crate::record::{self, EVENTS, Event};
+use crate::record::{self, EVENTS, Event, Joined};
 use crate::{Error, Result, at};
 
 /// The end of an output with at most so many bytes is in the entry. All of it is evidence.
 const OUTPUT: usize = 8 * 1024;
+/// As much of the output of a command that prepares a copy can be read.
+const WHOLE: u64 = 4_000_000;
 /// A title is a command or a path, and is shown in full unless it is longer than this.
 const TITLE: usize = 4 * 1024;
 /// Nobody reads more in one piece. The record has the rest.
@@ -68,9 +70,27 @@ pub struct Entries {
     asked: Vec<(String, u64)>,
     below: Vec<Below>,
     model: Option<String>,
+    /// The step of what prepares the private copy, while it goes on.
+    #[serde(default)]
+    preparing: Option<Preparing>,
+    /// The messages that are on their way into a turn, each with its number.
+    #[serde(default)]
+    adding: Vec<(String, u32)>,
+    /// Those that were added since the latest turn began.
+    #[serde(default)]
+    added: Vec<Added>,
     /// The message whose turn goes on, and when it was sent.
     #[serde(default)]
     turn: Option<(u64, Timestamp)>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Preparing {
+    n: u64,
+    at: Timestamp,
+    commands: Vec<String>,
+    /// The end of what they printed, each under its command.
+    output: String,
 }
 
 /// A text that can still grow.
@@ -95,6 +115,16 @@ struct Call {
     /// It is an operation of Flab.
     #[serde(default)]
     own: bool,
+}
+
+/// A message in the middle of a turn.
+#[derive(Debug, Serialize, Deserialize)]
+struct Added {
+    n: u64,
+    message: String,
+    became: Joined,
+    /// Its turn has ended.
+    over: bool,
 }
 
 /// An agent that has an entry where it began.
@@ -185,44 +215,41 @@ impl Entries {
     ) -> Result<()> {
         match event {
             Event::SessionOpened { session } => self.agents.open(&session),
+            Event::PrepareStarting { command, .. } => self.preparing(at, command, out),
+            Event::PrepareFinished {
+                command,
+                exit_code,
+                end,
+                ..
+            } => self.prepared(line, &command, exit_code, &end, out),
+            Event::PrepareFailed { .. } => self.prepare_ended(at, "failed", out),
+            Event::PrepareDone { skipped } => {
+                self.prepare_ended(at, "completed", out);
+                if skipped {
+                    self.note(at, "unprepared", json!({}), out);
+                }
+            }
             Event::MessageSending { message, turn } => {
                 let said = said(&message)?;
                 self.silence(MAIN);
                 // An engine doesn't come back to a call from an earlier turn.
                 self.calls.retain(|call| call.open);
-                let mut entry = fields(json!({"type": "message", "id": message, "turn": turn}));
-                if let Some(said) = said {
-                    entry.insert("said".into(), json!(said.at));
-                    entry.insert("by".into(), json!(said.by));
-                    if let What::Message {
-                        text,
-                        along,
-                        pictures,
-                    } = said.what
-                    {
-                        entry.insert("text".into(), text.into());
-                        if !pictures.is_empty() {
-                            entry.insert("pictures".into(), json!(pictures));
-                        }
-                        let cards = along.iter().enumerate().map(|(number, card)| {
-                            let mut one = json!({
-                                "title": card.title,
-                                "about": card.about,
-                                "evidence": self.evidence(&message, &format!("along-{number}.txt")),
-                            });
-                            if let Some(comment) = &card.comment {
-                                one["comment"] = comment.as_str().into();
-                            }
-                            one
-                        });
-                        let cards: Vec<_> = cards.collect();
-                        if !cards.is_empty() {
-                            entry.insert("along".into(), cards.into());
-                        }
-                    }
-                }
+                let entry = self.message(&message, turn, said);
+                self.added.clear();
                 let n = self.begin(at, MAIN, entry, out);
                 self.turn = Some((n, at));
+            }
+            Event::MessageAdding { message, turn } => self.adding.push((message, turn)),
+            Event::MessageAdded {
+                message,
+                turn,
+                became,
+                ..
+            } => {
+                if !self.now_is(&message, became, out) {
+                    let said = said(&message)?;
+                    self.add_message(at, (&message, turn), became, said, out);
+                }
             }
             Event::EngineNotified {
                 method,
@@ -239,6 +266,15 @@ impl Entries {
                     }
                     Speaker::Nobody => return Ok(()),
                 };
+                if agent == MAIN
+                    && let Some((message, became)) = Joined::said_in(&params["update"])
+                    && !self.now_is(message, became, out)
+                    && let Some((_, turn)) = self.adding.iter().find(|(one, _)| one == message)
+                {
+                    // The runner says only after this that the engine has it.
+                    let (turn, said) = (*turn, said(message)?);
+                    self.add_message(at, (message, turn), became, said, out);
+                }
                 self.add_update(at, &agent, &params["update"], line, out);
             }
             Event::PermissionWaiting { id, request, .. } => {
@@ -330,6 +366,7 @@ impl Entries {
                     "unknown"
                 };
                 self.end_calls(Some(MAIN), state, out);
+                self.added.iter_mut().for_each(|one| one.over = true);
                 self.end_turn(at, out);
                 // The rest is what somebody wanted.
                 if !matches!(stop_reason.as_str(), "end_turn" | "cancelled") {
@@ -344,9 +381,14 @@ impl Entries {
                 }
                 self.show_agents(at, out);
             }
-            Event::RunnerStarted { .. } | Event::EngineExited { .. } => self.lose(at, out),
+            Event::RunnerStarted { .. } => {
+                // The runner that ran them went away.
+                self.prepare_ended(at, "unknown", out);
+                self.lose(at, said, out)?;
+            }
+            Event::EngineExited { .. } => self.lose(at, said, out)?,
             Event::TurnInterrupted { reason, turn, .. } => {
-                self.lose(at, out);
+                self.lose(at, said, out)?;
                 self.end_turn(at, out);
                 let about = json!({"text": reason, "turn": turn});
                 self.note(at, "interrupted", about, out);
@@ -382,6 +424,152 @@ impl Entries {
         Ok(())
     }
 
+    /// All that prepares the copy is one step.
+    fn preparing(&mut self, at: Timestamp, command: String, out: &mut Vec<Step>) {
+        if self.preparing.is_none() {
+            let entry = json!({
+                "type": "tool", "title": "Prepare the copy", "kind": "execute",
+                "state": "in_progress",
+            });
+            let n = self.begin(at, MAIN, fields(entry), out);
+            self.preparing = Some(Preparing {
+                n,
+                at,
+                commands: Vec::new(),
+                output: String::new(),
+            });
+        }
+        let step = self.preparing.as_mut().expect("it is there");
+        step.commands.push(command);
+        let all = cut(&step.commands.join("\n"), TITLE);
+        let n = step.n;
+        let fields = fields(json!({"command": all}));
+        out.push(Step::Change { n, fields });
+    }
+
+    fn prepared(
+        &mut self,
+        line: u64,
+        command: &str,
+        exit_code: Option<i32>,
+        end: &str,
+        out: &mut Vec<Step>,
+    ) {
+        let evidence = self.evidence(line, "output.txt");
+        let Some(step) = &mut self.preparing else {
+            return;
+        };
+        step.output.push_str("$ ");
+        step.output.push_str(command);
+        step.output.push('\n');
+        step.output.push_str(end);
+        if !step.output.ends_with('\n') {
+            step.output.push('\n');
+        }
+        let start = step.output.len().saturating_sub(OUTPUT);
+        let start = (start..=step.output.len()).find(|at| step.output.is_char_boundary(*at));
+        step.output.drain(..start.unwrap_or_default());
+        let mut entry = fields(json!({"output": step.output}));
+        if let Some(code) = exit_code.filter(|code| *code != 0) {
+            entry.insert("exit".into(), code.into());
+        }
+        // The record has only the end of it, and its file all.
+        if end.len() >= OUTPUT {
+            entry.insert("all_output".into(), evidence);
+        }
+        let n = step.n;
+        out.push(Step::Change { n, fields: entry });
+    }
+
+    fn prepare_ended(&mut self, at: Timestamp, state: &str, out: &mut Vec<Step>) {
+        if let Some(step) = self.preparing.take() {
+            let fields = fields(json!({"state": state, "seconds": seconds(step.at, at)}));
+            out.push(Step::Change { n: step.n, fields });
+        }
+    }
+
+    /// What a person wrote, as an entry.
+    fn message(&self, message: &str, turn: u32, said: Option<Said>) -> Map<String, Value> {
+        let mut entry = fields(json!({"type": "message", "id": message, "turn": turn}));
+        if let Some(said) = said {
+            entry.insert("said".into(), json!(said.at));
+            entry.insert("by".into(), json!(said.by));
+            if let What::Message {
+                text,
+                along,
+                pictures,
+                ..
+            } = said.what
+            {
+                entry.insert("text".into(), text.into());
+                if !pictures.is_empty() {
+                    entry.insert("pictures".into(), json!(pictures));
+                }
+                let cards = along.iter().enumerate().map(|(number, card)| {
+                    let mut one = json!({
+                        "title": card.title,
+                        "about": card.about,
+                        "evidence": self.evidence(message, &format!("along-{number}.txt")),
+                    });
+                    if let Some(comment) = &card.comment {
+                        one["comment"] = comment.as_str().into();
+                    }
+                    one
+                });
+                let cards: Vec<_> = cards.collect();
+                if !cards.is_empty() {
+                    entry.insert("along".into(), cards.into());
+                }
+            }
+        }
+        entry
+    }
+
+    /// A message that was to be added to a turn has an entry once something is known of it. One that
+    /// waits has it when it goes out.
+    fn add_message(
+        &mut self,
+        at: Timestamp,
+        (message, turn): (&str, u32),
+        became: Joined,
+        said: Option<Said>,
+        out: &mut Vec<Step>,
+    ) {
+        self.adding.retain(|(one, _)| one != message);
+        if became == Joined::Waits {
+            return;
+        }
+        let mut entry = self.message(message, turn, said);
+        entry.insert("added".into(), json!(became));
+        let n = self.begin(at, MAIN, entry, out);
+        self.added.push(Added {
+            n,
+            message: message.to_owned(),
+            became,
+            over: self.turn.is_none(),
+        });
+        self.now_is(message, became, out);
+    }
+
+    /// Says what is now known of a message that has such an entry. What the model says after it got
+    /// the message is another entry, and what it says until then isn't torn apart.
+    fn now_is(&mut self, message: &str, became: Joined, out: &mut Vec<Step>) -> bool {
+        let mut all = self.added.iter_mut();
+        let Some(one) = all.find(|one| one.message == message) else {
+            return false;
+        };
+        let became = became.after(Some(one.became));
+        if became != one.became {
+            one.became = became;
+            let fields = fields(json!({"added": became}));
+            out.push(Step::Change { n: one.n, fields });
+        }
+        if matches!(became, Joined::Read | Joined::Next) {
+            self.silence(MAIN);
+        }
+        true
+    }
+
     /// Begins an entry, and returns its number.
     fn begin(
         &mut self,
@@ -398,7 +586,8 @@ impl Entries {
         n
     }
 
-    /// Says with the message how long its turn took, and so that it is over.
+    /// Says with the message that began the turn how long it took, and so that it is over. One that
+    /// was added has no time of its own, also if it got an answer of its own.
     fn end_turn(&mut self, at: Timestamp, out: &mut Vec<Step>) {
         if let Some((n, began)) = self.turn.take() {
             let fields = fields(json!({"seconds": seconds(began, at)}));
@@ -661,8 +850,24 @@ impl Entries {
     }
 
     /// The engine is gone, or whoever held it. Nobody will see how these end.
-    fn lose(&mut self, at: Timestamp, out: &mut Vec<Step>) {
+    fn lose(
+        &mut self,
+        at: Timestamp,
+        said: &mut impl FnMut(&str) -> Result<Option<Said>>,
+        out: &mut Vec<Step>,
+    ) -> Result<()> {
         self.texts.clear();
+        for (message, turn) in std::mem::take(&mut self.adding) {
+            let said = said(&message)?;
+            self.add_message(at, (&message, turn), Joined::Unsure, said, out);
+        }
+        for one in &mut self.added {
+            if one.became == Joined::Added && !std::mem::replace(&mut one.over, true) {
+                one.became = Joined::Unsure;
+                let fields = fields(json!({"added": one.became}));
+                out.push(Step::Change { n: one.n, fields });
+            }
+        }
         self.end_calls(None, "unknown", out);
         for (_, n) in std::mem::take(&mut self.asked) {
             let fields = fields(json!({"state": "lost"}));
@@ -670,6 +875,7 @@ impl Entries {
         }
         self.agents.lose_all();
         self.show_agents(at, out);
+        Ok(())
     }
 
     /// Of one agent, or of all. If the engine still says something about one, that counts.
@@ -940,6 +1146,20 @@ pub fn evidence(dir: &Path, place: &str, name: &str) -> Result<Long> {
         .and_then(|line| record::parse(&line).next())
         .ok_or_else(missing)?;
     let part = match event {
+        Event::PrepareFinished { output, .. } if name == "output.txt" => {
+            // A name that Flab made, in the folder of the conversation.
+            let path = dir.join(output);
+            let file = std::fs::symlink_metadata(&path);
+            if !file.is_ok_and(|about| about.is_file()) {
+                return Err(missing());
+            }
+            let mut all = Vec::new();
+            let file = File::open(&path).map_err(at(&path))?;
+            file.take(WHOLE).read_to_end(&mut all).map_err(at(&path))?;
+            let text = String::from_utf8_lossy(&all).into_owned();
+            let name = "output".to_owned();
+            return Ok(Long::Text { name, text });
+        }
         Event::EngineNotified { mut params, .. } => params["update"].take(),
         Event::PermissionWaiting { mut request, .. } => request["toolCall"].take(),
         _ => return Err(missing()),
@@ -1274,6 +1494,70 @@ mod tests {
         ] {
             let missing = super::evidence(written.dir.path(), place, name);
             assert!(matches!(missing, Err(Error::Invalid(_))), "{place}/{name}");
+        }
+    }
+
+    /// Claude Code can give an added message an answer of its own, and the turn is over after both.
+    #[test]
+    fn the_time_of_a_turn_is_with_the_message_that_began_it_also_if_one_was_added() {
+        let adding = |id: &str| json!({"type": "message.adding", "message": id, "turn": 1});
+        let added = |id: &str| json!({"type": "message.added", "message": id, "turn": 1, "became": "added"});
+        let steered = |id: &str, state: &str| {
+            let said = json!({"flab/steered": {"message": id, "state": state}});
+            update(
+                "s",
+                json!({"sessionUpdate": "session_info_update", "_meta": said}),
+            )
+        };
+        let mut events = vec![
+            json!({"type": "session.opened", "session": "s"}),
+            json!({"type": "message.sending", "message": "m1", "turn": 1}),
+            says("I look."),
+            adding("m2"),
+            added("m2"),
+            steered("m2", "read"),
+            says("The first answer."),
+            adding("m3"),
+            added("m3"),
+            steered("m3", "next"),
+            says("The second answer."),
+        ];
+        let written = Written::new(&events);
+        let more = ["m2", "m3"].map(|id| {
+            let card = json!({"title": "Run 13", "text": "It failed", "comment": "Look here."});
+            json!({"type": "message", "id": id, "at": "2026-12-24T10:00:03Z", "text": "And?",
+                "by": Asker::page(None), "add": true, "along": [card]})
+            .to_string()
+                + "\n"
+        });
+        let path = written.dir.path().join("said.jsonl");
+        let said = fs::read_to_string(&path).unwrap();
+        fs::write(path, said + &more.concat()).unwrap();
+        let times = || -> Vec<Value> {
+            let all = written.read().into_iter();
+            let messages = all.filter(|one| one["type"] == "message");
+            messages
+                .map(|one| json!([one["id"], one["added"], one["seconds"]]))
+                .collect()
+        };
+        let open = [
+            json!(["m1", null, null]),
+            json!(["m2", "read", null]),
+            json!(["m3", "next", null]),
+        ];
+        assert_eq!(times(), open);
+        assert_eq!(written.read()[2]["along"][0]["comment"], "Look here.");
+
+        for end in [
+            json!({"type": "turn.ended", "stop_reason": "end_turn", "turn": 1}),
+            json!({"type": "turn.interrupted", "turn": 1, "reason": "the engine ended"}),
+        ] {
+            events.push(end);
+            written.record(&events);
+            let [_, second, third] = &open;
+            let ended = [json!(["m1", null, 10.0]), second.clone(), third.clone()];
+            assert_eq!(times(), ended);
+            events.pop();
         }
     }
 

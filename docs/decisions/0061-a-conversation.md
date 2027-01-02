@@ -1,6 +1,6 @@
 # 0061. A conversation is a thing of its own, and a runner holds its engine
 
-**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [Pictures in a message](#pictures-in-a-message) was decided on 31 December 2026. It is built, and [how they get into the field](0057-the-field-is-flabs.md#pictures) is in 0057. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026, and [its address](#its-address) on 1 January 2027. [When it tells you](#when-it-tells-you) was decided and built on 2 January 2027.
+**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [Pictures in a message](#pictures-in-a-message) was decided on 31 December 2026. It is built, and [how they get into the field](0057-the-field-is-flabs.md#pictures) is in 0057. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026, and [its address](#its-address) on 1 January 2027. [A message for the turn that works](#a-message-for-the-turn-that-works) was decided on 2 January 2027, and is built up to the API. [When it tells you](#when-it-tells-you) was decided and built on 2 January 2027.
 
 ## Context
 
@@ -34,7 +34,7 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 
 **Sent once, or nobody knows.** The runner records that it is about to send a message, then sends it. If it dies in between, the conversation says "it may have arrived". Flab never sends it again by itself.
 
-**A message during a turn waits** for the end of that turn. It is shown as waiting, and you can take it back. It doesn't wait for agents in the background, or you couldn't talk to the main one while they work. It does wait while the main agent goes on by itself, because OpenCode would leave out the rest of its words ([experiment 28](../experiments/0028-writing-while-agents-work.md)). This doesn't save all of them: OpenCode can say that nothing works before it has written the last words, and a message can then cut them off ([experiment 141](../experiments/0141-words-of-opencode-that-a-message-cuts-off.md)). If you press "Stop", the messages that wait are sent afterwards, unless you take them back. A message also waits while the private copy is made and the engine starts. No turn runs then, so the page has no "Stop and send", also in a conversation that had turns before, and "Stop" stays usable however long the engine takes. A "Stop" that leaves a message waiting doesn't keep the engine from starting.
+**A message during a turn waits** for the end of that turn, or [goes into it](#a-message-for-the-turn-that-works), as the person chooses. One that waits is shown as waiting, and you can take it back. It doesn't wait for agents in the background, or you couldn't talk to the main one while they work. It does wait while the main agent goes on by itself, because OpenCode would leave out the rest of its words ([experiment 28](../experiments/0028-writing-while-agents-work.md)). This doesn't save all of them: OpenCode can say that nothing works before it has written the last words, and a message can then cut them off ([experiment 141](../experiments/0141-words-of-opencode-that-a-message-cuts-off.md)). If you press "Stop", the messages that wait are sent afterwards, unless you take them back. A message also waits while the private copy is made and the engine starts. No turn runs then, so the page has no "Stop and send", also in a conversation that had turns before, and "Stop" stays usable however long the engine takes. A "Stop" that leaves a message waiting doesn't keep the engine from starting.
 
 **A message that can't be sent stays,** for example if the engine doesn't start. The conversation says why (`messages.held`). Flab tries again when you write something, choose another model, or start a runner again. A request that is only sent again, as after an answer that got lost, is none of these. After a turn that was interrupted, what waited isn't sent by itself either, because you wrote it for the end of that turn. A runner that can't read back what it wrote, because the conversation's folder was removed or moved, ends: it wouldn't see that it holds a message, and would try it without an end.
 
@@ -75,6 +75,39 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 **An engine that nobody uses ends after 10 minutes.** It costs about half a gigabyte and comes back in under a second ([experiment 25](../experiments/0025-what-a-conversation-needs.md)). The time counts only in `ready`, and from the last thing that the engine wrote. So it never counts while an agent works or asks. An engine that can't load a session stays. It can be changed or switched off in `settings.json`. The screen doesn't mention it, because nothing is lost.
 
 **Continuing** needs only a new message, a minute or a year later. The runner starts the engine and loads the session. What the engine repeats is dropped, because Flab has it.
+
+### A message for the turn that works
+
+Decided on 2 January 2027. Until then every message waited, and "Stop and send" was the only way to be heard sooner. Now you can add a message to the turn: the agent reads it between two steps and goes on. **Enter adds, and waiting is the second choice,** as in [T3 Code](../research/t3-code.md#the-field).
+
+**Whether an engine can is in [its description](0007-acp-for-engines.md#a-harness-describes-itself),** as `add_to_turn`, and as `take_back_added` whether "Stop" takes a message back that the model didn't get. ACP has no method for it. OpenCode has one of its own, `_session/steering`, and the adapter for Claude Code offers `_flab/steer`, which takes and answers the same.
+
+**If it can't be added, it waits,** and the conversation says why: the engine can't, or there is another reason:
+
+- It begins with a `/`. A command begins a turn of its own.
+- You chose another mode or model since the turn began. That counts from the next turn on, and you wrote the message for it.
+- One that you wrote before, also to be added, waits. They go in the order in which you wrote them.
+- The engine didn't take it. Flab asks a second time only if the first was before the engine had said anything in this turn, because OpenCode says in that moment that nothing works.
+
+A message that is to be added goes past those that are to wait.
+
+**The record says what became of it.** `message.adding` is written before it goes out, and `message.added` with one of these words, which the page gets as `added` in the entry of the message:
+
+| Word | Meaning | OpenCode | Claude Code |
+| --- | --- | --- | --- |
+| `added` | The engine has it. Whether the model read it isn't known. | The last word, if nobody presses "Stop" | Until one of the next three |
+| `read` | The model got it in this turn | Never said | Yes |
+| `next` | It came while the model wrote its answer, so it gets an answer of its own, right after that one | Never said | Yes |
+| `taken_back` | "Stop" took it back, and the model never gets it | Only if it was still on its way | Yes |
+| `kept` | After "Stop" the engine still has it. If the model hadn't got it, it does with your next message. | Yes | If it doesn't take it back |
+| `unsure` | It may have arrived. The engine or the runner ended in that moment. | Yes | Yes |
+
+One that the engine didn't take (`waits`) is no entry. It is among those that wait.
+
+- **It belongs to the turn that it was added to,** also as `next`: Flab keeps one turn open for both answers, and [the tree of that turn](#the-change-of-each-turn) has what came of both.
+- **Once, or nobody knows,** as for every message. If the turn ends before the engine has answered, nothing else goes out until it has, for 15 seconds at most. Only one that it said it didn't take is sent as a turn of its own.
+- **"Stop" ends what you added too.** What waits comes back into the field, and so does one on its way that the engine didn't take. What the engine has can't come back into the field, so its entry says what became of it. After "Stop", a message begins the next turn.
+- **It answers nothing.** A question that is open stays open.
 
 ### Another engine in the middle
 
@@ -205,6 +238,8 @@ Flab also asks the engine to delete its session, if it offers that, and only the
 
 **They are of one folder in one repository.** A conversation in your own folder notes the top folder and the Git folder when it begins. If that folder belongs to another repository later, or the repository reads the objects of others than before, there is no tree, and it says why. Git goes by your settings there and not by those of the folder, [as everywhere](0008-one-runner-per-run.md#the-settings-of-a-folder-start-nothing).
 
+**Your home folder gets none.** If the folder that the trees would cover is your home folder or contains it, as when your home folder is itself a Git repository, Flab keeps no tree, and the change of the conversation says why. Git ignores little there, so private files would be copied into Flab's data folder. The folders are compared as what they are, so a link or another spelling of the path changes nothing.
+
 **Nothing that is in the folder runs, and nothing outside of it is read.** The agent wrote there, so there is no `git add` and no index of it. Git lists the files with an empty index, for its ignore rules, with `trees.git` and its own configuration, so no filter, attribute, hook, `core.fsmonitor` or other setting of the folder counts.
 
 Flab copies each file into a folder in `trees.git`, and Git hashes the copies as their bytes are. Each part of a path is opened from the one before it and never through a link, so a folder or a file that is swapped for a link in the meantime counts as gone. A name with `..`, `.git` or an empty part, which only a commit made by hand has, is left out and named.
@@ -215,6 +250,7 @@ Flab copies each file into a folder in `trees.git`, and Git hashes the copies as
 
 | Not in a tree | What is said |
 | --- | --- |
+| A file with a name that is usually private: `.env` and `.env.*` (not `.env.example` and `.env.sample`), a private key, `.netrc`, `.npmrc`, `.pgpass`, a file with credentials. Also one that the commit has | Its name, and that it was added, changed or removed, as far as its size and time tell. Flab doesn't read it |
 | What Git ignores, such as `.env` and built files | Nothing. What it ignored when the first tree was taken stays out, also if the agent changes the rules, and so do the ignored files that went into a private copy. What is ignored stays out also when it is committed later. Only what the first commit had counts in spite of a rule |
 | A file over 5 MB, and one that can't be read | Its path, and that it was added, changed or removed, as far as its size and time tell. More than 1,000 of them, and there is no tree |
 | A repository inside the folder, and what is in a linked one | The path of one that isn't linked |
@@ -223,13 +259,15 @@ Flab copies each file into a folder in `trees.git`, and Git hashes the copies as
 
 The ignore rules are the `.gitignore` files, `.git/info/exclude`, and the list that `core.excludesFile` names: the one of the repository as it was at the first tree, or else yours. A file that wasn't ignored at the first tree and is by a rule from later stays out from then on. If the first try at a tree fails, what it saw of this still counts.
 
+**A secret that was copied to another name** is one that no rule of Git covers, such as `.env.local` beside an ignored `.env`. So the files above are left out by their names, of what is kept and of what is shown, by the same list as the search before [sharing](0072-what-an-extension-is-made-of.md#sharing), without its ends for data and logs. It can't help if the copy has a name of its own, such as `notes.txt`. The patch that "Remove the copy" keeps is made from the copy, not from the trees, and has every file that Git doesn't ignore.
+
 So a tree can be written back whole, with modes and links, for what is in it. [Going back to a message](../plans/workspace-and-harnesses.md) has to leave the rest as it is.
 
 **What it says is what differs, not who did it.** A turn is the change from the tree before its message to the tree after its work. What differs between two turns, such as what you edited yourself, is marked, and isn't counted as the turn's. It is said where something still worked when a tree was taken, and where a tree is missing, so that a change covers more than its turn. A turn that was stopped or interrupted gets its tree when the engine is done, but not after the runner was told to stop or went away. A conversation from before has none, which is said and is no error.
 
 **It is never felt much.** An answer never waits for a tree. A message waits at most 5 seconds for all trees before it, and then goes without one. If one is being taken when you write, it gets that much time and isn't thrown away. After a turn, reading may take 60 seconds. What was read is remembered with each file's size and times, so only what changed is read again. The first tree of your own repository reads all its files, which in a very large one can take more than one try. The trees of one conversation stay under 1 GB, also with the old contents that are copied. [What it costs is measured](../experiments/0161-what-a-tree-after-each-turn-costs.md). Each content is one loose object, so there are no packs that pile up.
 
-**What the record says of one:** `tree.kept` has the version of this format, the moments that it is for, the tree, the commit, the top folder, and what was left out, each path with its exact bytes. One tree can be for two moments, the end of a turn and the start of the next. That something still worked is said as of when it was taken. A private copy has one from before its first turn, with turn 0. `tree.failed` has the moments and the reason.
+**What the record says of one:** `tree.kept` has the version of this format, the moments that it is for, the tree, the commit, the top folder, and what was left out, each path with its exact bytes. One tree can be for two moments, the end of a turn and the start of the next. That something still worked is said as of when it was taken. A private copy has one from before its first turn, with turn 0. It is taken before [what prepares the copy](0055-where-a-conversation-works.md#commands-that-prepare-a-private-copy) runs, so what that writes and Git doesn't ignore is in the change of the conversation and in that of no turn. The record of a conversation has its commands as `prepare.*` events, and shows them as one folded step. `tree.failed` has the moments and the reason.
 
 **They go with the conversation,** and with its private copy, which they borrow from. "Remove the copy" keeps the patch of all changes, and no longer the one of each turn.
 
@@ -381,11 +419,12 @@ The list of the engine and the model has all of the engine's commands behind one
 | Folded | Stays in view |
 | --- | --- |
 | Steps and agents that are done, thoughts | What still works or asks |
-| What it said between its steps | Its last words, and every answer with a block that you answered |
+| What it said between its steps | Its last words, its answer before a message that got one of its own, and every answer with a block that you answered |
 | What you allowed | The last three that failed or that you refused. The line counts more of them, "20 steps, 2 more failed". |
 | Questions that were withdrawn | Questions that you answered, in one line with your answer |
 
 - One line never takes the place of one line. Words alone aren't steps, so they don't fold.
+- [A message that you added](#a-message-for-the-turn-that-works) is never folded. The turn goes on around it, so its steps stay in view until the turn ends, and then one line stands for those before and after the message.
 - Each step stays an entry of its own at its place, and is only not drawn. Flab's own search opens the line that it finds something in. The browser's search doesn't look into a closed line, so there is [one of Flab's own](#finding-words-in-it).
 - It works on the entries that the page gets. The steps of another agent and of a run are drawn as before.
 
@@ -393,7 +432,7 @@ The list of the engine and the model has all of the engine's commands behind one
 
 **A conversation opens where its last turn begins,** if that turn has ended and doesn't fit. A long message still leaves two fifths of the height to the beginning of its answer. One that works opens at its end, and so does one in which something comes before you moved.
 
-**An entry says what the page needs for this:** a message has `seconds` once its turn has ended, and a form has its `questions`, each with its words and the names of its choices. So an answer is shown in the words that you chose from, and not as `q0: even`. Each engine names the fields of its form in its own way, and the runner reads both.
+**An entry says what the page needs for this:** a message has `seconds` once its turn has ended, but not one that was added to the turn, and a form has its `questions`, each with its words and the names of its choices. So an answer is shown in the words that you chose from, and not as `q0: even`. Each engine names the fields of its form in its own way, and the runner reads both.
 
 ### Finding words in it
 

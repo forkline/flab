@@ -105,6 +105,9 @@ export function noteOf({ what, text, by }: Of<'note'>) {
       return `The branch ${text ? plain(text) : ''} was made`
     case 'branch_failed':
       return `No branch was made${more}`
+    case 'unprepared':
+      return 'The agent began without the commands that prepare the copy'
+
     case 'task':
       return `What it was given to do${more}`
   }

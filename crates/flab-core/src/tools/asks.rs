@@ -184,6 +184,7 @@ impl Tools {
         // The prompt tells the agent to make its tool pass this, so it may run it itself.
         let allowed_commands = vec![check.command.clone()];
         let request = Request {
+            prepare: None,
             factory,
             checks: vec![check],
             repository: source.clone(),

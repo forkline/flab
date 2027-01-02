@@ -29,7 +29,7 @@
 
 **Window.** `flab-app`, a program of its own that only shows Flab's page. `flab` opens it, and a server without a desktop does without it. It uses the Flab that runs, or starts one and stops it with the last window. See [0108](decisions/0108-the-desktop-app.md).
 
-**Terminal.** Your own shell in the folder of a conversation. A part of Flab and never a tool, and only your own page reaches it. It ends with the core, and closing it ends only that shell. The page for it isn't built yet. See [0110](decisions/0110-a-terminal-is-a-part-of-flab.md).
+**Terminal.** Your own shell in the folder of a conversation. A part of Flab and never a tool, and only your own page reaches it. It ends with the core, and closing it ends only that shell. Its screen comes with the page, and is loaded only when somebody opens one. See [0110](decisions/0110-a-terminal-is-a-part-of-flab.md).
 
 **Recovery screen.** The one built-in UI, plain HTML at `/recovery` that needs no script and no file of the page. When an extension or the page breaks, you can still answer what asks you, stop what runs, read your evidence, turn an extension or a workspace off and see its last change. `flab serve --safe` loads only what comes with Flab. See [0105](decisions/0105-the-recovery-screen.md).
 

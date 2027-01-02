@@ -2,6 +2,7 @@
 /** What a person has to know or do before a new conversation can begin, above the field. */
 import type { Work } from '@forkline/flab-tool'
 import { visibly } from '../visibly.ts'
+import PrepareAllow from './PrepareAllow.svelte'
 import { FLAB } from './set-up.ts'
 import type { Wish } from './wish.svelte.ts'
 
@@ -43,6 +44,8 @@ $effect(() => {
 })
 const inFlab = $derived(wish.chosen === FLAB)
 const where = $derived(wish.at(product))
+const preparing = $derived(wish.preparing(product))
+const id = $props.id()
 </script>
 
 {#if isFirst && !isWritten && !workOn}
@@ -100,6 +103,24 @@ const where = $derived(wish.at(product))
         <b>A private copy isn’t possible:</b> {visibly(where.no_copy)} Choose below where it works.
       </span>
     </p>
+  {/if}
+{/if}
+{#if preparing && !preparing.allowed}
+  {#if wish.refusesPreparing(product)}
+    <div class="one" role="status">
+      <p>This one begins without the commands that prepare the copy.</p>
+      <button type="button" onclick={() => wish.refusePreparing(undefined)}>Ask me again</button>
+    </div>
+  {:else}
+    {#key preparing.content}
+      <PrepareAllow
+        {id}
+        {product}
+        question={preparing}
+        onAllow={() => wish.allowPreparing(product)}
+        onRefuse={() => wish.refusePreparing(preparing.content)}
+      />
+    {/key}
   {/if}
 {/if}
 

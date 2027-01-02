@@ -84,8 +84,8 @@ pub use added::{
 pub use asks::{MadeIn, Maker, NewAsk, guide};
 pub use automations::Automations;
 pub use changes::{Answer as ChangeAnswer, NewChange, Presses};
+pub(crate) use commands::{Approval, approvals_in, change_approvals_in, forget_maker, text_of};
 pub use commands::{CountsFor, Prepared, Question, Ran, Ready, StoppedBy, Values};
-pub(crate) use commands::{forget_maker, text_of};
 pub(crate) use connections::forget_ids_of;
 pub use connections::{
     Agents, Look, Mine, Named, NewConnection, ReadyConnection, ReadyConnector, ReadyProgram,
