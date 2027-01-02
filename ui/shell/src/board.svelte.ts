@@ -73,6 +73,11 @@ export interface Opened {
   was?: Record<string, string> | undefined
   /** The id that it has in what is being kept. */
   keptAs?: string | undefined
+  /**
+   * The address of a server on this computer whose page is here, and no tool. It is there until the
+   * page is loaded again, and never in a layout.
+   */
+  web?: string | undefined
 }
 
 /** What stands where in Flab's own Work. */
@@ -678,6 +683,30 @@ export class Board {
     return id
   }
 
+  /**
+   * The page of a server on this computer, directly after the panel that it was opened from. There is
+   * one of it: another address takes its place.
+   */
+  openWeb(address: string, by: number): number {
+    const open = this.slots.find(({ web }) => web !== undefined)
+    const tool = { ...nothing('flab/local-page', new URL(address).host), from: 'flab' } as Tool
+    if (open) {
+      Object.assign(open, { web: address, tool, from: by })
+      open.load++
+      return open.id
+    }
+    const id = ++lastId
+    const at = this.slots.findIndex((slot) => slot.id === by)
+    const added = { id, tool, gone: false, load: 0, inputs: {}, from: by, web: address }
+    this.slots.splice(at < 0 ? this.slots.length : at + 1, 0, added)
+    return id
+  }
+
+  /** It has no place in a layout, so it goes when somebody arranges. */
+  closeWeb() {
+    for (const { id, web } of [...this.slots]) if (web !== undefined) this.close(id)
+  }
+
   /** What found nothing to follow until now does it now, so the order of opening doesn't matter. */
   #connectTheRest() {
     for (const slot of this.slots) {
@@ -1033,7 +1062,7 @@ export class Board {
 
   /** What the person changed without arranging. */
   forNow(): ForNow {
-    const others = this.slots.filter(({ panel }) => !panel)
+    const others = this.slots.filter(({ panel, web }) => !panel && web === undefined)
     const keys = new Map(others.map((slot, at) => [slot.id, `+${at}`]))
     const key = (slot: Opened) => slot.panel?.id ?? keys.get(slot.id)
     const inputsOf = (slot: Opened) =>
@@ -1140,7 +1169,7 @@ export class Board {
    */
   arrangement() {
     const sides = this.sides()
-    const others = this.slots.filter(({ panel }) => !panel)
+    const others = this.slots.filter(({ panel, web }) => !panel && web === undefined)
     const ids = new Set([...this.#panels.map(({ id }) => id), ...this.setIds])
     for (const slot of others) {
       const name = nameIn(slot.tool.name)

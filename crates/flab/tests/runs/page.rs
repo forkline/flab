@@ -104,6 +104,8 @@ fn the_page_has_the_headers_of_the_development_server() {
                 ("cache-control", "no-cache"),
                 ("content-security-policy", policy.as_str()),
                 ("content-type", content_type),
+                // Another port of `localhost` is the same site, and would share its process.
+                ("origin-agent-cluster", "?1"),
             ]
         );
     }

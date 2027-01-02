@@ -405,7 +405,7 @@ const title = $derived(
     border-top-color: transparent;
   }
 
-  .narrow.looks .talk :global(iframe) {
+  .narrow.looks .talk :global(.framed) {
     visibility: hidden;
   }
 </style>

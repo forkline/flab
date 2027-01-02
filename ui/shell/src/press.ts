@@ -17,7 +17,7 @@ export function openWindow(href: string) {
 
 export function createPresses() {
   /** The last word, and what is to be opened with it. */
-  let last: { at: number; href?: string; isUsed: boolean } | undefined
+  let last: { at: number; href?: string; go?(href: string): void; isUsed: boolean } | undefined
   let running: ReturnType<typeof setTimeout>[] = []
   let heard = () => {}
 
@@ -39,7 +39,7 @@ export function createPresses() {
         setTimeout(() => {
           if (mine.href === undefined || mine.isUsed) return
           mine.isUsed = true
-          openWindow(mine.href)
+          ;(mine.go ?? openWindow)(mine.href)
         }, after),
       )
       heard()
@@ -52,10 +52,11 @@ export function createPresses() {
         setTimeout(resolve, patience)
       })
     },
-    /** False if no press can open it any more. */
-    open(href: string) {
+    /** False if no press can open it any more. `go` is where it opens instead of a window. */
+    open(href: string, go?: (href: string) => void) {
       if (!last || !isFresh() || last.href !== undefined) return false
       last.href = href
+      if (go) last.go = go
       return true
     },
     close: clear,

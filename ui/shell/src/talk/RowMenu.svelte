@@ -19,6 +19,7 @@ export interface Items {
  * that opened it. It closes with `Escape`, `Tab`, a press elsewhere, and when the list moves.
  */
 import { onMount } from 'svelte'
+import { withKeyboard } from '../frames.ts'
 
 interface Props {
   id: string
@@ -90,7 +91,7 @@ onMount(() => {
     // The button closes it itself.
     if (!menu.contains(at) && !opener.contains(at)) onClose()
   }}
-  onblur={() => document.activeElement instanceof HTMLIFrameElement && onClose()}
+  onblur={() => withKeyboard() instanceof HTMLIFrameElement && onClose()}
 />
 
 <div

@@ -89,7 +89,11 @@ try {
     const hide = slot(page, 'Conversation').getByRole('button', { name: 'Hide' })
     await talk(page).getByRole('main').click()
     await expect
-      .poll(() => page.evaluate(() => document.activeElement instanceof HTMLIFrameElement))
+      .poll(() =>
+        page.evaluate(
+          () => document.activeElement?.shadowRoot?.activeElement instanceof HTMLIFrameElement,
+        ),
+      )
       .toBe(true)
     await hide.focus()
     await counts(hide)

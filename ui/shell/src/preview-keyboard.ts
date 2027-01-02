@@ -10,6 +10,7 @@
  * In a tool that the person has, what they press happens at once. So the second part is for every tool.
  */
 import { on } from 'svelte/events'
+import { withKeyboard } from './frames.ts'
 import { guardsKeyboard } from './offline.ts'
 import {
   createKeyboardGuard,
@@ -24,7 +25,7 @@ import {
 const open = new Map<Element, () => HTMLElement | undefined>()
 let field: HTMLElement | undefined
 
-const guard = createKeyboardGuard(() => open.get(document.activeElement as Element)?.())
+const guard = createKeyboardGuard(() => open.get(withKeyboard() as Element)?.())
 
 /** The last key or press on Flab's own page. */
 let last = { time: -Infinity, isKey: false, isTab: false }
@@ -62,7 +63,7 @@ function onblur(event: Event) {
 }
 
 function goesInto(event: Event) {
-  const { activeElement } = document
+  const activeElement = withKeyboard()
   if (!activeElement || !open.has(activeElement)) return
   const isMeant = isBrought(activeElement)
   // A form that has just closed has no field to go back to.
@@ -144,7 +145,7 @@ export function notePresses(frame: Element, onAction: (action: string) => void) 
  * from somebody who writes elsewhere. Everything else is `perhaps`, which is no yes.
  */
 export function isPressedIn(frame: Element): boolean | 'perhaps' {
-  if (document.activeElement !== frame || !navigator.userActivation?.isActive) return false
+  if (withKeyboard() !== frame || !navigator.userActivation?.isActive) return false
   return isSurelyIn(frame) || 'perhaps'
 }
 
@@ -176,7 +177,7 @@ export async function isActivated(frame: Element) {
     return true
   }
   const onPage = last
-  const isStillIn = () => document.activeElement === frame && last === onPage
+  const isStillIn = () => withKeyboard() === frame && last === onPage
   const until = performance.now() + lateBy
   while (isStillIn() && performance.now() < until) {
     await wait(pause)
@@ -207,7 +208,8 @@ let put: { time: number; place: Element | undefined } | undefined
 /** Since when a frame has it without a press. The browser can say of the press a moment later. */
 let doubt: { frame: Element; since: number } | undefined
 
-function over({ target }: PointerEvent) {
+function over(event: PointerEvent) {
+  const [target] = event.composedPath()
   under = target instanceof Element && open.has(target) ? target : undefined
 }
 
@@ -216,7 +218,7 @@ function over({ target }: PointerEvent) {
  * has it. A preview keeps it only if the person can have pressed something in it.
  */
 function watch() {
-  const { activeElement: at } = document
+  const at = withKeyboard()
   const isActive = navigator.userActivation?.isActive === true
   const [was, wasActive] = [before?.at ?? null, before?.wasActive ?? false]
   // Nobody has it while the person is in another window.
@@ -288,7 +290,7 @@ export function guardAgainst(frame: Element, aside: () => HTMLElement | undefine
 
 function looksAgain() {
   const timer = setInterval(watch, pause)
-  before = { at: document.activeElement, wasActive: navigator.userActivation?.isActive === true }
+  before = { at: withKeyboard(), wasActive: navigator.userActivation?.isActive === true }
   return [
     ...(['pointerover', 'pointerdown'] as const).map((type) =>
       on(window, type, over, { capture: true, passive: true }),

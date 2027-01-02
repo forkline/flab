@@ -28,6 +28,7 @@ mod into_the_turn;
 mod leaving;
 mod limits;
 mod listed;
+mod local_pages;
 mod menu;
 mod models;
 mod named_commands;
