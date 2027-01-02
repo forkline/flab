@@ -37,6 +37,7 @@ The first release.
 - An answer has “Copy” below it, and at each block of code and each table. Code and tables have the whole width, and “Break lines” breaks long ones from then on. The name of a file that the conversation changed leads to its change, and marks at the edge of a long conversation lead to your messages.
 - The change beside a conversation opens with all of it, and breaks long lines at every width. A press on “9 lines as before” shows those lines, as they are in that change. The name of a file in an answer leads to what the newest turn did to it. Code in an answer can be scrolled to its end without its buttons in the way.
 - Code in an answer breaks its lines while the conversation is narrow, such as with the change open beside it, until you say otherwise with “Break lines”.
+- A conversation that you looked at while something came, such as one that you stopped, is no longer marked “New” after a reload.
 - Code has colours in every theme, the same ones in an answer and wherever Flab shows the lines of a change.
 - `Ctrl+F` finds words in the conversation that you read, also in folded steps, in thoughts, in what other agents did and far above. It opens what it finds, and `Esc` leads back to where you were.
 - “Go back to here” at a message of yours takes the conversation and its files back to before it, and the words come into the field again. What was left behind is one line that opens, with “Undo” until your next message. “Go on from here in a new conversation” leaves everything as it is, and goes on in a second one with its own copy.

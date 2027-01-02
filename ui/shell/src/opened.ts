@@ -65,6 +65,26 @@ export function createOpened(kept: Kept, changed: () => void) {
     return json === null ? {} : JSON.parse(json)
   }
 
+  /**
+   * Something came to one that is on the screen. A page that is reloaded doesn't say that it leaves,
+   * so it is kept at once that this was seen.
+   */
+  function still(id: string) {
+    const look = looks.get(id)
+    if (!look || look.unread) return
+    turn = turn
+      .then(() => keep(id, new Date().toISOString()))
+      .catch(() => {})
+      .then(changed)
+  }
+
+  async function keep(id: string, at: string, all?: Opened) {
+    const newest = Object.entries({ ...(all ?? (await read())), [id]: at }).sort(([, a], [, b]) =>
+      b.localeCompare(a),
+    )
+    await kept.save(...place, JSON.stringify(Object.fromEntries(newest.slice(0, mostOpened))))
+  }
+
   function saw(id: string, isOn: boolean) {
     const at = new Date().toISOString()
     const look = looks.get(id)
@@ -79,10 +99,7 @@ export function createOpened(kept: Kept, changed: () => void) {
         if (isNew && now?.began === at) now.before = all[id]
         // They said that they haven't read it, while they had it open. So leaving it says nothing.
         if (!isOn && look?.unread) return
-        const newest = Object.entries({ ...all, [id]: at }).sort(([, a], [, b]) =>
-          b.localeCompare(a),
-        )
-        await kept.save(...place, JSON.stringify(Object.fromEntries(newest.slice(0, mostOpened))))
+        await keep(id, at, all)
       })
       // Then it shows as not opened, which only shows it once more.
       .catch(() => {})
@@ -117,5 +134,5 @@ export function createOpened(kept: Kept, changed: () => void) {
     return { opened, on, since }
   }
 
-  return { read, saw, unread, looked }
+  return { read, saw, still, unread, looked }
 }

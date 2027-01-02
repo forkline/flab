@@ -3,7 +3,17 @@ import type { Page } from '@playwright/test'
 import { allowClipboard, slot } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { Bench, type Step } from './bench.ts'
-import { ended, letItAsk, openTalk, press, ran, strip, talk, write } from './talking.ts'
+import {
+  ended,
+  letItAsk,
+  openList,
+  openTalk,
+  press,
+  ran,
+  strip,
+  talk,
+  write,
+} from './talking.ts'
 
 const step = (page: Page, name: string) => talk(page).getByRole('article').filter({ hasText: name })
 const line = (page: Page, name: string | RegExp) => talk(page).getByRole('button', { name })
@@ -100,6 +110,23 @@ test('code breaks its lines while the change is open beside it and leaves no roo
   await expect(button).toHaveAttribute('aria-pressed', 'true')
   await button.click()
   await expect.poll(isCut).toBe(true)
+})
+
+test('what came while the person looked isn’t new after a reload', async ({ page, create }) => {
+  const bench = await create({ talk: [[{ say: 'It is.' }, Bench.until('never')]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Is it so?')
+  await expect(talk(page).getByText('It is.')).toBeVisible()
+  await strip(page).getByRole('button', { name: 'Stop' }).click()
+  await ended(bench, 1)
+  await openList(page)
+  const row = slot(page, 'Conversations').locator('[data-id]').first()
+  await expect(row).toContainText('Is it so?')
+  await page.waitForTimeout(500)
+  await page.reload()
+  await expect(row).toContainText('Is it so?')
+  await expect(row).not.toContainText('New')
 })
 
 test('a name leads to the change also if what the turn changed is kept after it ended', async ({
