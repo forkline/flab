@@ -117,9 +117,10 @@ pub use along::{Along, LeftOut, NewAlong, cards};
 pub use attention::{Attended, Attention, Done, Fact, Later};
 pub use branches::{Look, NewLook, NewOf, TicketOf};
 pub use conversations::{
-    ChangeConversation, Conversation, ConversationFilter, ConversationSummary, Conversations,
-    Details, EngineAbout, Engines, Named, NewBranch, NewConversation, NewMessage, NewPlace, Reply,
-    RepositoryStarts, Stop, Stopping, Waiting, Where, may_talk, state_name,
+    BeginsElsewhere, BeginsHere, ChangeConversation, Conversation, ConversationFilter,
+    ConversationSummary, Conversations, Details, EngineAbout, Engines, Named, NewBranch,
+    NewConversation, NewMessage, NewPlace, Reply, RepositoryStarts, Stop, Stopping, Waiting, Where,
+    may_talk, state_name,
 };
 pub use day::{Day, DayFile};
 pub use definition_guide::DEFINITIONS;

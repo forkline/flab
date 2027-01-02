@@ -533,11 +533,21 @@ fn a_start_that_came_to_nothing_stays_until_it_runs_or_is_put_away() {
 
 #[test]
 fn by_hand_it_says_how_the_engine_asked_the_last_time() {
+    says_how_it_asked(
+        "acceptEdits",
+        &json!("files"),
+        "Changes files without asking",
+    );
+    let silent = "Unknown how much it asks (its mode “Plan”)";
+    says_how_it_asked("plan", &Value::Null, silent);
+}
+
+fn says_how_it_asked(mode: &str, asks: &Value, words: &str) {
     let bench = set_up(&say_done());
     let flab = std::path::Path::new(env!("CARGO_BIN_EXE_flab"));
     let claude = flab.with_file_name("examples").join("fake-claude");
     let turn = json!([{"say": "Done."}]);
-    let script = json!({"mode": "acceptEdits", "turns": [turn, turn]});
+    let script = json!({"mode": mode, "turns": [turn, turn]});
     bench.write("claude/script.json", &script.to_string());
     bench.change_settings(|settings| {
         let script = format!("FAKE_CLAUDE={}", bench.path("claude").display());
@@ -555,10 +565,7 @@ fn by_hand_it_says_how_the_engine_asked_the_last_time() {
     });
     bench.write("home/data/flab/automations/eod.json", &own.to_string());
     let (_, day) = page.get("/api/end-of-day", None);
-    assert_eq!(day["last_mode"]["asks"], "files", "{day}");
+    assert_eq!(&day["last_mode"]["asks"], asks, "{day}");
     let said = bench.flab(&["eod"]);
-    assert!(
-        said.contains("Last time: Changes files without asking."),
-        "{said}"
-    );
+    assert!(said.contains(&format!("Last time: {words}.")), "{said}");
 }

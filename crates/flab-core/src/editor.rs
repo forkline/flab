@@ -820,6 +820,7 @@ mod tests {
                     command: vec!["fake".to_owned()],
                     model: None,
                     mode: None,
+                    shown_mode: None,
                 },
                 automation: None,
                 makes: None,

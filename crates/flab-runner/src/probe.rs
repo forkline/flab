@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use agent_client_protocol as acp;
 
-use crate::engine::{Asked, Connected, End, Engine};
+use crate::engine::{Asked, Connected, End, Engine, Keep};
+use crate::models::Spot;
 use crate::record::{Recorder, Stopped};
 use crate::rest::Live;
 use crate::{Result, at};
@@ -47,8 +48,8 @@ pub enum Why {
 }
 
 /// Tries the engine that `command` starts, in the empty folder `folder`. The inner error says why
-/// it didn't answer. With `keeps`, Flab's data folder, which models it offers is kept there, for
-/// [`crate::offered`].
+/// it didn't answer. With `keeps`, Flab's data folder, which models it offers and in which mode it
+/// begins are kept there, for [`crate::offered`].
 pub async fn try_engine(
     command: &[String],
     folder: &Path,
@@ -63,7 +64,11 @@ pub async fn try_engine(
         log: LOG.into(),
         forms: false,
         blocks: false,
-        keeps,
+        keeps: keeps.map(|data| Keep {
+            data,
+            spot: Some(&Spot::Empty),
+            mode_later: false,
+        }),
     };
     let live = Live::default();
     // Nothing is sent to it, so it has nothing to ask.

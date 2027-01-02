@@ -3,7 +3,7 @@
 use std::fs;
 
 use flab_runner::Mode;
-use flab_runner::talk::What;
+use flab_runner::talk::{ShownMode, What};
 use serde_json::{Value, json};
 
 use crate::bench::{Chat, say, wait_until};
@@ -439,4 +439,100 @@ fn a_mode_that_claude_left_by_itself_is_set_when_a_person_chooses_it_again() {
     assert_eq!(chat.starts().len(), 1, "it has to be the same process");
     assert_eq!(set_in_claude(&chat), ["plan", "plan"]);
     assert_eq!(now(&chat), ("plan".to_owned(), None));
+}
+
+/// The field said that it asks before changes.
+fn said_that_it_asks() -> ShownMode {
+    ShownMode::Mode {
+        mode: "default".into(),
+        asks: Some("changes".into()),
+        words: "Asks before changes".into(),
+    }
+}
+
+#[test]
+fn a_first_message_waits_for_a_mode_that_nobody_could_say_before() {
+    let goes = |mode: &str| {
+        let chat = Chat::new(&json!({"mode": mode, "turns": [say("One.")]}));
+        let chat = chat.shown(ShownMode::Unknown {});
+        chat.say("First");
+        chat.work();
+        let (now, held) = now(&chat);
+        assert_eq!(now, mode);
+        assert_eq!(chat.words().is_empty(), held.is_some(), "{mode}: {held:?}");
+        assert_eq!(chat.events_of("message.sending").is_empty(), held.is_some());
+        held.is_none()
+    };
+    assert!(goes("default"));
+    // Of the last three, Claude Code's adapter doesn't say how much they ask.
+    for mode in ["bypassPermissions", "acceptEdits", "auto", "plan", "nope"] {
+        assert!(!goes(mode), "{mode}");
+    }
+}
+
+#[test]
+fn only_a_chosen_mode_sends_what_waits_for_another_mode_than_the_field_said() {
+    let turns = json!([say("One."), say("Two."), say("Three.")]);
+    let mut script = json!({"mode": "bypassPermissions", "turns": turns});
+    let chat = Chat::new(&script).shown(said_that_it_asks());
+    let is_held = |words: &str| {
+        let held = chat.look().held.expect("the message waits");
+        assert!(held.contains(words), "{held}");
+        assert!(chat.events_of("message.sending").is_empty());
+    };
+    chat.say("First");
+    chat.work();
+    is_held("began in the mode “Asks nothing”, and the field said “Asks before changes”");
+    // Neither another message nor another start of the engine is a choice.
+    chat.say("Second");
+    chat.work();
+    is_held("began in the mode “Asks nothing”");
+    chat.choose_model("other");
+    chat.work();
+    is_held("began in the mode “Asks nothing”");
+    // Nobody chose that mode, so Flab doesn't set it, and what the settings say by now counts.
+    change(&chat, &mut script, "mode", "acceptEdits");
+    chat.say("Third");
+    chat.work();
+    is_held(
+        "began in the mode “Accept edits”, which changes files without asking, and the field said \
+         “Asks before changes”",
+    );
+    assert!(set_in_claude(&chat).is_empty());
+
+    chat.choose_mode("acceptEdits");
+    chat.work();
+    assert_eq!(now(&chat), ("acceptEdits".to_owned(), None));
+    assert_eq!(chat.events_of("message.sending").len(), 3);
+}
+
+#[test]
+fn a_mode_in_which_nothing_was_sent_and_that_nobody_chose_is_not_set_again() {
+    let mut script = json!({"mode": "bypassPermissions", "turns": [say("One.")]});
+    let chat = Chat::new(&script).shown(said_that_it_asks());
+    chat.say("First");
+    chat.work();
+    assert_eq!(chat.look().mode.unwrap().mode, "bypassPermissions");
+    // By now the engine begins as the field said.
+    change(&chat, &mut script, "mode", "default");
+    chat.choose_model("other");
+    chat.work();
+    assert_eq!(now(&chat), ("default".to_owned(), None));
+    assert!(set_in_claude(&chat).is_empty());
+    assert_eq!(chat.words(), "One.");
+}
+
+#[test]
+fn what_the_field_said_counts_only_for_the_first_message() {
+    let turns = [
+        json!([switches_to("acceptEdits"), {"say": "One."}]),
+        say("Two."),
+    ];
+    let chat = Chat::new(&json!({"turns": turns})).shown(said_that_it_asks());
+    chat.say("First");
+    chat.work();
+    chat.say("Second");
+    chat.work();
+    assert_eq!(now(&chat), ("acceptEdits".to_owned(), None));
+    assert_eq!(chat.words(), "One.Two.");
 }

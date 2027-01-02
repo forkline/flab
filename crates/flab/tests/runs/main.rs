@@ -19,6 +19,7 @@ mod end_of_day;
 mod engine_tools;
 mod factories;
 mod finding;
+mod first_mode;
 mod flab_place;
 mod goals;
 mod history;

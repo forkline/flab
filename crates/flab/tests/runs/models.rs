@@ -54,7 +54,7 @@ fn talk(server: &Server, key: &str, more: Value) -> Value {
     settled(server, &conversation)
 }
 
-fn settled(server: &Server, conversation: &str) -> Value {
+pub fn settled(server: &Server, conversation: &str) -> Value {
     let mut last = Value::Null;
     wait_until("an answer or a reason", || {
         last = server.get(&format!("/api/conversations/{conversation}"));

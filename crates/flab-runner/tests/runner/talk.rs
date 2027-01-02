@@ -43,6 +43,7 @@ impl Chat {
                 command,
                 model: model.map(str::to_owned),
                 mode: None,
+                shown_mode: None,
             },
         };
         talk::create(&bench.run_dir(), &about).unwrap();

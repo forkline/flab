@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use anyhow::bail;
 use flab_core::{Core, EndOfDay, Finish, FinishState, Own, OwnPlace};
 use flab_runner::asker::Asker;
+use flab_runner::in_quotes;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use tokio::sync::oneshot;
@@ -134,7 +135,12 @@ async fn say_what(core: &Core, own: &Own, about: &EndOfDay) -> anyhow::Result<()
             Some("changes") => "Asks before changes".to_owned(),
             Some("files") => "Changes files without asking".to_owned(),
             Some("never") => "Never asks".to_owned(),
-            _ => text::plain(mode.name.as_deref().unwrap_or(&mode.mode)),
+            // Words of the engine, which could read like one of these.
+            _ => {
+                let name = text::plain(mode.name.as_deref().unwrap_or(&mode.mode));
+                let name = in_quotes(&name, 100);
+                format!("Unknown how much it asks (its mode “{name}”)")
+            }
         };
         print(&format!("Last time: {asks}.\n"))?;
     }

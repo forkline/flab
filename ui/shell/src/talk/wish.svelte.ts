@@ -2,6 +2,7 @@
 import { SvelteSet } from 'svelte/reactivity'
 import { Checks } from './checks.svelte.ts'
 import { type EngineShown, shownAs } from './engines.ts'
+import { ownModeOf } from './mode.ts'
 import { FLAB } from './set-up.ts'
 import type { Described, EngineAbout, NewPlace, Talks, Where } from './source.ts'
 
@@ -88,9 +89,16 @@ export class Wish {
     return this.about[this.engine]?.missing
   }
 
-  /** What the engine could be asked for when it last ran. */
-  get modes() {
-    return this.about[this.engine]?.modes ?? []
+  /** The mode of the engine's own settings where the message would go, as far as Flab knows it. */
+  ownMode(product: string) {
+    const about = this.about[this.engine]
+    return ownModeOf(this.engine, about, this.type(product), this.where)
+  }
+
+  /** What the engine could be asked for when it last began there. */
+  modes(product: string) {
+    const { begins } = this.ownMode(product)
+    return (begins ? begins.modes : this.about[this.engine]?.modes) ?? []
   }
 
   /** Empty for the one of the engine's own settings. A mode of one engine is never another's. */
@@ -172,7 +180,7 @@ export class Wish {
     }
   }
 
-  /** Changes when a message would go somewhere else. */
+  /** Changes when a message would go somewhere else, not when Flab learns how an engine begins. */
   sign(product: string) {
     return JSON.stringify([product, this.place(product), this.engine, this.model, this.mode])
   }

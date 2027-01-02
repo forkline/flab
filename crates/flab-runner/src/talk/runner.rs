@@ -25,11 +25,12 @@ use super::state::{Answer, Closing, Talk};
 use super::wide::Wide;
 use crate::access::{self, Access, Server};
 use crate::engine::{
-    self, Asked, Connected, Deletion, End, Engine, NoSession, Session, TurnEnd, Wanted, internal,
+    self, Asked, Connected, Deletion, End, Engine, Keep, NoSession, Session, TurnEnd, Wanted,
+    internal,
 };
 use crate::git::checkout::{self, Copied};
 use crate::harness::{ENGINE_ENDED, by_command};
-use crate::models;
+use crate::models::{self, Spot};
 use crate::record::{self, Event, Mode, Recorder, Settled, Stopped};
 use crate::rest::Live;
 use crate::run::{Branch, Content, Leave, leave_branch, short_name};
@@ -527,6 +528,7 @@ impl<'a> Runner<'a> {
         // Only for a conversation of Flab, whose folder is in its data folder.
         let data = self.context.server.as_ref();
         let data = data.and_then(|_| models::data_of(&self.dir).map(Path::to_owned));
+        let spot = Spot::from(&self.talk.about.place);
         let engine = Engine {
             recorder: &recorder,
             command: &command,
@@ -534,7 +536,11 @@ impl<'a> Runner<'a> {
             log: PathBuf::from(format!("engine/{}.log", self.talk.engines + 1)),
             forms: true,
             blocks,
-            keeps: data.as_deref(),
+            keeps: data.as_deref().map(|data| Keep {
+                data,
+                spot: Some(&spot),
+                mode_later: true,
+            }),
         };
         let live = Live::default();
         let turn = self.talk.turn();
@@ -608,7 +614,7 @@ impl<'a> Runner<'a> {
         asked: &mut UnboundedReceiver<Asked>,
     ) -> acp::Result<Why> {
         let session = self.talk.session().map(str::to_owned);
-        let had_mode = self.talk.mode().is_some();
+        let had_mode = self.talk.mode().is_some() && !self.talk.takes_own_mode();
         let opened = {
             let mut opening = std::pin::pin!(engine.open(session.as_deref(), had_mode, access));
             loop {
@@ -639,6 +645,10 @@ impl<'a> Runner<'a> {
         };
         session.learn_to_ask().await;
         let needed_model = self.needs_model(&session);
+        // Before one that somebody chose is set. With another model it is known after that is set.
+        if !needed_model {
+            session.keep_mode();
+        }
         if let Some(why) = self.restore_mode(&session).await? {
             return Ok(Why::Held(why));
         }
@@ -655,9 +665,13 @@ impl<'a> Runner<'a> {
     /// A resumed session can start in the mode of the engine's settings, so the conversation's
     /// is set again, also one that never asks: the person chose it for this conversation. If the
     /// engine doesn't take it, this says why: the conversation keeps its mode, and nothing goes out
-    /// in the other one until the person chooses.
+    /// in the other one until the person chooses. One that nobody chose and in which no message went
+    /// out isn't set: the engine begins in its own, and the message waits if the person read about
+    /// another one.
     async fn restore_mode(&mut self, session: &Session<'_>) -> acp::Result<Option<String>> {
-        if let Some(had) = self.talk.mode().cloned()
+        let takes_own = self.talk.takes_own_mode();
+        if !takes_own
+            && let Some(had) = self.talk.mode().cloned()
             && session.mode().is_some_and(|now| now.mode != had.mode)
         {
             // The one that a person chose since is set before the next message, and until then the
@@ -667,6 +681,7 @@ impl<'a> Runner<'a> {
                 return Ok(None);
             }
             let name = had.name.as_deref().unwrap_or(&had.mode);
+            let name = models::in_quotes(name, 100);
             let refused = format!("the engine doesn't go back to the mode “{name}”");
             let why = self.enter_mode(session, &had.mode, &refused).await?;
             if why.is_some() {
@@ -674,9 +689,10 @@ impl<'a> Runner<'a> {
                 return Ok(why);
             }
         }
-        if let Some(mode) = session.mode() {
+        let mode = session.mode();
+        if mode.is_some() || (takes_own && self.talk.mode().is_some()) {
             self.record(Event::ModeSet {
-                mode: Some(mode),
+                mode,
                 modes: session.modes(),
                 chosen: None,
             })
@@ -793,11 +809,12 @@ impl<'a> Runner<'a> {
         session: &Session<'_>,
         mode: Option<&str>,
     ) -> acp::Result<Option<String>> {
+        let name = models::in_quotes(mode.unwrap_or_default(), 100);
         for _ in 0..2 {
             if let Some(mode) = mode
                 && !session.is_in(mode)
             {
-                let refused = format!("the engine doesn't take the mode “{mode}”");
+                let refused = format!("the engine doesn't take the mode “{name}”");
                 let why = self.enter_mode(session, mode, &refused).await?;
                 if why.is_some() {
                     return Ok(why);
@@ -812,8 +829,8 @@ impl<'a> Runner<'a> {
             }
         }
         let mode = mode.filter(|mode| !session.is_in(mode));
-        Ok(mode.map(|mode| {
-            format!("the engine doesn't take the mode “{mode}” (it has none with the chosen model)")
+        Ok(mode.map(|_| {
+            format!("the engine doesn't take the mode “{name}” (it has none with the chosen model)")
         }))
     }
 
@@ -1089,6 +1106,9 @@ impl<'a> Runner<'a> {
         if !self.take_choices(session).await? {
             return Ok(Next::Nothing);
         }
+        if self.talk.takes_own_mode() {
+            session.keep_mode();
+        }
         // OpenCode doesn't pass on the main agent's words if a message comes while it goes on by
         // itself. See `docs/experiments/0028-writing-while-agents-work.md`.
         match timeout(PATIENCE, session.works()).await {
@@ -1105,6 +1125,13 @@ impl<'a> Runner<'a> {
         if session.is_closed() {
             // It certainly doesn't arrive, so it must not look as if it had been sent.
             return Err(closed());
+        }
+
+        let (mode, modes) = (session.mode(), session.modes());
+        if let Some(why) = self.talk.unexpected(mode.as_ref(), &modes) {
+            let lines = self.talk.lines();
+            self.hold(&why, lines).map_err(internal)?;
+            return Ok(Next::Nothing);
         }
 
         let _pen = Pen::take(&self.dir).map_err(internal)?;
@@ -1274,6 +1301,7 @@ mod tests {
                 command: vec!["x".into()],
                 model: None,
                 mode: None,
+                shown_mode: None,
             },
         };
         create(&dir, &about).unwrap();

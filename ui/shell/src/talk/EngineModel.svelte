@@ -19,7 +19,8 @@ import Commands from './Commands.svelte'
 import { type ContextUse, contextOf } from './context.ts'
 import EngineRow from './EngineRow.svelte'
 import type { EngineShown } from './engines.ts'
-import type { Mode } from './source.ts'
+import { plainly, saysHowMuch, shortly, sureness, unsaid, wordsOf } from './mode.ts'
+import type { Mode, ShownMode } from './source.ts'
 
 interface Going {
   /** The one that its engine uses now. */
@@ -54,14 +55,21 @@ interface Props {
   onEngine(name: string): void
   /** Empty for the usual one, or else the engine’s own. Only before the first message. */
   onModel(value: string): void
-  /**
-   * What the engine offers, and the one that it said for this conversation. Before that, nobody knows
-   * which one it is: its settings can say another one for each folder.
-   */
+  /** What the engine offers, and the one that it said for this conversation. */
   modes: Mode[]
   mode: Mode | undefined
+  /** Before that: the one of its settings, as far as Flab knows it. */
+  shownMode: ShownMode | undefined
+  /** That is how it began in this place, and not only in another one. */
+  isHere: boolean
   /** The one that a person chose and the engine doesn’t use yet. */
   chosenMode: string | undefined
+  /** A message waits, and another mode alone doesn’t send it. */
+  isHeld: boolean
+  /** A message goes as soon as the engine has started, also in a mode that a key only passed by. */
+  isStarting: boolean
+  /** A message is on its way to Flab, with the mode that the field said. */
+  isSending: boolean
   onMode(mode: string): void
   /** It opens, so what is known of the models and the engines is read anew. */
   onOpen(): void
@@ -84,7 +92,12 @@ const {
   onModel,
   modes,
   mode,
+  shownMode,
+  isHere,
   chosenMode,
+  isHeld,
+  isStarting,
+  isSending,
   onMode,
   onOpen,
   onAsk,
@@ -105,15 +118,33 @@ const what = $derived(
   ),
 )
 const ofSettings = 'As in its settings'
-/** The mode too, unless it is the one that asks before changes, or nobody knows how much it asks. */
+/** The mode that counts, if somebody chose it or the engine said it. */
+const counting = $derived(
+  chosenMode
+    ? ([...modes, mode].find((one) => one?.mode === chosenMode) ?? { mode: chosenMode })
+    : conversation
+      ? mode
+      : undefined,
+)
+/** Only a conversation that is there leaves out the one that asks before changes. */
 const how = $derived.by(() => {
-  if (!modes.some(({ asks }) => asks)) return ''
-  if (!chosenMode && !mode) return ofSettings
-  const counting = chosenMode
-    ? (modes.find((one) => one.mode === chosenMode) ?? { mode: chosenMode })
-    : mode
-  if (!counting || counting.asks === 'changes') return ''
-  return visibly(counting.name ?? counting.mode)
+  if (counting) return conversation && counting.asks === 'changes' ? '' : plainly(counting)
+  return shownMode ? wordsOf(shownMode) : ''
+})
+/** Where there is little room, without the name that the engine gives such a mode. The list has it. */
+const briefly = $derived(how.startsWith(unsaid) ? unsaid : how)
+/** What else there is to know about it. */
+const notes = $derived.by(() => {
+  return [
+    !conversation && !counting && shownMode && sureness(visibly(title), shownMode, isHere),
+    counting &&
+      !saysHowMuch(counting) &&
+      `${visibly(title)} doesn’t say how much it asks in this mode.`,
+    isStarting &&
+      modes.length > 1 &&
+      `You can choose a mode as soon as ${visibly(title)} has started. To choose before that, take the message back.`,
+    isHeld && modes.length > 1 && 'Your message still waits. The button beside it sends it.',
+  ].filter((one) => typeof one === 'string')
 })
 /** The mode that counts, if the engine doesn’t offer it now. It is shown, and can’t be chosen. */
 const gone = $derived.by(() => {
@@ -173,7 +204,11 @@ export async function show() {
   // A finger would get the keyboard of the screen over the list.
   if (matchMedia('(pointer: coarse)').matches) panel?.focus()
   else search?.focus()
-  void list?.goToChosen()
+  await list?.goToChosen()
+  // Only the models go to the chosen one. The rest begins at its top, if that shows what has the focus.
+  if (!panel) return
+  panel.scrollTop = 0
+  if (document.activeElement === search) search?.scrollIntoView({ block: 'nearest' })
 }
 
 function close(back = false) {
@@ -256,8 +291,8 @@ $effect(() => {
     }}
   >
     <span class="words">Engine and model: </span>
-    <span class="what">{#if loading}Loading…{:else}<span class="engine-name">{before}</span>{what.slice(before.length)}{/if}</span>
-    {#if how && !loading}<span class="how"><span aria-hidden="true">·</span> {how}</span>{/if}
+    <span class={['what', !before && how && 'alone']}>{#if loading}Loading…{:else}<span class="engine-name">{before}</span>{what.slice(before.length)}{/if}</span>
+    {#if how && !loading}<span class="how"><span class="dot">·</span> {briefly}<span class="its">{how.slice(briefly.length)}</span></span>{/if}
     <span class="arrow" aria-hidden="true"></span>
   </button>
   {#if open}
@@ -351,9 +386,12 @@ $effect(() => {
           <span>Mode</span>
           <select
             value={chosenMode ?? (conversation && mode?.mode) ?? ''}
+            disabled={isStarting || isSending}
             onchange={(event) => onMode(event.currentTarget.value)}
           >
-            {#if !conversation || (!mode && !chosenMode)}<option value="">{ofSettings}</option>{/if}
+            {#if !conversation || (!mode && !chosenMode)}
+              <option value="">{ofSettings}{shownMode ? `: ${shortly(shownMode)}` : ''}</option>
+            {/if}
             {#if gone}
               <option value={gone.mode} disabled>
                 {visibly(gone.name ?? gone.mode)}, not offered now
@@ -368,7 +406,10 @@ $effect(() => {
             {/each}
           </select>
         </label>
+      {:else if !conversation && shownMode}
+        <p class="mode said"><span>Mode</span> <span>{ofSettings}: {shortly(shownMode)}</span></p>
       {/if}
+      {#each notes as note (note)}<p class="note small quiet">{note}</p>{/each}
       {#if onAsk}<ModelsAsked engine={title} {known} {onAsk} />{/if}
       {#if conversation && conversation.commands.length > 0}
         <Commands
@@ -414,9 +455,74 @@ $effect(() => {
     box-shadow: none;
   }
 
+  /* The name of a model gives way, and this doesn’t: it takes a second line before it is cut. */
+  .how {
+    display: -webkit-box;
+    overflow: hidden;
+    flex: none;
+    max-width: calc(100% - 18px);
+    margin-left: -4px;
+    line-height: round(1.25em, 1px);
+    text-align: start;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  /* The name of the model says more than what the engine calls a mode. */
+  @container strip (width < 640px) {
+    .its {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+  }
+
   /* Before a dot that would stand alone. A screen reader still gets it. */
   @container strip (width < 460px) {
     .engine-name {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+
+    /* The name stands above the words of the mode, so each has all of the room between the buttons. */
+    .choice {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-content: center;
+      gap: 0 8px;
+      text-align: start;
+    }
+
+    .how {
+      grid-column: 1;
+      max-width: none;
+      margin-left: 0;
+    }
+
+    .how .dot {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+
+    .arrow {
+      grid-row: 1 / span 2;
+      grid-column: 2;
+    }
+  }
+
+  /* No room for the engine and the mode. The engine is in the list, and a screen reader gets it. */
+  @container strip (width < 340px) {
+    .what.alone {
       position: absolute;
       overflow: hidden;
       width: 1px;
@@ -438,18 +544,9 @@ $effect(() => {
 
   .what {
     overflow: hidden;
-    flex: 0 1000 auto;
-    min-width: 0;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* A long name of a model gives way before it does. */
-  .how {
-    overflow: hidden;
     flex: 0 1 auto;
     min-width: 0;
-    margin-left: -4px;
+    line-height: round(1.25em, 1px);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -480,6 +577,8 @@ $effect(() => {
     margin: 0;
     padding: 8px;
     overflow: auto;
+    /* What has the focus isn't left where the list fades. */
+    scroll-padding-bottom: 40px;
     border: 1px solid var(--flab-line);
     border-radius: calc(var(--flab-shape-item) + 2px);
     background: var(--flab-panel);
@@ -490,6 +589,41 @@ $effect(() => {
 
   .panel:popover-open {
     display: flex;
+  }
+
+  /*
+   * It fades while there is more below, such as the mode in a low window. Over the content, because a
+   * mask would take the shadow and the ring of the focus too.
+   */
+  @supports (animation-timeline: scroll()) {
+    .panel::after {
+      content: '';
+      position: sticky;
+      z-index: 1;
+      bottom: -8px;
+      flex: none;
+      height: 40px;
+      /* With the gap before it, so that it takes no room. */
+      margin-top: -46px;
+      background: linear-gradient(transparent, var(--flab-panel));
+      opacity: 0;
+      pointer-events: none;
+      animation: more 1ms linear;
+      animation-timeline: scroll(nearest);
+      /* A browser can stop a part of a pixel before the end. */
+      animation-range: calc(100% - 3px) calc(100% - 1px);
+      animation-fill-mode: both;
+    }
+  }
+
+  @keyframes more {
+    from {
+      opacity: 1;
+    }
+
+    to {
+      opacity: 0;
+    }
   }
 
   .panel > :global(*) {
@@ -540,8 +674,12 @@ $effect(() => {
     cursor: default;
   }
 
+  /* An even size in an even line, so that it stands on whole pixels and a list that scrolls to it shows
+     all of it. */
   .engine input {
     flex: none;
+    width: 14px;
+    height: 14px;
     margin: 0;
     accent-color: var(--flab-accent-fill);
   }
@@ -563,24 +701,41 @@ $effect(() => {
     margin: 0;
   }
 
+  /* The words of a mode take a line of their own before they are cut. */
   .mode {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 2px 12px;
     padding: 6px 0 0 10px;
     border-top: 1px solid var(--flab-line);
+  }
+
+  .mode.said {
+    padding-right: 10px;
+    text-align: end;
+  }
+
+  .note {
+    padding: 0 10px;
   }
 
   .mode select {
     flex: 0 1 auto;
     min-width: 0;
     min-height: 34px;
-    max-width: 75%;
+    max-width: 100%;
     border: 0;
     background: var(--flab-quiet);
     color: inherit;
     font: inherit;
+  }
+
+  .mode select:disabled {
+    color: var(--flab-text-quiet);
+    cursor: default;
+    opacity: 1;
   }
 
   @media (pointer: coarse) {

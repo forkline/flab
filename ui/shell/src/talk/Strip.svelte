@@ -31,6 +31,7 @@ import LargePicture from './LargePicture.svelte'
 import lookPrompt from './look.md?raw'
 import Made from './Made.svelte'
 import type { Making } from './making.ts'
+import { ownModeOf, sendsIn, shownOf } from './mode.ts'
 import NewTalk from './NewTalk.svelte'
 import NewWhere from './NewWhere.svelte'
 import NextStep from './NextStep.svelte'
@@ -41,12 +42,32 @@ import RenameForm from './RenameForm.svelte'
 import ShownTools from './ShownTools.svelte'
 import type { TalkServices } from './services.ts'
 import { FLAB, type SetUp, titleOf, wordsFor } from './set-up.ts'
-import type { Answer, Card, How, InCopy, Picture, TakenBack, Talked } from './source.ts'
+import type {
+  Answer,
+  Card,
+  How,
+  InCopy,
+  Picture,
+  ShownMode,
+  TakenBack,
+  Talked,
+} from './source.ts'
 import type { TalkAbout } from './talk-about.ts'
 import WaitingPictures from './WaitingPictures.svelte'
 import WorkOnForm from './WorkOnForm.svelte'
 import { Wish } from './wish.svelte.ts'
-import { hasTurn, helpFor, reasonOf, refusesModel, saysNothing, statusOf, unreadOf, works } from './words.ts'
+import {
+  beganOtherwise,
+  hasJustSaid,
+  hasTurn,
+  helpFor,
+  reasonOf,
+  refusesModel,
+  saysNothing,
+  statusOf,
+  unreadOf,
+  works,
+} from './words.ts'
 
 interface Props {
   /** For the ids of elements. The field has this one itself. */
@@ -195,6 +216,14 @@ const known = $derived(models?.of(engine) ?? noModels)
 let choosing = $state(false)
 let chooser = $state<EngineModel>()
 const refused = $derived(waiting.length > 0 && refusesModel(talk?.held))
+/** The field said something else about the mode in which the engine began. */
+const surprises = $derived(waiting.length > 0 && beganOtherwise(talk?.held))
+/** What the field says while the engine hasn’t said a mode of this conversation. */
+const shownMode = $derived.by((): ShownMode | undefined => {
+  if (!conversation) return shownOf(wish.ownMode(product))
+  if (!talk?.shown_mode || talk.mode) return
+  return talk.turn || hasJustSaid(talk.held) ? { type: 'none' } : talk.shown_mode
+})
 
 /** From which message on another model counts, while the engine still has the one before. */
 const fromNext = $derived.by(() => {
@@ -204,15 +233,55 @@ const fromNext = $derived.by(() => {
   const from = waiting.length > 0 ? 'the message that waits' : 'your next message'
   return `From ${from} on: ${next}.${isWorking ? ` This turn goes on with ${now}.` : ''}`
 })
+/** A message that couldn’t go. Another mode or model would try it again at once. */
+const isHeld = $derived(Boolean(talk?.held && !talk.lost && waiting.length > 0))
+/**
+ * The mode that was chosen while it waits, and the model that was chosen after it. An arrow key on the
+ * closed list can already choose a mode, so Flab hears both only with a press: on the button that names
+ * the mode, or on “Send”.
+ */
+let picked = $state<{ id: string; mode: string; model?: string | undefined }>()
+const pickedMode = $derived(isHeld && picked?.id === conversation?.id ? picked?.mode : undefined)
+const pickedModel = $derived(pickedMode && picked?.model)
+/** The model that counts for the next message. Empty for the one that the engine has. */
+const nextModel = $derived(pickedModel ?? talk?.chosen_model)
 /** Another model has another size, which nobody knows before it answers. */
-const context = $derived(
-  !talk?.chosen_model || talk.chosen_model === talk.model ? talk?.usage.context : undefined,
-)
+const context = $derived(!nextModel || nextModel === talk?.model ? talk?.usage.context : undefined)
 const isOld = $derived(talk !== undefined && isOldIn(talk))
+/** The same, as Flab hears it. */
+const pickedBoth = $derived(
+  pickedMode && { mode: pickedMode, ...(pickedModel && { model: pickedModel }) },
+)
+$effect(() => {
+  if (!isHeld) picked = undefined
+})
+/** It changes when somebody chooses something else, and when Flab has what was picked. */
+const choiceSign = $derived(JSON.stringify([talk?.chosen_model, talk?.chosen_mode, pickedBoth]))
+/** The engine doesn’t take the model that would go with it. */
+const needsModel = $derived(refused && !pickedModel)
+/** The one in which the button sends what waits: the chosen one, or the one in which it began. */
+const sendMode = $derived(
+  pickedMode
+    ? (talk?.opened?.modes?.find(({ mode }) => mode === pickedMode) ?? { mode: pickedMode })
+    : surprises
+      ? talk?.mode
+      : undefined,
+)
 
 function chooseMode(mode: string) {
-  if (conversation) return change({ mode })
-  wish.mode = mode
+  if (!conversation) wish.mode = mode
+  else if (isHeld) picked = { id: conversation.id, mode, model: pickedModel }
+  else void change({ mode })
+}
+
+async function sendInMode(event: MouseEvent) {
+  if (choosing || !sendMode || !asks.allows(event)) return
+  const button = event.currentTarget
+  if (!(await change(pickedBoth || { mode: sendMode.mode }))) return
+  // The button is gone, and a second “Enter” isn’t meant for what stands in the field.
+  sends.touch()
+  const at = document.activeElement
+  if (at === button || at === document.body) focusField()
 }
 
 async function chooseModel(model: string) {
@@ -220,19 +289,22 @@ async function chooseModel(model: string) {
     wish.model = model
     return
   }
-  await change({ model })
+  if (pickedMode) picked = { id: conversation.id, mode: pickedMode, model }
+  else await change({ model })
 }
 
-async function change(wanted: { model: string } | { mode: string }) {
-  if (!conversation) return
+/** Whether Flab has it. */
+async function change(wanted: { model?: string; mode?: string }) {
+  if (!conversation) return false
   const { id } = conversation
   choosing = true
   report(id)
   const result = await talks.change(id, wanted)
   choosing = false
   if (result.result === 'done') {
+    if (wanted.mode) picked = undefined
     if (conversation?.id === id) written = result.conversation
-    return
+    return true
   }
   report(
     id,
@@ -240,6 +312,7 @@ async function change(wanted: { model: string } | { mode: string }) {
       ? visibly(result.reason)
       : 'Flab didn’t answer, so nobody knows whether it has what you chose. The field says what counts.',
   )
+  return false
 }
 
 // The choices of a new one. A message is never sent with one that the person couldn't see.
@@ -655,6 +728,7 @@ const askSign = $derived(
     // “Stop and send” ends this turn, and no other.
     waiting.length > 0 && [isWorking, isRunning, talk?.turn],
     allowed.map(({ answer }) => answer),
+    sendMode && [talk?.held, sendMode, pickedModel, waiting.length],
     inCopy,
     talk?.tools?.map(({ name, revision }) => [name, revision]),
     showsAbout,
@@ -663,7 +737,10 @@ const askSign = $derived(
 const sendSign = $derived(
   JSON.stringify([
     conversation?.id,
-    conversation ? [talk?.chosen_model, talk?.chosen_mode] : wish.sign(product),
+    conversation
+      ? [nextModel, pickedMode ?? talk?.chosen_mode]
+      : // A press was for the mode that the field said then, also if nobody chose one.
+        [wish.sign(product), wish.mode || shownMode],
     conversation ? '' : services.workOn?.ref.id,
     conversation ? '' : isShown,
     cards.map(({ title, text }) => [title, text]),
@@ -887,7 +964,20 @@ function go() {
   if (instead) return void answer(instead, { answer: 'no', message: text }, text)
   if (conversation) {
     const { id } = conversation
-    outgoing = { id, text, along, shown, key, send: () => talks.write(id, text, key, along, ids) }
+    const both = pickedBoth
+    const sign = choiceSign
+    let isTold = !both
+    // The field names them, and what waits goes before these words. Sent again after no answer, it
+    // never puts them in the place of what was chosen since.
+    const send = async () => {
+      if (both && !isTold && choiceSign === sign) {
+        const told = await talks.change(id, both)
+        if (told.result !== 'done') return told
+        isTold = true
+      }
+      return talks.write(id, text, key, along, ids)
+    }
+    outgoing = { id, text, along, shown, key, send }
     return void deliver()
   }
   const place = wish.place(product)
@@ -920,7 +1010,7 @@ function go() {
     ...(inFlab && titleOf(text) && { title: titleOf(text) }),
     ...(engine && { engine }),
     ...(model && { model }),
-    ...(mode && { mode }),
+    ...(mode ? { mode } : { shown_mode: shownOf(wish.ownMode(product)) }),
     ...(work && { works_on: work }),
     ...(making && { makes: { ...(making.tool && { tool: making.tool }) } }),
     ...(making?.workspace && { workspace: { name: making.workspace } }),
@@ -1283,7 +1373,9 @@ async function takeBack(event: MouseEvent, message: Pick<TakenBack, 'id'>) {
   if (!conversation || !asks.allows(event)) return
   const { id } = conversation
   report(id)
-  const result = await talks.change(id, { take_back: message.id })
+  // Nothing waits any more that a mode could send, so what was chosen counts from now on.
+  const both = waiting.length === 1 && pickedBoth
+  const result = await talks.change(id, { take_back: message.id, ...both })
   if (result.result === 'done') {
     const note = putBack(id, result.taken_back ?? [])
     if (note) report(id, note)
@@ -1322,7 +1414,23 @@ function hintFor() {
   return making?.asks ?? 'Say what to do next'
 }
 
-const help = $derived(talk?.held ? helpFor(talk.held) : undefined)
+/** Those of the conversation, to choose from, and before its first session those that the engine last had. */
+const modes = $derived.by(() => {
+  const { opened, turn, held } = talk ?? {}
+  if (opened?.modes) return opened.modes
+  // An engine without modes leaves no `opened`.
+  if (hasJustSaid(held) || (turn && !opened)) return []
+  const about = wish.about[engine]
+  // The record of an older Flab has the mode alone.
+  if (opened) return about?.modes ?? []
+  return about?.modes ?? ownModeOf(engine, about, undefined, undefined).begins?.modes ?? []
+})
+const help = $derived.by(() => {
+  if (!talk?.held) return
+  const says = helpFor(talk.held, modes.length > 1, pickedMode !== undefined)
+  const goesToo = pickedMode && !needsModel && 'If you send another message, what waits goes too.'
+  return [says, goesToo].filter(Boolean).join(' ')
+})
 /** Where it works and how much it asks, in one line below the field. */
 const whereIs = $derived.by(() => {
   if (!talk?.place) return ''
@@ -1553,8 +1661,17 @@ $effect(() => {
                 >
                   Take back
                 </button>
-                {#if refused && index === 0}
+                {#if needsModel && index === 0}
                   <button class="main" onclick={() => void chooser?.show()}>Choose a model</button>
+                {/if}
+                {#if sendMode && index === 0}
+                  <button
+                    class={['in-mode', !needsModel && 'main']}
+                    aria-disabled={!asks.ready || choosing}
+                    onclick={sendInMode}
+                  >
+                    {sendsIn(sendMode, waiting.length)}
+                  </button>
                 {/if}
                 <!-- While the engine only starts, there is no turn that it could end. -->
                 {#if isRunning && index === 0}
@@ -1739,7 +1856,7 @@ $effect(() => {
                 ? undefined
                 : wish.engines.map((name) => wish.shown(name))}
               {known}
-              chosen={conversation ? talk?.chosen_model : wish.model || undefined}
+              chosen={conversation ? nextModel : wish.model || undefined}
               conversation={conversation
                 ? {
                     model: talk?.model,
@@ -1750,16 +1867,21 @@ $effect(() => {
                   }
                 : undefined}
               loading={conversation ? !talk || !(wish.learned || wish.unlearned) : !hasEngine}
-              {refused}
+              refused={needsModel}
               closeOn={`${draftId} ${questions}`}
               refuses={guard.refuses}
               onEngine={(name) => {
                 wish.engine = name
               }}
               onModel={chooseModel}
-              modes={(conversation && talk?.opened?.modes) || (wish.about[engine]?.modes ?? [])}
+              modes={conversation ? modes : wish.modes(product)}
+              {shownMode}
+              isHere={!conversation && wish.ownMode(product).isHere}
               mode={conversation ? talk?.mode : undefined}
-              chosenMode={(conversation ? talk?.chosen_mode : wish.mode) || undefined}
+              chosenMode={(conversation ? (pickedMode ?? talk?.chosen_mode) : wish.mode) || undefined}
+              isHeld={sendMode !== undefined}
+              {isStarting}
+              isSending={phase === 'sending' && outgoing?.id === draftId}
               onMode={chooseMode}
               onOpen={() => {
                 void models?.read()
@@ -1768,7 +1890,7 @@ $effect(() => {
                   if (!wish.about[name]?.missing) wish.check(name)
               }}
               onAsk={models && !(conversation ? undefined : wish.missing)
-                ? () => void models.ask(engine)
+                ? () => void models.ask(engine).then(() => wish.learn())
                 : undefined}
             />
           {/if}
@@ -2134,6 +2256,21 @@ $effect(() => {
     flex: none;
     min-height: 36px;
     padding: 0 14px;
+  }
+
+  .strip .one:has(button.in-mode) > p {
+    flex-basis: 100%;
+  }
+
+  /* It has the name of a mode, which an engine chooses. */
+  .strip .one button.in-mode {
+    flex: 0 1 auto;
+    max-width: 100%;
+    padding-block: 6px;
+    line-height: 1.25;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .strip :global(.one button.main) {

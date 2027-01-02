@@ -35,7 +35,7 @@ While an agent works, 21 things were in sight in the panel besides the messages,
 
 - "My folder" in the colour of a warning, before and in a conversation
 - that Flab can't take anything back there, and can't keep two conversations apart. Who else works there stands at the choice, as a fact.
-- "Never asks", and any mark on a mode. Its name stands after the model, if it isn't the one that asks before changes.
+- "Never asks", and any mark on a mode. Its name stands after the model. In a conversation that is there, the one that asks before changes is left out.
 - "Claude Code starts 3 things of this repository" at the field. The list is where the place is chosen.
 - what the engine asks about, how it differs from another one, and its version, in the form
 - "Read it first." at words from a tool. That they are from the tool stays.

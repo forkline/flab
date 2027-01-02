@@ -2,9 +2,10 @@
 import { expect, test } from '@playwright/test'
 import { askedOf, patchOf } from '../shell/src/talk/asks.ts'
 import { formOf, valuesOf } from '../shell/src/talk/form.ts'
+import { lastModeOf, ownModeOf, sendsIn, shownOf, wordsOf } from '../shell/src/talk/mode.ts'
 import { signInOf, versionOf } from '../shell/src/talk/says.ts'
-import type { EngineCheck } from '../shell/src/talk/source.ts'
-import { nearWords } from '../shell/src/talk/words.ts'
+import type { EngineAbout, EngineCheck } from '../shell/src/talk/source.ts'
+import { helpFor, nearWords } from '../shell/src/talk/words.ts'
 import { exactly } from '../shell/src/visibly.ts'
 import { plain } from '../tool/src/blocks/log.ts'
 import { parseDiff } from '../tool/src/blocks/parse-diff.ts'
@@ -240,6 +241,94 @@ test('a step that is an operation of Flab says what it did, and never its name',
   expect(says('show_workspace')).toBe('Changed the workspace')
   expect(says('from_a_newer_flab')).toBe('Used Flab: from a newer flab')
   expect(sayOperation({ ...step, state: 'completed' })).toBeUndefined()
+})
+
+test('the mode of an engine’s settings is the one of the place, or says that it is of another', () => {
+  const begins = (mode: string, asks?: string) => ({ mode: { mode, ...(asks && { asks }) } })
+  const here = begins('ask', 'changes')
+  const folder = begins('free', 'never')
+  const engine = { title: 'One', looks_in_repository: false }
+  const about = { ...engine, begins: { last: begins('edits', 'files') } }
+  const where = {
+    repositories: ['shop'],
+    repository: 'shop',
+    folder: '/shop',
+    changed: [],
+    included: [],
+    in_folder: [],
+    begins: { one: { copy: here, folder } },
+  }
+  expect(ownModeOf('one', about, 'copy', where)).toEqual({ begins: here, isHere: true })
+  expect(ownModeOf('one', about, 'folder', where)).toEqual({ begins: folder, isHere: true })
+  expect(ownModeOf('one', about, 'empty', where)).toEqual({
+    begins: about.begins.last,
+    isHere: false,
+  })
+  // Of another engine, and what an older Flab knew.
+  expect(
+    ownModeOf('two', { ...engine, modes: [{ mode: 'ask' }] }, 'copy', where).begins,
+  ).toBeUndefined()
+
+  const words = (known: Partial<EngineAbout>) =>
+    wordsOf(shownOf(ownModeOf('two', { ...engine, ...known }, 'copy', undefined)))
+  expect(words({})).toBe('Mode not known yet')
+  expect(words({ last_mode: { mode: 'free', asks: 'never' } })).toBe('Mode not known yet')
+  expect(words({ begins: { last: {} } })).toBe('No modes')
+  expect(words({ begins: { last: begins('free', 'never') } })).toBe('Asks nothing')
+  expect(words({ begins: { last: begins('edits', 'files') } })).toBe('Changes files without asking')
+  // What the page doesn't know says nothing about asking.
+  expect(words({ begins: { last: begins('new', 'sometimes') } })).toBe(
+    'Unknown how much it asks (its mode “new”)',
+  )
+  expect(words({ begins: { last: begins('silent') } })).toBe(
+    'Unknown how much it asks (its mode “silent”)',
+  )
+})
+
+test('the name of a mode never passes for what Flab says of it', () => {
+  const said = 'Unknown how much it asks (its mode '
+  for (const name of [
+    'Asks before changes',
+    'ASKS before CHANGES',
+    'x”) Asks before changes (“y',
+  ]) {
+    const words = lastModeOf({ mode: 'odd', name }) ?? ''
+    expect(words.startsWith(`${said}“`)).toBe(true)
+    expect(words.match(/[“”]/g)).toHaveLength(2)
+    expect(sendsIn({ mode: 'odd', name }, 1)).toMatch(
+      /^Send it in “[^“”]+” \(unknown how much it asks\)$/,
+    )
+  }
+  // What can't be seen can be seen here.
+  expect(lastModeOf({ mode: 'odd', name: 'Asks\u200b' })).not.toContain('\u200b')
+  expect(lastModeOf({ mode: 'odd', name: 'Asks before changes', asks: 'never' })).toBe('Never asks')
+})
+
+test('what helps with a mode never names a list that isn’t there', () => {
+  const refused = "the engine doesn't take the mode “Plan” (it has none)"
+  expect(helpFor(refused, true, false)).toContain('Choose a mode where the model is')
+  expect(helpFor(refused, false, false)).toBe('Take it back, and begin a new conversation with it.')
+  const other = "the engine began in the mode “Plan”, and the field couldn't say it"
+  expect(helpFor(other, true, false)).toContain('choose another one where the model is')
+  expect(helpFor(other, false, false)).toBe('The button says in which mode it goes.')
+})
+
+test('the button names the mode in which it sends what waits, and how much it asks', () => {
+  const free = { mode: 'free', name: 'Asks nothing', asks: 'never' }
+  expect(sendsIn(free, 1)).toBe('Send it in “Asks nothing”')
+  expect(sendsIn({ ...free, name: 'Full access' }, 2)).toBe(
+    'Send both in “Full access” (asks nothing)',
+  )
+  expect(sendsIn({ ...free, name: 'Asks before changes' }, 3)).toBe(
+    'Send all 3 in “Asks before changes” (asks nothing)',
+  )
+  // Without a word on asking, a name that reads like this one says nothing.
+  expect(sendsIn({ mode: 'odd', name: 'Unknown how much it asks' }, 1)).toBe(
+    'Send it in “Unknown how much it asks” (unknown how much it asks)',
+  )
+  expect(sendsIn({ mode: 'x'.repeat(31), asks: 'files' }, 1)).toBe(
+    `Send it in “${'x'.repeat(29)}…” (changes files without asking)`,
+  )
 })
 
 const check: EngineCheck = {

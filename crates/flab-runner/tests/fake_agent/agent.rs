@@ -6,7 +6,7 @@
 //! when the session is loaded.
 //!
 //! Usage: `fake-acp-agent <session file> <script>`. The script is a JSON list of turns, and each
-//! turn a list of steps. For `models=<file>` after them, see `main`.
+//! turn a list of steps. For `models=<file>` and `modes=<file>` after them, see `main`.
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio, exit};
@@ -115,12 +115,14 @@ fn main() {
     // One that says it is OpenCode for another reason lists them at once.
     // With `models=<file>`, it has the models that the file says, read each time: `current` and
     // `choices`, as ACP has them, or `null` for an engine without a choice. It refuses any other.
-    let models = args
-        .iter()
-        .skip(3)
-        .find_map(|one| one.strip_prefix("models="));
-    let models = models.map(str::to_owned);
-    let takes_in = args.iter().skip(3).find(|one| !one.starts_with("models="));
+    // `modes=<file>` is the same for its modes, with the one that some models bring in `with`. A folder that has this file too has modes of its own.
+    let named = |prefix: &str| {
+        let mut more = args.iter().skip(3);
+        more.find_map(|one| one.strip_prefix(prefix).map(str::to_owned))
+    };
+    let (models, modes) = (named("models="), named("modes="));
+    let mut more = args.iter().skip(3);
+    let takes_in = more.find(|one| !one.starts_with("models=") && !one.starts_with("modes="));
     let takes_in = takes_in.cloned();
     let lists = takes_in.clone();
     let lists = lists.or_else(|| args[2].contains(r#""busy""#).then(|| "list:0".to_owned()));
@@ -135,7 +137,19 @@ fn main() {
         Some(serde_json::from_slice(&fs::read(file).unwrap()).unwrap())
     };
     let current = listed().map_or_else(|| json!("default"), |all| all["current"].clone());
-    let mut chosen = json!({"mode": "build", "model": current});
+    let modes = modes.map(|file| {
+        let own = std::path::Path::new(&file).file_name().unwrap();
+        let file = if fs::exists(own).unwrap() {
+            own
+        } else {
+            file.as_ref()
+        };
+        serde_json::from_slice::<Value>(&fs::read(file).unwrap()).unwrap()
+    });
+    let mode = modes
+        .as_ref()
+        .map_or_else(|| json!("build"), |all| all["current"].clone());
+    let mut chosen = json!({"mode": mode, "model": current});
     let (answers, permission) = channel();
     let permission = Arc::new(Mutex::new(permission));
 
@@ -153,8 +167,14 @@ fn main() {
                 })
             };
             let mut all = Vec::new();
-            if !args[2].contains("no_modes") {
-                all.push(option("mode", &[&json!("build"), &json!("plan")]));
+            match &modes {
+                Some(Value::Null) => {}
+                Some(modes) => all.push(json!({
+                    "id": "mode", "name": "mode", "type": "select",
+                    "currentValue": chosen["mode"], "options": modes["choices"],
+                })),
+                None if args[2].contains("no_modes") => {}
+                None => all.push(option("mode", &[&json!("build"), &json!("plan")])),
             }
             match listed() {
                 None => all.push(option("model", &[&chosen["model"]])),
@@ -289,6 +309,12 @@ fn main() {
                     continue;
                 }
                 chosen[params["configId"].as_str().unwrap()] = params["value"].clone();
+                let brings = modes.as_ref().map(|modes| &modes["with"]);
+                if params["configId"] == "model"
+                    && let Some(mode) = brings.and_then(|with| with.get(wanted.as_str()?))
+                {
+                    chosen["mode"] = mode.clone();
+                }
                 reply(id, json!({"configOptions": options(&chosen)}));
             }
             Some("session/prompt") => {

@@ -10,17 +10,6 @@ export const sizeOf = (bytes: number | undefined) => {
   return bytes < 1_000_000 ? `${Math.round(bytes / 1_000)} kB` : `${(bytes / 1e6).toFixed(1)} MB`
 }
 
-const ASKS: Record<string, string> = {
-  changes: 'Asks before changes',
-  files: 'Changes files without asking',
-  never: 'Never asks',
-}
-
-/** How much the engine asks, in words. */
-export function lastModeOf({ mode, name, asks = '' }: NonNullable<Conversation['mode']>) {
-  return Object.hasOwn(ASKS, asks) ? ASKS[asks] : visibly(name ?? mode)
-}
-
 export const works = ({ state }: Conversation) => state === 'working' || state === 'asking'
 
 /** A turn runs, or what one began. Not while Flab only starts the engine for what waits. */
@@ -36,15 +25,37 @@ export const reasonOf = (text: string) => visibly(text).replace(/[.\s]+$/, '')
 export const refusesModel = (reason: string | undefined) =>
   reason?.startsWith("the engine doesn't take the model ") ?? false
 
-const refusesMode = (reason: string) =>
-  /^the engine doesn't (take|go back to) the mode /.test(reason)
+const refusesMode = (reason: string | undefined) =>
+  /^the engine doesn't (take|go back to) the mode /.test(reason ?? '')
 
-/** What a person can do about an engine that doesn't start, lets nobody in or lacks a model. */
-export function helpFor(reason: string) {
+/** The message waits, because the field said something else about the mode. */
+export const beganOtherwise = (reason: string | undefined) =>
+  reason?.startsWith('the engine began in the mode ') ?? false
+
+/** The same, and there is no mode any more to send it in. */
+const hasNoModesNow = (reason: string | undefined) =>
+  reason?.startsWith('the engine has no modes now') ?? false
+
+/** The engine opened a session and then something was refused, so what it offers is known. */
+export const hasJustSaid = (reason: string | undefined) =>
+  hasNoModesNow(reason) || refusesMode(reason) || refusesModel(reason)
+
+/**
+ * What a person can do about an engine that doesn't start, lets nobody in or lacks a model.
+ * `hasModes`: there is a list of modes where the model is. `isPicked`: they chose one for what waits,
+ * which a model doesn't send then.
+ */
+export function helpFor(reason: string, hasModes: boolean, isPicked: boolean) {
+  if (beganOtherwise(reason))
+    return `The button says in which mode it goes.${hasModes ? ' You can first choose another one where the model is.' : ''}`
+  if (hasNoModesNow(reason) || (refusesMode(reason) && !hasModes))
+    return 'Take it back, and begin a new conversation with it.'
   if (refusesModel(reason))
-    return 'Choose another model in the field, and your message goes with that one.'
+    return isPicked
+      ? 'Choose another model in the field, and then press the button that names the mode.'
+      : 'Choose another model in the field, and your message goes with that one.'
   if (refusesMode(reason))
-    return 'Choose a mode where the model is, and your message goes with that one.'
+    return 'Choose a mode where the model is, and then send your message in that one.'
   if (/could not start/i.test(reason))
     return 'Flab starts the engine with a command from settings.json. Is it installed, and does the command work in a terminal?'
   if (/sign(ed)?.?in|log(ged)?.?in|auth|credential|api.?key|unauthor|\b401\b/i.test(reason))
@@ -88,6 +99,8 @@ export function statusOf(talk: Conversation): string {
   }
   if (held && waiting.length > 0) {
     const what = waiting.length === 1 ? 'Your message' : 'Your messages'
+    if (beganOtherwise(held) || hasNoModesNow(held))
+      return `${what} ${waiting.length === 1 ? 'waits' : 'wait'}: ${reasonOf(held)}.`
     return lost
       ? `This conversation can’t go on: ${reasonOf(held)}. You can still read it, and begin a new one.`
       : `${what} can’t be sent: ${reasonOf(held)}.`
