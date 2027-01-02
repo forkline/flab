@@ -188,7 +188,7 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | --- | --- | --- | --- | --- |
 | 33 | Text as it arrives, and following the end | **Has**: `ui/tools/conversation/src/main.ts` | High | Has |
 | 34 | Folded tool calls and thinking | **Has**: `ui/tools/conversation/src/entry.ts`, with output, exit code and time | High | Has |
-| 35 | Show all calls, hide those that worked, hide all, or only your prompt and the last reply ([activity-log](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/activity-log.md)) | **Lacks** | Medium: for long turns | W22 |
+| 35 | Show all calls, hide those that worked, hide all, or only your prompt and the last reply ([activity-log](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/activity-log.md)) | **In part**: the steps of a finished turn are one line, `ui/tools/conversation/src/folding.ts`. There is no setting for it. | Medium: for long turns | W22, built |
 | 36 | Subagents ([subagents](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/subagents.md)) | **Has**: they unfold in the conversation, and `ui/tools/agents` draws a map | High | Has |
 | 37 | A plan as a card to accept ([ProposedPlanCard.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/chat/ProposedPlanCard.tsx)) | **Has**: with Claude Code, as a request with the plan in it: `crates/flab-claude/src/ask.rs` | Medium | Has |
 | 38 | The agent's list of tasks, live ([ThreadDetailsTasks.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/chat/ThreadDetailsTasks.tsx)) | **Lacks**: `crates/flab-runner/src/talk/entries.rs` reads text, thoughts and tool calls, and no plan | Medium | H5 |
@@ -198,7 +198,7 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | 42 | Find in the thread ([ThreadFindBar.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/chat/ThreadFindBar.tsx)) | **In part**: the search leads to a message. No bar to find in the open one. | Medium | W15 |
 | 43 | How full the context is | **Lacks**: the adapter sends it, `crates/flab-claude/src/adapter.rs`, and the runner keeps only tokens and cost | High: explains worse answers | H5 |
 | 44 | Cost and tokens | **Has**: in the head of the conversation | Medium | Has |
-| 45 | Coloured code, pictures, maths | **Lacks**: pictures aren't loaded, on purpose: `ui/tool/src/blocks/text.ts` | Medium: for reading code | W22 for code. The rest: No |
+| 45 | Coloured code, pictures, maths | **In part**: code, `ui/tools/conversation/src/colour.ts`. Pictures aren't loaded, on purpose: `ui/tool/src/blocks/text.ts` | Medium: for reading code | W22 for code, built. The rest: No |
 | 46 | Copy or cite a passage | **Lacks**: only the browser's own selection | Medium | W15 |
 
 ### Changes and review

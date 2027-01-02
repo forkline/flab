@@ -92,6 +92,7 @@ mod serving;
 mod sign_in;
 pub mod stored;
 pub mod telling;
+pub mod terminals;
 mod there;
 pub mod tickets;
 pub mod tools;

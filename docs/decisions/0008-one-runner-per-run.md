@@ -71,7 +71,7 @@ It costs about 2 ms for each time that Flab looks at a folder, also in a large r
 
 - Flab stops only its own direct child, through the handle it got when starting it.
 - No `pkill`, `killall`, `kill -1` or process-group signals in code, tests, scripts or commands.
-- Flab doesn't search the system for processes.
+- Flab doesn't search the system for processes to stop them. It reads their list only to name what still runs from a terminal that was closed, and signals nothing that it finds so ([0110](0110-a-terminal-is-a-part-of-flab.md)).
 - Never switch off a protection to see whether a test notices.
 - Crash tests run only in a disposable container with its own process space, and wait until V3.
 

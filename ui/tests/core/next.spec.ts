@@ -1,6 +1,6 @@
 /** “Next step”: from a conversation to a work item, a branch or a run, on the page. */
 import { readFileSync } from 'node:fs'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { command, slot } from '../flab.ts'
 import { fits, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
@@ -272,6 +272,35 @@ test.describe('on a phone', () => {
   })
 })
 
+test('“Keep…” shows the change before it asks, and proposes a short title', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    talk: [[{ run: "printf 'a\\nb\\n' > new.txt; seq 200 > long.txt" }, { say: 'Done.' }]],
+  })
+  await bench.serve()
+  await ready(page, bench, 'The total on a receipt is off by a cent. Find out why, and fix it.')
+  const keep = kept(page).getByRole('button', { name: 'Keep…' })
+  await expect(keep).not.toHaveAttribute('aria-disabled', 'true')
+  await keep.click()
+  const change = form(page).getByRole('region', { name: '2 files changed' })
+  await expect(change).toBeInViewport({ ratio: 1 })
+  await expect(change).toContainText('long.txt')
+  // With a long change, the question and the title are still in view.
+  const question = form(page).getByRole('group', { name: 'What should this become?' })
+  await expect(question).toBeInViewport({ ratio: 1 })
+  await expect(title(page)).toBeInViewport({ ratio: 1 })
+  const top = async (one: Locator) => (await one.boundingBox())?.y ?? 0
+  expect(await top(change)).toBeLessThan(await top(question))
+  await expect(title(page)).toHaveValue('The total on a receipt is off by a cent')
+  // It is the same change for each thing that it can become.
+  await choose(page, 'Only a branch')
+  await expect(change).toContainText('long.txt')
+  await push(page, 'Make the branch')
+  await expect(strip(page).getByText(/Made the branch/)).toBeVisible()
+})
+
 test('the line at the field counts all that nobody has kept, until it is kept', async ({
   page,
   create,
@@ -338,7 +367,8 @@ test('while turns follow each other, the line says that its numbers are older', 
 
   await write(page, 'Second')
   await expect(line).toContainText('1 file changed +1 −0 before this turn')
-  await expect(line.getByRole('button')).toHaveCount(0)
+  // It can be looked at, and not kept.
+  await expect(line.getByRole('button')).toHaveText(['1 file changed'])
   // This one waits, so no moment is between the two turns in which Flab could count.
   await write(page, 'Third')
   await expect(strip(page).getByText('Waits until it is done')).toBeVisible()

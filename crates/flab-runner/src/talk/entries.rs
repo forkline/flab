@@ -35,6 +35,11 @@ const TEXT: usize = 1024 * 1024;
 /// How many tool calls of a turn are remembered, for what is still said about one that ended. All of
 /// this is saved again with each change, so it has to stay small.
 const CALLS: usize = 200;
+/// How many questions of a form, and choices of a question, an entry has.
+const QUESTIONS: usize = 20;
+const CHOICES: usize = 50;
+/// What a choice is called.
+const NAME: usize = 200;
 
 /// What new events change, in order.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,6 +73,9 @@ pub struct Entries {
     /// The step of what prepares the private copy, while it goes on.
     #[serde(default)]
     preparing: Option<Preparing>,
+    /// The message whose turn goes on, and when it was sent.
+    #[serde(default)]
+    turn: Option<(u64, Timestamp)>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -225,11 +233,15 @@ impl Entries {
                             entry.insert("pictures".into(), json!(pictures));
                         }
                         let cards = along.iter().enumerate().map(|(number, card)| {
-                            json!({
+                            let mut one = json!({
                                 "title": card.title,
                                 "about": card.about,
                                 "evidence": self.evidence(&message, &format!("along-{number}.txt")),
-                            })
+                            });
+                            if let Some(comment) = &card.comment {
+                                one["comment"] = comment.as_str().into();
+                            }
+                            one
                         });
                         let cards: Vec<_> = cards.collect();
                         if !cards.is_empty() {
@@ -237,7 +249,8 @@ impl Entries {
                         }
                     }
                 }
-                self.begin(at, MAIN, entry, out);
+                let n = self.begin(at, MAIN, entry, out);
+                self.turn = Some((n, at));
             }
             Event::EngineNotified {
                 method,
@@ -270,10 +283,14 @@ impl Entries {
                 self.ask(at, id, &request, entry, out);
             }
             Event::FormWaiting { id, request } => {
-                let entry = fields(json!({
+                let mut entry = fields(json!({
                     "type": "form", "id": id, "state": "open",
                     "title": cut(request["message"].as_str().unwrap_or_default(), TITLE),
                 }));
+                let questions = questions(&request["requestedSchema"]["properties"]);
+                if !questions.is_empty() {
+                    entry.insert("questions".into(), questions.into());
+                }
                 self.ask(at, id, &request, entry, out);
             }
             Event::PermissionAnswering {
@@ -341,6 +358,7 @@ impl Entries {
                     "unknown"
                 };
                 self.end_calls(Some(MAIN), state, out);
+                self.end_turn(at, out);
                 // The rest is what somebody wanted.
                 if !matches!(stop_reason.as_str(), "end_turn" | "cancelled") {
                     let text = error.unwrap_or(stop_reason);
@@ -362,6 +380,7 @@ impl Entries {
             Event::EngineExited { .. } => self.lose(at, out),
             Event::TurnInterrupted { reason, turn, .. } => {
                 self.lose(at, out);
+                self.end_turn(at, out);
                 let about = json!({"text": reason, "turn": turn});
                 self.note(at, "interrupted", about, out);
             }
@@ -474,6 +493,14 @@ impl Entries {
         entry.extend(more);
         out.push(Step::New { n, entry });
         n
+    }
+
+    /// Says with the message how long its turn took, and so that it is over.
+    fn end_turn(&mut self, at: Timestamp, out: &mut Vec<Step>) {
+        if let Some((n, began)) = self.turn.take() {
+            let fields = fields(json!({"seconds": seconds(began, at)}));
+            out.push(Step::Change { n, fields });
+        }
     }
 
     /// Something that Flab says. `what` is for programs.
@@ -846,6 +873,67 @@ fn is_no(what: &What) -> bool {
     )
 }
 
+/// What a form asks, in its order, so that an answer can stand next to its question. The engine has
+/// the words, and what it offers is here only if a person saw another name for it.
+fn questions(properties: &Value) -> Vec<Value> {
+    let Some(properties) = properties.as_object() else {
+        return Vec::new();
+    };
+    let text = |value: &Value| {
+        let text = value.as_str().filter(|text| !text.trim().is_empty());
+        text.map(|text| cut(text, TITLE))
+    };
+    // A field for an answer in one's own words stands after the one that it belongs to.
+    let own = |name: &str| {
+        let is_own = |(other, field): &(&String, &Value)| {
+            field["_meta"]["flab/own_words"] == name
+                || other.strip_suffix("_custom") == Some(name) && choices(field).is_none()
+        };
+        properties.iter().find(is_own).map(|(name, _)| name)
+    };
+    let owned: Vec<_> = properties
+        .iter()
+        .filter(|(_, field)| choices(field).is_some())
+        .filter_map(|(name, _)| own(name))
+        .collect();
+    let asked = properties.iter().filter(|(name, _)| !owned.contains(name));
+    let questions = asked.take(QUESTIONS).map(|(name, field)| {
+        let choices = choices(field);
+        let own = choices.and_then(|_| own(name));
+        let named: Vec<_> = choices
+            .into_iter()
+            .flatten()
+            .take(CHOICES)
+            .filter_map(|choice| {
+                let value = choice["const"].as_str()?;
+                let title = text(&choice["title"])?;
+                let same = title
+                    .strip_prefix(value)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(": "));
+                (!same).then(|| json!({"value": cut(value, NAME), "title": cut(&title, NAME)}))
+            })
+            .collect();
+        let question = text(&field["description"]).or_else(|| text(&field["title"]));
+        Value::Object(fields(json!({
+            "name": name, "own": own,
+            "question": question.unwrap_or_else(|| cut(name, TITLE)),
+            "choices": (!named.is_empty()).then_some(named),
+        })))
+    });
+    questions.collect()
+}
+
+fn choices(field: &Value) -> Option<&Vec<Value>> {
+    let items = &field["items"];
+    let forms = [
+        &field["oneOf"],
+        &field["enum"],
+        &items["anyOf"],
+        &items["enum"],
+    ];
+    forms.into_iter().find_map(Value::as_array)
+}
+
 fn seconds(start: Timestamp, end: Timestamp) -> Value {
     let seconds = end.duration_since(start).as_secs_f64().max(0.0);
     json!((seconds * 10.0).round() / 10.0)
@@ -1124,7 +1212,9 @@ mod tests {
             json!({"type": "permission.waiting", "id": "r2", "request": {
                 "sessionId": "s", "toolCall": {"toolCallId": "t2", "title": "ls", "kind": "execute"}}}),
             json!({"type": "permission.answering", "request": "r2", "option": "once", "answer": "a1"}),
-            json!({"type": "form.waiting", "id": "r3", "request": {"sessionId": "s", "message": "Which way?"}}),
+            json!({"type": "form.waiting", "id": "r3", "request": {
+                "sessionId": "s", "message": "Which way?", "requestedSchema": {"type": "object", "properties": {
+                    "way": {"type": "string", "title": "Way", "description": "Up or down?"}}}}}),
             json!({"type": "form.answering", "request": "r3", "action": "accept", "answer": "a2"}),
             json!({"type": "permission.waiting", "id": "r4", "request": {
                 "sessionId": "s", "toolCall": {"toolCallId": "t3", "title": "rm", "kind": "execute"}}}),
@@ -1211,6 +1301,8 @@ mod tests {
             json!({
                 "n": 1, "at": "2026-12-24T10:00:03Z", "agent": "main", "type": "message", "id": "m1",
                 "turn": 1, "said": "2026-12-24T10:00:00Z", "by": by, "text": "Why?",
+                // Its turn is over.
+                "seconds": 18.0,
                 "along": [{"title": "Run 12", "about": null, "evidence": evidence("c1/m1/along-0.txt")}],
             })
         );
@@ -1242,6 +1334,10 @@ mod tests {
         assert_eq!(
             (&entries[8]["state"], &entries[8]["values"]),
             (&json!("answered"), &json!({"way": "up"}))
+        );
+        assert_eq!(
+            entries[8]["questions"],
+            json!([{"name": "way", "question": "Up or down?"}])
         );
         assert_eq!(entries[9]["state"], "cancelled");
         assert_eq!(
@@ -1316,6 +1412,9 @@ mod tests {
             .map(|one| &one["state"])
             .collect();
         assert_eq!(last, [&json!("unknown"), &json!("unknown"), &Value::Null]);
+        let messages = expected.iter().filter(|one| one["type"] == "message");
+        let took: Vec<_> = messages.map(|one| &one["seconds"]).collect();
+        assert_eq!(took, [&json!(18.0), &json!(4.0)]);
 
         for step in [7, 97, 1001, all.len()] {
             let mut store = Vec::new();
@@ -1439,6 +1538,58 @@ mod tests {
             (&json!("agent"), &json!("b"))
         );
         assert_eq!(entries[1]["agent"], "b");
+    }
+
+    #[test]
+    fn a_form_says_what_it_asks_in_the_same_way_for_every_engine() {
+        let way = |field: Value| {
+            let mut field = field;
+            field["title"] = "Way".into();
+            field["description"] = "Up or down?".into();
+            field
+        };
+        let said = json!([{"const": "Up", "title": "Up: Where the sun is"}]);
+        let claude = json!({
+            "q0": way(json!({"type": "string", "oneOf": said})),
+            "q0_own": {"type": "string", "title": "Your own words", "_meta": {"flab/own_words": "q0"}},
+        });
+        let labels = json!([{"const": "Up", "title": "Up", "description": "Where the sun is"}]);
+        let opencode = json!({
+            "q0": way(json!({"type": "array", "items": {"anyOf": labels}})),
+            "q0_custom": {"type": "string", "title": "Add your own answer"},
+        });
+        for (fields, own) in [(claude, "q0_own"), (opencode, "q0_custom")] {
+            assert_eq!(
+                questions(&fields),
+                [json!({"name": "q0", "own": own, "question": "Up or down?"})]
+            );
+        }
+        // Of something else, such as a server of tools.
+        let other = json!({
+            "where": {"type": "string", "title": "Where", "oneOf": [{"const": "eu", "title": "Europe"}]},
+            "price": {"type": "number", "title": " "},
+            "price_custom": {"type": "string"},
+        });
+        assert_eq!(
+            questions(&other),
+            [
+                json!({"name": "where", "question": "Where", "choices": [{"value": "eu", "title": "Europe"}]}),
+                json!({"name": "price", "question": "price"}),
+                json!({"name": "price_custom", "question": "price_custom"}),
+            ]
+        );
+        for nothing in [json!(null), json!("x"), json!([1]), json!({})] {
+            assert_eq!(questions(&nothing), Vec::<Value>::new());
+        }
+        let many: Map<_, _> = (0..60)
+            .map(|number| {
+                let choice = json!({"const": number.to_string(), "title": "ü".repeat(TITLE)});
+                (number.to_string(), json!({"oneOf": vec![choice; 60]}))
+            })
+            .collect();
+        let many = questions(&many.into());
+        assert_eq!(many.len(), QUESTIONS);
+        assert_eq!(many[0]["choices"].as_array().unwrap().len(), CHOICES);
     }
 
     #[test]

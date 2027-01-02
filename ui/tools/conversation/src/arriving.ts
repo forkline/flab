@@ -16,6 +16,8 @@ export function arrivals() {
     for (const { newest } of lists) newest?.arriving?.(goesOn())
   }
   return {
+    /** Whether the turn of the newest message goes on, as far as anybody knows. */
+    goesOn,
     /** What the conversation says about itself now. */
     head(working: boolean, turn: number | undefined) {
       head = { working, turn }

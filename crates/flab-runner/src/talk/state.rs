@@ -20,7 +20,7 @@ use super::same::{Covers, Same};
 use super::shows::Shows;
 use super::started::{Started, Starts};
 use super::tasks::Tasks;
-use super::title::{first_line, of_message, short};
+use super::title::{name_of, of_message, short};
 use super::wide::Wide;
 use crate::Preparation;
 use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
@@ -1943,10 +1943,10 @@ impl Talk {
         self.titled(of_message)
     }
 
-    /// What to name after the conversation, such as a branch: its title, but only the first line
-    /// of the first message where the title would be made of that message.
+    /// What to name after the conversation, such as a branch: its title, but a shorter name from the
+    /// first line of the first message where the title would be made of that message.
     pub(super) fn proposal(&self) -> String {
-        self.titled(first_line)
+        self.titled(name_of)
     }
 
     /// Words by which a list finds it also under another title. See [`Look::beginning`].

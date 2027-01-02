@@ -83,8 +83,8 @@ pub fn card(dir: &Path, message: &str, number: usize) -> Result<Option<Card>> {
     Ok(talk.sent_card(message, number).cloned())
 }
 
-/// What to propose as the name of something that is made of this conversation: its title, but no
-/// more than the first line of the first message where it has no other.
+/// What to propose as the name of something that is made of this conversation: its title, or a
+/// short name from the first line of the first message where it has no other.
 pub fn proposal(dir: &Path) -> Result<String> {
     let (talk, _) = Talk::look(dir)?;
     Ok(talk.proposal())

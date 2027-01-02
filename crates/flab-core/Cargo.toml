@@ -18,6 +18,7 @@ getrandom = "0.4"
 hmac = "0.13"
 jiff.workspace = true
 flab-build.workspace = true
+flab-claude.workspace = true
 flab-extension.workspace = true
 flab-factory.workspace = true
 flab-local.workspace = true
@@ -25,9 +26,12 @@ flab-runner.workspace = true
 percent-encoding = "2.3"
 regex = { version = "1.13", default-features = false, features = ["std", "unicode-bool", "unicode-gencat"] }
 rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
+rustix = { version = "1.1", features = ["fs", "process", "pty", "termios"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11.3"
+# To undo, without `unsafe`, that a signal is ignored.
+signal-hook = { version = "0.4", default-features = false }
 tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

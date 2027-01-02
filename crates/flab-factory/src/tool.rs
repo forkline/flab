@@ -40,10 +40,11 @@ pub const REPOSITORY: &str = "flab/repository";
 /// The kind that a person can talk in.
 const TALK: &str = "flab/conversation";
 /// Flab's own actions. The same ones as in `ui/tool/src/model.ts`.
-pub const REQUESTS: [&str; 19] = [
+pub const REQUESTS: [&str; 20] = [
     // The page does this one: it opens a form of its own for a pull request.
     "flab/branch.check",
     // The page does this one: it puts a text into the field below a tool that `talks`.
+    "flab/conversation.comment",
     "flab/conversation.draft",
     // The page does these as well: it opens a form of its own.
     "flab/conversation.start",

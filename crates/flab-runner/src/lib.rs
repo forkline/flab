@@ -46,7 +46,7 @@ pub use harness::Description;
 pub use models::{Begins, LONGEST_MODEL, Model, Offered, Spot, in_quotes, is_model, offered};
 pub use prepare::Preparation;
 pub use probe::{Answered, Unanswered, Why, try_engine};
-pub use process::leave_no_core_dumps;
+pub use process::{GIT_VARIABLES, leave_no_core_dumps};
 pub use record::{
     CheckResult, Cost, Event, Mode, Opened, Outcome, Report, Settled, State, Stopped, Tokens, Usage,
 };
