@@ -208,16 +208,45 @@ fn a_press_opens_the_folder_or_a_file_in_it() {
         let answer = page.post(&path_of(&own), None, &json!({"file": name}));
         refused(&answer, status, words);
     }
-    // Nothing but a file can be said.
+    // Nothing but a file, and one of the editors, can be said.
     for more in [
         json!({"folder": "/"}),
         json!({"editor": "/bin/sh"}),
+        json!({"editor": "sh"}),
         json!({"args": ["-x"]}),
     ] {
         assert_eq!(page.post(&path_of(&own), None, &more).0, 400, "{more}");
     }
     let answer = page.post(&path_of("nobody"), None, &json!({}));
     refused(&answer, 404, "there is no conversation");
+    assert!(desk.started_none());
+}
+
+#[test]
+fn the_editor_that_is_named_opens_whatever_the_settings_say() {
+    let desk = Desk::with_code();
+    let bench = &desk.bench;
+    desk.editor("programs/codium", NOTES);
+    let server = desk.serve();
+    let page = Page::open(bench, &server);
+    let own = desk.in_shop(&server);
+    let value = json!({"name": "editor", "value": "vscodium"});
+    assert_eq!(page.post("/api/ready/setting", None, &value).0, 200);
+
+    let path = path_of(&own);
+    let opened = page.post(&path, None, &json!({"editor": "vscode"}));
+    assert_eq!(opened, (200, json!({"editor": "VS Code", "file": null})));
+    assert_eq!(desk.args(), texts(&[&bench.path("shop")]));
+    // Without a name, it is the chosen one.
+    let opened = page.post(&path, None, &json!({}));
+    assert_eq!(opened, (200, json!({"editor": "VSCodium", "file": null})));
+    desk.args();
+
+    let answer = page.post(&path, None, &json!({"editor": "emacs"}));
+    refused(&answer, 400, "there is no editor \"emacs\"");
+    // One of the list that isn't here isn't replaced by another one.
+    let answer = page.post(&path, None, &json!({"editor": "vscode-insiders"}));
+    refused(&answer, 409, "doesn't find it");
     assert!(desk.started_none());
 }
 

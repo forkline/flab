@@ -7,6 +7,8 @@ import type { ConnectionAgents, Ref } from '@forkline/flab-tool'
 import { onDestroy, tick, untrack } from 'svelte'
 import { MediaQuery } from 'svelte/reactivity'
 import type { FlabApi } from '../api.ts'
+import Elsewhere from '../Elsewhere.svelte'
+import { elsewhere } from '../elsewhere.svelte.ts'
 import Icon from '../Icon.svelte'
 import type { ReadyNow } from '../setup/now.svelte.ts'
 import { isLost, Page, show } from '../setup/page.svelte.ts'
@@ -17,6 +19,7 @@ import Agents from './Agents.svelte'
 import Connections from './Connections.svelte'
 import Day from './Day.svelte'
 import Engines from './Engines.svelte'
+import Keys from './Keys.svelte'
 import Look from './Look.svelte'
 import Products from './Products.svelte'
 import { PARTS, type PartName, PICTURES, placeOf } from './parts.ts'
@@ -161,8 +164,9 @@ $effect(() => {
         <h1 class="page-title">Settings</h1>
         {#if onCommands}
           <!-- On a phone, the navigation has no button for the commands. -->
-          <button aria-label="Commands" onclick={onCommands}>
+          <button aria-label={elsewhere.commands} onclick={onCommands}>
             <Icon path="M11 5a6 6 0 100 12 6 6 0 000-12M15.500 15.500L20 20" />
+            <Elsewhere />
           </button>
         {/if}
       </header>
@@ -207,6 +211,8 @@ $effect(() => {
             <Products {api} {page} folder={place.path[0] === 'new' ? place.path.slice(1).join('/') : ''} onAsk={onAskChecks} />
           {:else if place.part === 'day'}
             <Day {page} {values} {onEndOfDay} />
+          {:else if place.part === 'keys' && ready}
+            <Keys {ready} {values} />
           {:else}
             <Repository {page} />
           {/if}

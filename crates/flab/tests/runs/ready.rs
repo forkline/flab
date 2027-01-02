@@ -876,6 +876,7 @@ fn one_setting_is_written_in_one_step_and_can_be_undone() {
         json!({"name": "tool_maker.model", "value": "fake/n"}),
         json!({"name": "daily_file", "value": "~/notes/{year}/{day}.md"}),
         json!({"name": "editor", "value": "vscodium"}),
+        json!({"name": "task_lists", "value": false}),
     ] {
         done(&page, &body);
     }
@@ -890,6 +891,7 @@ fn one_setting_is_written_in_one_step_and_can_be_undone() {
         "tool_maker.model",
         "daily_file",
         "editor",
+        "task_lists",
     ] {
         done(&page, &json!({"name": name, "usual": true}));
     }
@@ -905,6 +907,10 @@ fn one_setting_is_written_in_one_step_and_can_be_undone() {
             "write the model",
         ),
         (json!({"name": "idle_minutes", "value": -1}), "from 0"),
+        (
+            json!({"name": "task_lists", "value": "no"}),
+            "`true` or `false`",
+        ),
         (json!({"name": "idle_minutes", "value": "soon"}), "from 0"),
         (
             json!({"name": "daily_file", "value": "notes.md"}),

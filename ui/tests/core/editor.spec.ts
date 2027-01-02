@@ -73,7 +73,11 @@ test('it works by keyboard, and a key that was meant for the tool opens nothing'
   // The keyboard is in the tool, and then on the button without a word of the person.
   await talk(page).getByRole('main').click()
   await expect
-    .poll(() => page.evaluate(() => document.activeElement instanceof HTMLIFrameElement))
+    .poll(() =>
+      page.evaluate(
+        () => document.activeElement?.shadowRoot?.activeElement instanceof HTMLIFrameElement,
+      ),
+    )
     .toBe(true)
   await button.focus()
   await counts(button)
@@ -178,7 +182,11 @@ test('the line can be hidden until the page is loaded again', async ({ page, cre
   // The keyboard comes out of the tool, so the first key only says that somebody is here.
   await talk(page).getByRole('main').click()
   await expect
-    .poll(() => page.evaluate(() => document.activeElement instanceof HTMLIFrameElement))
+    .poll(() =>
+      page.evaluate(
+        () => document.activeElement?.shadowRoot?.activeElement instanceof HTMLIFrameElement,
+      ),
+    )
     .toBe(true)
   await way(page, 'Hide').focus()
   await counts(way(page, 'Hide'))
@@ -281,7 +289,7 @@ test('it names the editor that opened, also if another one is chosen meanwhile',
   await counts(button)
   await button.click()
   await expect(shown(page)).toHaveText('Opening VS Code…')
-  // Flab opens the one that is set when the press arrives there.
+  // The press is through, and what is chosen from now on is for the next one.
   await expect.poll(() => desk.starts().length).toBe(1)
   bench.changeSettings({ editor: 'vscodium' })
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -291,6 +299,30 @@ test('it names the editor that opened, also if another one is chosen meanwhile',
   await expect(said(page)).toHaveText('Opened in VS Code')
   await expect(shown(page)).toHaveText('Opened in VS Code')
   await expect(shown(page)).toHaveText('Open in VSCodium')
+})
+
+test('it opens the editor that the button named, also if the setting changes on the way', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'One.' }]] })
+  const desk = deskOf(bench)
+  desk.editor('code')
+  desk.editor('codium')
+  await begin(page, bench)
+  const arrives = Promise.withResolvers<void>()
+  await page.route('**/open-in-editor', async (route) => {
+    await arrives.promise
+    await route.continue()
+  })
+  const button = opener(page)
+  await counts(button)
+  await button.click()
+  await expect(shown(page)).toHaveText('Opening VS Code…')
+  bench.changeSettings({ editor: 'vscodium' })
+  arrives.resolve()
+  await expect(said(page)).toHaveText('Opened in VS Code')
+  expect(desk.starts()).toHaveLength(1)
 })
 
 test('the second click of a double click on something above it opens nothing', async ({
@@ -314,7 +346,8 @@ test('the second click of a double click on something above it opens nothing', a
     const dialog = document.createElement('dialog')
     const close = document.createElement('button')
     close.textContent = 'No'
-    close.style.cssText = 'position: fixed; inset: 0; width: 100vw; height: 100vh'
+    // Square: a pill as large as the window leaves its corners out, and that button is in one.
+    close.style.cssText = 'position: fixed; inset: 0; width: 100vw; height: 100vh; border-radius: 0'
     close.onclick = () => dialog.close()
     dialog.append(close)
     document.body.append(dialog)

@@ -3,6 +3,7 @@ import type {
   ActionResult,
   Actions,
   AddedActionResult,
+  Changes,
   CommandResult,
   Entries,
   EntryPart,
@@ -12,6 +13,7 @@ import type {
   Published,
   Read,
   Ref,
+  WaitingComment,
   WorkChange,
   WriteResult,
 } from './model.ts'
@@ -23,8 +25,6 @@ import {
   type FromTool,
   mostOfAnError,
   noInput,
-  opensCommands,
-  opensNewWork,
   type PictureData,
   pressed,
   type Request,
@@ -49,6 +49,7 @@ export {
   countWords,
   keyOf,
   lineage,
+  saidOfStop,
 } from './blocks/agents.ts'
 export * from './blocks/bars.ts'
 export type { Block, BlockOptions } from './blocks/block.ts'
@@ -74,6 +75,7 @@ export type * from './model.ts'
 export { sayOperation } from './operations.ts'
 export { setPrinted } from './printed.ts'
 export type { Measure, Query, QueryAnswer, QueryRow } from './query.ts'
+export * from './queue.ts'
 export * from './repository.ts'
 export * from './since.ts'
 export { visibly } from './visibly.ts'
@@ -134,6 +136,14 @@ export interface View {
    * for any other it fails: a picture can show more than somebody meant to say.
    */
   picture(conversation: Ref<'flab/conversation'>, id: string): Promise<Blob>
+  /**
+   * What the turn with this number changed in the files, or without `turn` the whole conversation.
+   * Needs `flab/evidence` in `reads` too, which the patch is. Only for a conversation on this
+   * computer.
+   *
+   * The answer also arrives if only something about the same conversation changed meanwhile.
+   */
+  changes(conversation: Ref<'flab/conversation'>, options?: { turn?: number }): Promise<Changes>
   /** Everything of one kind, or what belongs to `of`, such as the runs of a product. */
   list<K extends string>(kind: K, of?: Ref): Promise<Listed<K>[]>
   /** Every change of a work item with the values before it, the oldest first. */
@@ -199,6 +209,36 @@ export interface Flab<C extends Contract> {
   ): void
   /** The same for a tool that follows nothing, or for what doesn't depend on an input. */
   watch(show: (ref: null, view: View) => void): void
+  /**
+   * Calls `show` now, and whenever they change, with the comments that your tool put at the field of
+   * this conversation with `flab/conversation.comment`, and that are still there. The person can
+   * remove one there, and sending the message takes all of them.
+   */
+  watchComments<N extends keyof C['inputs'] & string>(
+    input: N,
+    show: (comments: readonly WaitingComment[]) => void,
+  ): void
+  /**
+   * Calls `hear` when the person wants to find words in what your tool shows: with Flab's keys for
+   * that, in your tool or beside it, or in the menu of its panel. They are Ctrl+F, or ⌘F on a Mac,
+   * unless the person chose others. Your tool doesn't get to hear them as keys.
+   */
+  onFind(hear: () => void): void
+  /**
+   * Calls `hear` with the number of an entry that the person wants to see in the conversation that
+   * your tool shows, such as the one that a passage at the field is from.
+   */
+  onGo(hear: (entry: number) => void): void
+  /**
+   * Calls `hear` with the id of a conversation that the person just began from the field below your
+   * tool, so they wait for what comes. It can come before or after your input points at it.
+   */
+  onSent(hear: (conversation: string) => void): void
+  /**
+   * Calls `hear` with the path of a file that the person wants to see in the change that your tool
+   * shows, such as the one that they pressed in an answer. It can come before your inputs.
+   */
+  onFile(hear: (path: string) => void): void
   /** Publishes a selection that other tools can follow. */
   select<N extends keyof C['selects'] & string>(
     selection: N,
@@ -413,6 +453,14 @@ function reportFromCallbacks() {
 export async function connect<C extends Contract>(): Promise<Flab<C>> {
   const { start, port } = await started
   const inputs = new Map(Object.entries(start.inputs))
+  const comments = new Map<string, WaitingComment[]>()
+  let hearingFind: (() => void) | undefined
+  let hearingGo: ((entry: number) => void) | undefined
+  let hearingSent: ((conversation: string) => void) | undefined
+  let earlySent: string | undefined
+  let hearingFile: ((path: string) => void) | undefined
+  let earlyFile: string | undefined
+  const watchingComments = new Map<string, (comments: readonly WaitingComment[]) => void>()
   const watchers = new Map<string, (bound: Bound, before?: Ref | null) => void>()
   const selected = new Map<string, (ref: Ref | null) => void>()
   /** What Flab selected last. It can do that before the tool listens. */
@@ -515,6 +563,21 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
         inputs.set(data.name, data.bound)
         return watchers.get(data.name)?.(data.bound, before?.ref)
       }
+      case 'comments':
+        comments.set(data.name, data.comments)
+        return watchingComments.get(data.name)?.(data.comments)
+      case 'find':
+        return hearingFind?.()
+      case 'go':
+        return hearingGo?.(data.at)
+      case 'sent':
+        if (hearingSent) return hearingSent(data.conversation)
+        earlySent = data.conversation
+        return
+      case 'file':
+        if (hearingFile) return hearingFile(data.path)
+        earlyFile = data.path
+        return
       case 'selected':
         selections.set(data.name, data.ref)
         return selected.get(data.name)?.(data.ref)
@@ -564,19 +627,6 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
     if (document.activeElement === document.body && place instanceof HTMLElement) place.focus()
     place = null
   })
-  // The shell doesn't see the keys pressed in here.
-  addEventListener(
-    'keydown',
-    (event) => {
-      const type = opensCommands(event) ? 'commands' : opensNewWork(event) ? 'new-work' : undefined
-      if (!type) return
-      event.preventDefault()
-      event.stopPropagation()
-      remember()
-      send({ type })
-    },
-    { capture: true },
-  )
 
   applyTheme(start.theme)
   send({ type: 'alive' })
@@ -585,6 +635,27 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
   return {
     settings,
     onSettings: (hear) => void hearingSettings.push(hear),
+    watchComments(input, show) {
+      watchingComments.set(input, show)
+      show(comments.get(input) ?? [])
+    },
+    onFind(hear) {
+      hearingFind = hear
+      send({ type: 'finds' })
+    },
+    onGo(hear) {
+      hearingGo = hear
+    },
+    onSent(hear) {
+      hearingSent = hear
+      if (earlySent !== undefined) hear(earlySent)
+      earlySent = undefined
+    },
+    onFile(hear) {
+      hearingFile = hear
+      if (earlyFile !== undefined) hear(earlyFile)
+      earlyFile = undefined
+    },
     // Without a name, the first one is what to call.
     watch(...given: unknown[]) {
       const [name, show] = (given.length === 1 ? [noInput, given[0]] : given) as [
@@ -618,6 +689,8 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
             })
             return new Blob([read.data], { type: read.mime })
           },
+          changes: (ref, options) =>
+            ask({ type: 'changes', input: name, binding, ref, ...options }),
           history: (ref) => ask({ type: 'history', binding, ref }),
           notes: (ref, before) => ask({ type: 'notes', binding, ref, before }),
           list: (kind, of) => ask({ type: 'list', binding, kind, of: of ?? null }),

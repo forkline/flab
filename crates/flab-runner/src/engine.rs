@@ -13,11 +13,11 @@ use agent_client_protocol as acp;
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
-    CancelNotification, ClientCapabilities, ContentBlock, DeleteSessionRequest,
-    ElicitationCapabilities, ElicitationFormCapabilities, EnvVariable, ImageContent,
-    InitializeRequest, LoadSessionRequest, McpServer, McpServerStdio, Meta, NewSessionRequest,
-    PermissionOptionKind, PromptRequest, RequestPermissionRequest, SessionConfigKind,
-    SessionConfigOption, SessionConfigSelect, SessionConfigSelectOption,
+    CancelNotification, ClientCapabilities, ClientSessionCapabilities, CompactionCapabilities,
+    ContentBlock, DeleteSessionRequest, ElicitationCapabilities, ElicitationFormCapabilities,
+    EnvVariable, ImageContent, InitializeRequest, LoadSessionRequest, McpServer, McpServerStdio,
+    Meta, NewSessionRequest, PermissionOptionKind, PromptRequest, RequestPermissionRequest,
+    SessionConfigKind, SessionConfigOption, SessionConfigSelect, SessionConfigSelectOption,
     SessionConfigSelectOptions, SetSessionConfigOptionRequest, StopReason, SubagentCapabilities,
 };
 use base64::Engine as _;
@@ -29,12 +29,12 @@ use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
 use crate::access::{self, Access};
 use crate::agents;
-use crate::harness::{self, Can, Description, Harness};
+use crate::harness::{self, Can, Description, Harness, ListSwitch};
 use crate::models;
 use crate::process::{self, Process};
 use crate::record::{Cost, Event, Mode, Recorder, Settled, Stopped, Tokens, Usage};
 use crate::rest::Live;
-use crate::talk::WithBytes;
+use crate::talk::{Fork, WithBytes};
 use crate::{CancellationToken, Error, Permissions, Result, Stage};
 
 /// How long an engine may take to exit once its connection is closed.
@@ -53,8 +53,22 @@ pub struct Engine<'a> {
     pub forms: bool,
     /// Flab's server tells it that it can write `flab` blocks. For the record.
     pub blocks: bool,
-    /// Flab's data folder, to keep there which models it offers. See [`crate::models`].
-    pub keeps: Option<&'a Path>,
+    pub keeps: Option<Keep<'a>>,
+    /// It is the engine of a conversation, and its model gets a list of tasks: the switch for
+    /// that in Flab's settings isn't off. See [`harness::list_of_tasks`].
+    pub lists: bool,
+}
+
+/// To keep which models an engine offers and in which mode it begins. See [`crate::models`].
+#[derive(Clone, Copy)]
+pub struct Keep<'a> {
+    /// Flab's data folder.
+    pub data: &'a Path,
+    /// Where the engine works, if that says something about later sessions.
+    pub spot: Option<&'a models::Spot>,
+    /// The mode in which a new session begins is kept by [`Session::keep_mode`], and not when it is
+    /// opened: another model can bring another mode.
+    pub mode_later: bool,
 }
 
 /// How the time with an engine ended.
@@ -109,7 +123,11 @@ impl Engine<'_> {
             log: self.log.clone(),
             blocks: self.blocks,
         })?;
+        let list = self.lists.then(|| harness::list_of_tasks(self.command));
+        let list = list.flatten();
         let mut command = process::command(&now[0], run_dir, self.folder);
+        let added = list.iter().flat_map(|list| &list.variables);
+        command.envs(added.map(|(name, value)| (name, value)));
         command
             .args(&now[1..])
             .stdin(Stdio::piped())
@@ -127,8 +145,8 @@ impl Engine<'_> {
         self.recorder
             .record(Event::EngineStarted { pid: process.id() })?;
 
-        let keeps = self.keeps.map(|data| Keeps {
-            data,
+        let keeps = self.keeps.map(|keep| Keeps {
+            keep,
             command: self.command,
             path: program.or_else(|| models::program_path(&now[0])),
         });
@@ -137,7 +155,7 @@ impl Engine<'_> {
         let transport = acp::ByteStreams::new(stdin.compat_write(), stdout.compat());
         // The connection is dropped at the end of this statement, which closes the engine's stdin.
         let end = tokio::select! {
-            result = self.connect(transport, live, asked, keeps, work) => match result {
+            result = self.connect(transport, live, asked, keeps, list, work) => match result {
                 Ok(done) => End::Done(done),
                 Err(error) => {
                     // The library says this only after everything before it was handled.
@@ -174,6 +192,7 @@ impl Engine<'_> {
         live: &Live,
         asked: &(dyn Fn(Asked) -> acp::Result<()> + Sync),
         keeps: Option<Keeps<'_>>,
+        list: Option<ListSwitch>,
         work: impl AsyncFnOnce(Connected<'_>) -> acp::Result<T>,
     ) -> acp::Result<T> {
         let recorder = self.recorder;
@@ -229,6 +248,7 @@ impl Engine<'_> {
                     settings,
                     forms: self.forms,
                     keeps,
+                    list,
                 })
                 .await
             })
@@ -333,11 +353,12 @@ pub struct Connected<'a> {
     settings: Settings,
     forms: bool,
     keeps: Option<Keeps<'a>>,
+    list: Option<ListSwitch>,
 }
 
 /// Where to keep which models the engine offers, and what tells it apart.
 struct Keeps<'a> {
-    data: &'a Path,
+    keep: Keep<'a>,
     command: &'a [String],
     path: Option<PathBuf>,
 }
@@ -366,11 +387,13 @@ impl From<NoSession> for acp::Error {
 
 impl<'a> Connected<'a> {
     /// Agrees with the engine on what both can do, and opens a session: this one, or a new one.
-    /// `had_mode` says that the conversation of a new one had a mode in an earlier session.
+    /// `had_mode` says that the conversation of a new one had a mode in an earlier session, and
+    /// `fork` that a new one begins as a copy, which only Claude Code's adapter takes.
     pub async fn open(
         self,
         session: Option<&str>,
         had_mode: bool,
+        fork: Option<&Fork>,
         access: Option<&Access>,
     ) -> std::result::Result<Session<'a>, NoSession> {
         let engine = self.engine;
@@ -385,6 +408,9 @@ impl<'a> Connected<'a> {
             let forms = ElicitationFormCapabilities::new();
             capabilities = capabilities.elicitation(ElicitationCapabilities::new().form(forms));
         }
+        // With this, an engine says when it shortens what it remembers.
+        let compaction = ClientSessionCapabilities::new().compaction(CompactionCapabilities::new());
+        capabilities = capabilities.session(compaction);
         let initialize =
             InitializeRequest::new(ProtocolVersion::V1).client_capabilities(capabilities);
         let about = engine.send_request(initialize).block_task().await?;
@@ -419,8 +445,16 @@ impl<'a> Connected<'a> {
         } else {
             record(Event::SessionCreating)?;
             let mut new = NewSessionRequest::new(self.folder).mcp_servers(servers);
+            let mut meta = Meta::new();
             if had_mode {
-                new = new.meta(Meta::from_iter([("flab/hadMode".to_owned(), true.into())]));
+                meta.insert("flab/hadMode".to_owned(), true.into());
+            }
+            if let Some(fork) = fork {
+                let copy = json!({"from": fork.session, "at": fork.at});
+                meta.insert(flab_claude::FORK.to_owned(), copy);
+            }
+            if !meta.is_empty() {
+                new = new.meta(meta);
             }
             let settings = self.settings.clone();
             let created = ask(&engine, new, move |created| {
@@ -435,20 +469,26 @@ impl<'a> Connected<'a> {
             session: id.clone(),
         })?;
         harness::opened(harness, &mut description, meta.as_ref(), options.as_deref());
+        harness::listed(harness, &mut description, self.list.as_ref());
         record(Event::SessionDescribed {
             harness: Some(description.clone()),
         })?;
         self.live.open(&id);
+        let keeps = self.keeps.as_ref();
+        let keeps = keeps.map(|one| (one.keep, one.command));
+        let later = keeps.filter(|(keep, _)| is_new && keep.mode_later);
         if let Some(keeps) = self.keeps {
             let info = about.agent_info.as_ref();
             let heard = models::Heard {
                 command: keeps.command,
+                spot: keeps.keep.spot,
                 path: keeps.path,
                 version: info.map(|info| format!("{} {}", info.name, info.version)),
                 options: options.as_deref(),
                 is_new,
+                mode_later: keeps.keep.mode_later,
             };
-            models::keep(keeps.data, heard);
+            models::keep(keeps.keep.data, heard);
         }
         let unlisted = access.filter(|access| !access.is_listed());
         if let Some((access, (limit, read))) = unlisted.zip(harness.waits_for_tools()) {
@@ -470,6 +510,9 @@ impl<'a> Connected<'a> {
             description,
             can_ask: false,
             opened: Mutex::default(),
+            keeps_mode: Mutex::new(later),
+            keeps,
+            sets_effort: AtomicBool::new(!is_new),
         })
     }
 }
@@ -541,6 +584,12 @@ pub struct Session<'a> {
     can_ask: bool,
     /// Sessions of subagents that this client opened, to ask about them.
     opened: Mutex<HashSet<String>>,
+    /// Where the mode in which it began is still to be kept, for this command.
+    keeps_mode: Mutex<Option<(Keep<'a>, &'a [String])>>,
+    /// Where to keep which levels of effort its models have.
+    keeps: Option<(Keep<'a>, &'a [String])>,
+    /// Somebody chose a level, now or in an earlier process, so the one that it uses isn't its own.
+    sets_effort: AtomicBool,
 }
 
 /// The answer to a prompt.
@@ -650,7 +699,47 @@ impl Session<'_> {
         self.record(Event::ModelSetting {
             model: wanted.to_owned(),
         })?;
-        self.set("model", wanted).await
+        self.set("model", wanted).await?;
+        self.keep_efforts();
+        Ok(())
+    }
+
+    /// Only a level that the engine names for the model that it uses now. Claude Code answers
+    /// another one with success, and changes nothing. A model without levels has nothing to set.
+    pub async fn set_effort(&self, wanted: &str) -> acp::Result<()> {
+        let levels = self.efforts();
+        if !levels.iter().any(|one| one.value == wanted) {
+            let levels: Vec<_> = levels.into_iter().map(|one| one.value).collect();
+            return Err(internal(format!(
+                "it has {} with this model",
+                levels.join(", ")
+            )));
+        }
+        self.record(Event::EffortSetting {
+            effort: wanted.to_owned(),
+        })?;
+        self.sets_effort.store(true, Ordering::Relaxed);
+        self.set("effort", wanted).await
+    }
+
+    /// The level the engine says it uses. Nothing if its model has none.
+    pub fn effort(&self) -> Option<String> {
+        current(self.options().as_deref(), "effort").filter(|one| models::fits(one))
+    }
+
+    /// The levels of the model that it uses now.
+    fn efforts(&self) -> Vec<models::Effort> {
+        models::efforts_of(self.options().as_deref())
+    }
+
+    /// Keeps the levels of the model that it uses now, because some engines only say those.
+    fn keep_efforts(&self) {
+        let Some(((keep, command), model)) = self.keeps.zip(self.model()) else {
+            return;
+        };
+        let is_own = !self.sets_effort.load(Ordering::Relaxed);
+        let usual = self.effort().filter(|_| is_own);
+        models::keep_efforts(keep.data, command, &model, self.efforts(), usual);
     }
 
     /// Sets the mode and the model that a stage names. Both are in force then, or this says why
@@ -705,6 +794,23 @@ impl Session<'_> {
         Err(internal(format!("asked for {name} {wanted}, got {got:?}")))
     }
 
+    /// Keeps the mode in which it is now as the one of the engine's settings, once. For a new session
+    /// that has its model, and in which nobody chose a mode.
+    pub fn keep_mode(&self) {
+        let later = self
+            .keeps_mode
+            .lock()
+            .expect("no panic while locked")
+            .take();
+        if let Some((keep, command)) = later {
+            let now = models::Begins {
+                mode: self.mode(),
+                modes: self.modes(),
+            };
+            models::keep_mode(keep.data, command, keep.spot, now);
+        }
+    }
+
     /// Finds out whether the engine can say who works. Only before the first prompt: nothing works
     /// yet, so an engine that says something else can't be asked.
     pub async fn learn_to_ask(&mut self) {
@@ -755,9 +861,68 @@ impl Session<'_> {
             .send_notification(CancelNotification::new(self.id.clone()))
     }
 
+    /// The limit that a prompt ran into, if the error says in its fields that it did.
+    pub(crate) fn limit_in(&self, error: &acp::Error) -> Option<harness::Limit> {
+        self.harness.limit_in(error)
+    }
+
     /// Why it can't be sent pictures, if it didn't say that it takes them.
     pub fn takes_pictures(&self) -> std::result::Result<(), &str> {
         self.description.require(harness::TAKE_PICTURES)
+    }
+
+    /// Adds a message to the turn that is going on, and waits only until the engine has it. What the
+    /// engine says of it later names `message`.
+    pub async fn steer(
+        &self,
+        message: &str,
+        text: &str,
+        typed: bool,
+        pictures: &[WithBytes],
+    ) -> Steered {
+        let Some(method) = self.harness.steering() else {
+            return Steered::NotTaken;
+        };
+        let prompt = PromptRequest::new(self.id.clone(), content(text, pictures));
+        let Ok(mut prompt) = serde_json::to_value(prompt) else {
+            return Steered::NotTaken;
+        };
+        prompt["_meta"] = json!({"flab/message": message});
+        if typed {
+            prompt["_meta"]["flab/typed"] = true.into();
+        }
+        match request(&self.engine, method, prompt).await {
+            Ok(answer) if answer["outcome"] == "injected" => Steered::Taken,
+            Ok(answer) if answer["outcome"] == "promptRequired" => Steered::NotTaken,
+            // It looked at what it got and refused, so it kept nothing.
+            Err(error) if matches!(i32::from(error.code), -32602 | -32601) => Steered::NotTaken,
+            _ => Steered::Unsure,
+        }
+    }
+
+    /// Asks the engine to stop this one agent, now, and returns its answer to come. That it
+    /// answered doesn't say that the agent has stopped.
+    pub fn stop_agent(
+        &self,
+        agent: &str,
+    ) -> impl Future<Output = std::result::Result<(), String>> + '_ {
+        let sent = self.harness.stopping_agent(&self.id, agent);
+        let sent = sent.ok_or_else(acp::Error::method_not_found);
+        let sent = sent.and_then(|(method, params)| {
+            let message = acp::UntypedMessage::new(method, params)?;
+            Ok(self.engine.send_request(message))
+        });
+        // Closing it can close its session, so the next question about it opens that again.
+        let mut opened = self.opened.lock().expect("no panic while locked");
+        opened.remove(agent);
+        let recorder = self.recorder;
+        async move {
+            let answer = match sent {
+                Ok(sent) => sent.block_task().await,
+                Err(error) => Err(error),
+            };
+            answer.map(drop).map_err(|error| report(recorder, &error))
+        }
     }
 
     /// Sends a prompt and waits for the end of the turn. Other agents may work on after it. `typed`
@@ -808,6 +973,16 @@ impl Session<'_> {
     }
 }
 
+/// What became of a message that was to be added to a turn, as far as the engine's answer says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Steered {
+    Taken,
+    /// The engine certainly doesn't have it.
+    NotTaken,
+    /// It may have it, so it must not be sent again.
+    Unsure,
+}
+
 /// The one turn of an attempt at a stage.
 pub struct Turn<'a> {
     pub stage: &'a Stage,
@@ -836,7 +1011,14 @@ impl Turn<'_> {
             // Only for a run that Flab started, whose folder is in its data folder.
             keeps: self
                 .access
-                .and_then(|_| models::data_of(self.recorder.run_dir())),
+                .and_then(|_| models::data_of(self.recorder.run_dir()))
+                .map(|data| Keep {
+                    data,
+                    spot: None,
+                    mode_later: false,
+                }),
+            // A stage of a run gets the engine as it is.
+            lists: false,
         };
         let live = Live::default();
         let refused = Mutex::new(None);
@@ -870,7 +1052,7 @@ impl Turn<'_> {
         refused: &Mutex<Option<String>>,
     ) -> acp::Result<StopReason> {
         let record = |event| self.recorder.record(event).map_err(internal);
-        let mut session = engine.open(self.session, false, self.access).await?;
+        let mut session = engine.open(self.session, false, None, self.access).await?;
         // Nobody is there to say yes, so an engine that names a mode in which it writes files
         // without asking gets that. If the person has set up one that asks even less, it stays.
         let model = self.stage.model.as_deref();
@@ -896,6 +1078,7 @@ impl Turn<'_> {
         })?;
         record(Event::ModelSet {
             model: session.model(),
+            effort: session.effort(),
         })?;
 
         session.learn_to_ask().await;
@@ -1109,20 +1292,21 @@ fn current_choice<'a>(
     choices.find(|choice| choice.value == select.current_value)
 }
 
-fn mode_of(options: Option<&[SessionConfigOption]>) -> Option<Mode> {
+pub(crate) fn mode_of(options: Option<&[SessionConfigOption]>) -> Option<Mode> {
     let select = select(options, "mode")?;
     Some(match current_choice(options, "mode") {
         Some(choice) => mode_from(choice),
         None => Mode {
             mode: short(&select.current_value.0),
             name: None,
+            description: None,
             asks: None,
             paid: false,
         },
     })
 }
 
-fn modes_of(options: Option<&[SessionConfigOption]>) -> Vec<Mode> {
+pub(crate) fn modes_of(options: Option<&[SessionConfigOption]>) -> Vec<Mode> {
     let choices = select(options, "mode").map(choices_of).unwrap_or_default();
     let modes = choices.into_iter().take(MOST_MODES).map(mode_from);
     modes.collect()
@@ -1132,7 +1316,11 @@ fn mode_from(choice: &SessionConfigSelectOption) -> Mode {
     let meta = |key| choice.meta.as_ref().and_then(|meta| meta.get(key));
     Mode {
         mode: short(&choice.value.0),
-        name: Some(short(&choice.name)),
+        name: models::shown(&choice.name, 100),
+        description: choice
+            .description
+            .as_deref()
+            .and_then(|said| models::shown(said, 200)),
         asks: meta("flab/asks").and_then(Value::as_str).map(short),
         paid: meta("flab/paidByUse").and_then(Value::as_bool) == Some(true),
     }
@@ -1158,6 +1346,7 @@ pub struct Now {
     pub mode: Option<Mode>,
     pub modes: Vec<Mode>,
     pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 /// The mode and the model in an update of the engine's settings.
@@ -1168,6 +1357,7 @@ pub fn settings_in(update: &Value) -> Option<Now> {
         mode: mode_of(options),
         modes: modes_of(options),
         model: current(options, "model"),
+        effort: current(options, "effort").filter(|one| models::fits(one)),
     })
 }
 
@@ -1313,6 +1503,49 @@ mod tests {
         assert_eq!(repeated("user_message_chunk"), "");
         // What an engine says itself stays as it came.
         assert_eq!(repeated("agent_message_chunk"), "R0lG");
+    }
+
+    /// A stage of a run gets the engine as it is, see [`Turn::run`], and a conversation has its
+    /// list of tasks switched on.
+    #[tokio::test]
+    async fn only_the_engine_of_a_conversation_gets_the_variables_for_a_list_of_tasks() {
+        let names = ["CLAUDE_CODE_ENABLE_TODO_TOOLS", "CLAUDE_CODE_ENABLE_TASKS"];
+        let inherited = names.map(|name| std::env::var(name).ok());
+        for (lists, ours) in [(false, ["none", "none"]), (true, ["1", "0"])] {
+            let dir = tempfile::tempdir().unwrap();
+            let got = dir.path().join("got");
+            let [tools, single] = names;
+            let body = format!(
+                "echo \"${{{tools}-none}} ${{{single}-none}}\" > '{}'",
+                got.display()
+            );
+            // As Claude Code's adapter is started.
+            let program = harness::scripted(dir.path(), "engine", &body);
+            let command = [program, "claude-acp".to_owned()];
+            let recorder = Recorder::open(dir.path()).unwrap();
+            let engine = Engine {
+                recorder: &recorder,
+                command: &command,
+                folder: dir.path(),
+                log: "engine.log".into(),
+                forms: false,
+                blocks: false,
+                keeps: None,
+                lists,
+            };
+            let asked = |_: Asked| Ok(());
+            let stop = std::future::pending();
+            let work = async |_: Connected<'_>| Ok(());
+            let end = engine.hold(&Live::default(), &asked, stop, work).await;
+            assert!(!matches!(end.unwrap(), End::NotStarted(_)));
+            let mut theirs = inherited.iter().zip(ours);
+            let mut expected = || {
+                let (inherited, ours) = theirs.next().unwrap();
+                inherited.clone().unwrap_or_else(|| ours.to_owned())
+            };
+            let expected = format!("{} {}\n", expected(), expected());
+            assert_eq!(std::fs::read_to_string(got).unwrap(), expected, "{lists}");
+        }
     }
 
     fn call(input: Value) -> Value {

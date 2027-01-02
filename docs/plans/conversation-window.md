@@ -23,7 +23,10 @@ The normal state is an agent that works by itself. So nothing on the screen is k
 | "Next step" and "Place and permissions", as links | In "⋯" of the bar |
 | The panel's own menu and "Close" | In "⋯" too |
 | Each step in a box with "Done" | One line: a sign, what it did, and a quiet value such as "+22 −9" |
-| Folded steps of a turn that has ended | One line for all, "5 steps" |
+| Folded steps of a turn that has ended | One line for all, "Changed 2 files, ran 5 commands", which opens, and already while the turn works. What failed, what still works or asks, and what you answered stay in view ([0061](../decisions/0061-a-conversation.md#reading-what-it-did)). |
+| A question that you answered: "Answered", in a box | One line: what was asked, quiet, and your answer after it |
+| Code in an answer, in one colour | With [colours](../decisions/0061-a-conversation.md#colours-for-code) from the theme |
+| A conversation that opened at its end | Where your last message begins, if its turn has ended and not all of it fits |
 | A question: who asks, twice; what "Allow here" means; "More to read"; "Say what to do instead" | One line, the command, two or three buttons, and one line about the yes that lasts. The field is where you say what else to do. |
 | Several questions, one below the other | One at a time, "1 of 3" |
 | New conversation: a form with product, repository, three places, files, folders that go along, what the engine does, what it starts | The field, and two quiet choices below it: about what, and where |
@@ -35,7 +38,7 @@ While an agent works, 21 things were in sight in the panel besides the messages,
 
 - "My folder" in the colour of a warning, before and in a conversation
 - that Flab can't take anything back there, and can't keep two conversations apart. Who else works there stands at the choice, as a fact.
-- "Never asks", and any mark on a mode. Its name stands after the model, if it isn't the one that asks before changes.
+- "Never asks", and any mark on a mode. Its name stands after the model. In a conversation that is there, the one that asks before changes is left out.
 - "Claude Code starts 3 things of this repository" at the field. The list is where the place is chosen.
 - what the engine asks about, how it differs from another one, and its version, in the form
 - "Read it first." at words from a tool. That they are from the tool stays.
@@ -55,7 +58,7 @@ While an agent works, 21 things were in sight in the panel besides the messages,
 
 | | Looks like | For |
 | --- | --- | --- |
-| **The main one** | Filled, one at most | What leads now: "Send", an answer, "Keep…" |
+| **The main one** | Filled, one at most | What leads now: "Send", an answer, "Commit…" |
 | **A button** | Quiet grey | The other answers, "Take back" |
 | **A choice** | Words with a small arrow, no fill | Engine and model, product, place |
 | **A sign** | An icon with a name and a tooltip | Back, "⋯", "Stop", "Send" |

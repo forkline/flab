@@ -1,0 +1,646 @@
+body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.words {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+#bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 2px 10px 6px;
+}
+
+#bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0 9px;
+  border-radius: min(8px, var(--flab-shape-item));
+  background: none;
+  color: var(--flab-text-quiet);
+  font-size: var(--flab-type-size-small);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+#bar button:hover {
+  background: var(--flab-quiet);
+  box-shadow: none;
+}
+
+#bar .icon {
+  padding: 0;
+}
+
+#bar button[aria-pressed="true"] {
+  background: var(--flab-selected-fill);
+  color: var(--flab-selected-text);
+}
+
+.scope {
+  display: flex;
+  align-items: center;
+  border-radius: min(9px, var(--flab-shape-item));
+  background: var(--flab-quiet);
+}
+
+/* The browser's own list, behind an arrow. */
+#earlier {
+  width: 26px;
+  height: 30px;
+  border: 0;
+  border-radius: min(8px, var(--flab-shape-item));
+  background: none;
+  color: var(--flab-text-quiet);
+  font: inherit;
+  font-size: var(--flab-type-size-small);
+}
+
+#earlier option {
+  background: var(--flab-panel);
+  color: var(--flab-text);
+}
+
+#earlier.chosen {
+  width: auto;
+  background: var(--flab-selected-fill);
+  color: var(--flab-selected-text);
+}
+
+.looks {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+#bar #list-of-files {
+  gap: 6px;
+}
+
+.added,
+.removed {
+  font-variant-numeric: tabular-nums;
+}
+
+.counts .added,
+.total .added {
+  color: var(--flab-added-text);
+}
+
+.counts .removed,
+.total .removed {
+  color: var(--flab-removed-text);
+}
+
+.counts,
+.total {
+  white-space: nowrap;
+}
+
+#find {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 6px;
+}
+
+#find input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--flab-line);
+  border-radius: min(8px, var(--flab-shape-item));
+  background: var(--flab-panel);
+  color: var(--flab-text);
+  font: inherit;
+  font-size: var(--flab-type-size-small);
+}
+
+#find button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: min(8px, var(--flab-shape-item));
+  background: none;
+  color: var(--flab-text-quiet);
+}
+
+#find button:hover {
+  background: var(--flab-quiet);
+  box-shadow: none;
+}
+
+#find span {
+  min-width: 7ch;
+  text-align: right;
+}
+
+#files {
+  flex: none;
+  max-height: 40%;
+  padding: 0 10px 8px;
+  overflow-y: auto;
+}
+
+#files button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: min(8px, var(--flab-shape-item));
+  background: none;
+  font-size: var(--flab-type-size-small);
+  font-weight: 400;
+  text-align: left;
+}
+
+#files button:hover {
+  background: var(--flab-quiet);
+  box-shadow: none;
+}
+
+#files li {
+  content-visibility: auto;
+  contain-intrinsic-height: 28px;
+}
+
+#says {
+  flex: none;
+  padding: 0 14px 6px;
+  overflow-wrap: anywhere;
+}
+
+#lost {
+  flex: none;
+  overflow: auto;
+  max-height: 30vh;
+  padding: 0 14px 8px;
+}
+
+#lost[hidden] {
+  display: none;
+}
+
+#lost > div {
+  position: relative;
+  margin-top: 4px;
+  padding: 6px 48px 8px 10px;
+  border-left: 2px solid var(--flab-accent-fill);
+  background: color-mix(in srgb, var(--flab-accent-fill) 7%, var(--flab-panel));
+  overflow-wrap: anywhere;
+}
+
+#lost .said {
+  white-space: pre-wrap;
+}
+
+#lost button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  background: none;
+}
+
+#empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  color: var(--flab-text-quiet);
+  text-align: center;
+}
+
+main {
+  flex: 1;
+  min-height: 0;
+  padding: 0 0 24px;
+  overflow: hidden auto;
+  /* What is drawn above the lines that one reads moves nothing: the tool sees to that itself. */
+  overflow-anchor: none;
+}
+
+main:focus-visible {
+  outline-offset: -2px;
+}
+
+.file {
+  --edge: 3px;
+}
+
+.file > header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 14px 0 6px;
+  background: var(--flab-panel);
+}
+
+.file .fold {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 6px;
+  border-radius: min(8px, var(--flab-shape-item));
+  background: none;
+  font-weight: 400;
+  text-align: left;
+}
+
+.file .fold:hover {
+  background: var(--flab-quiet);
+  box-shadow: none;
+}
+
+.file .fold svg {
+  flex: none;
+  color: var(--flab-text-quiet);
+}
+
+.file .fold[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+/* A long path loses its beginning and never the name of the file. */
+.file h2,
+#files .path {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--flab-type-size-small);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.folder {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.name {
+  flex: 0 1 auto;
+  overflow: hidden;
+  min-width: 4ch;
+  text-overflow: ellipsis;
+}
+
+.lines {
+  margin-bottom: 14px;
+  overflow-x: auto;
+  font: var(--flab-type-size-code) / 20px var(--flab-type-code);
+  font-variant-ligatures: none;
+  tab-size: 4;
+}
+
+.lines.wraps {
+  overflow-x: hidden;
+}
+
+.part {
+  min-width: 100%;
+}
+
+.lines:not(.wraps) .part {
+  width: max-content;
+  min-width: max(100%, calc(var(--width) + 62px));
+}
+
+.lines.two:not(.wraps) .part {
+  min-width: max(100%, calc((var(--width) + 62px) * 2));
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  min-height: 20px;
+}
+
+.two .row {
+  grid-template-columns: 48px minmax(0, 1fr) 48px minmax(0, 1fr);
+}
+
+.number {
+  padding-right: 10px;
+  border-left: var(--edge) solid transparent;
+  color: var(--flab-text-quiet);
+  text-align: right;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* A button, so that the keyboard gets there. It looks like the number that it is. */
+button.number {
+  position: relative;
+  display: block;
+  min-height: 20px;
+  padding: 0 10px 0 0;
+  border-width: 0 0 0 var(--edge);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* The sign for a comment, in place of the number, where the pointer or the keyboard is. */
+button.number::after {
+  position: absolute;
+  top: calc(50% - 10px);
+  right: 4px;
+  display: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--flab-accent-fill);
+  color: var(--flab-accent-text);
+  content: "+";
+  font: 600 15px / 20px var(--flab-type-text);
+  text-align: center;
+}
+
+.row:not(:has(> .code:hover)) > button.number:is(:hover, :focus-visible)::after,
+.row > button.number:has(+ .code:hover)::after {
+  display: block;
+}
+
+button.number:focus-visible {
+  z-index: 1;
+  outline-offset: -2px;
+}
+
+.number.marked,
+.code.marked {
+  box-shadow: inset 0 0 0 20px color-mix(in srgb, var(--flab-accent-fill) 12%, transparent);
+}
+
+.choosing {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Below its lines and as wide as what one sees of them, also where they don't break. */
+.lines {
+  container-type: inline-size;
+}
+
+.comment-box,
+.comment-form {
+  position: sticky;
+  left: 0;
+  grid-column: 1 / -1;
+  box-sizing: border-box;
+  width: calc(100cqi - 52px);
+  margin-left: 52px;
+  border-left: 2px solid var(--flab-accent-fill);
+  background: color-mix(in srgb, var(--flab-accent-fill) 7%, var(--flab-panel));
+  font: var(--flab-type-size) / 1.45 var(--flab-type-text);
+  white-space: normal;
+}
+
+.comment-box {
+  display: flex;
+  align-items: flex-start;
+  padding: 2px 4px;
+}
+
+.comment-box button {
+  min-height: 32px;
+  border-radius: min(8px, var(--flab-shape-item));
+  background: none;
+  box-shadow: none;
+  color: var(--flab-text-quiet);
+}
+
+.comment-box button:hover {
+  background: var(--flab-quiet);
+}
+
+.comment-box .said {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 10px;
+  color: var(--flab-text);
+  font: inherit;
+  text-align: left;
+}
+
+.comment-box .said span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.comment-box .said svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--flab-text-quiet);
+}
+
+.comment-box .icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  padding: 0;
+}
+
+.comment-form {
+  padding: 8px;
+}
+
+.comment-form textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 200px;
+  padding: 7px 9px;
+  border: 1px solid var(--flab-line);
+  border-radius: min(8px, var(--flab-shape-item));
+  background: var(--flab-panel);
+  color: var(--flab-text);
+  font: inherit;
+  resize: none;
+}
+
+.comment-form > p {
+  padding: 6px 2px 0;
+  color: var(--flab-bad-text);
+}
+
+.row-of-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+}
+
+.row-of-form span {
+  flex: 1;
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comment-form button {
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: min(8px, var(--flab-shape-item));
+  font-size: var(--flab-type-size-small);
+}
+
+.comment-form .primary {
+  background: var(--flab-accent-fill);
+  color: var(--flab-accent-text);
+}
+
+.seen {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  color: var(--flab-text-quiet);
+  cursor: pointer;
+}
+
+.seen input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--flab-accent-fill);
+}
+
+.is-seen > header h2 {
+  color: var(--flab-text-quiet);
+}
+
+.code {
+  min-width: 0;
+  padding-right: 10px;
+  white-space: pre;
+}
+
+.wraps .code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.number.added {
+  border-color: var(--flab-added-text);
+  background: var(--flab-added-fill);
+  color: var(--flab-added-text);
+}
+
+/* Not only by its colour: what was removed has a broken line. */
+.number.removed {
+  background:
+    repeating-linear-gradient(var(--flab-removed-text) 0 3px, transparent 3px 5px) border-box 0 0 /
+    var(--edge) 100% no-repeat,
+    var(--flab-removed-fill);
+  color: var(--flab-removed-text);
+}
+
+.code.added {
+  background: var(--flab-added-fill);
+}
+
+.code.removed {
+  background: var(--flab-removed-fill);
+}
+
+.two .none {
+  background: color-mix(in srgb, var(--flab-quiet) 50%, transparent);
+}
+
+.code .hit {
+  border-radius: 3px;
+  background: var(--flab-attention-fill);
+  color: var(--flab-attention-text);
+}
+
+.code .hit.current {
+  outline: 2px solid var(--flab-attention-text);
+}
+
+.gap,
+.note {
+  padding: 0 14px 0 52px;
+  font-family: var(--flab-type-text);
+}
+
+.gap {
+  margin: 4px 10px;
+  padding: 2px 10px;
+  border-radius: min(8px, var(--flab-shape-item));
+  background: var(--flab-quiet);
+}
+
+@media (pointer: coarse) {
+  #bar button,
+  #find button,
+  #files button,
+  #earlier,
+  .file .fold {
+    min-height: 40px;
+  }
+
+  #bar .icon {
+    min-width: 36px;
+  }
+
+  .seen,
+  .comment-box button,
+  .comment-form button {
+    min-height: 40px;
+  }
+}
+
+/* Too narrow for two columns. */
+@media (width < 400px) {
+  #bar :is(.columns, .total) {
+    display: none;
+  }
+}

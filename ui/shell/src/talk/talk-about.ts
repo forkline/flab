@@ -6,6 +6,8 @@ export interface TalkAbout {
   title: string
   /** Something was said, so something can be made of it. */
   canGoOn: boolean
+  /** A question can be asked on the side, in a second conversation. */
+  canGoAside: boolean
   /** It has a private copy that can be removed. */
   hasCopy: boolean
   /** Where it works, if that is a folder that can be opened. */
@@ -14,6 +16,11 @@ export interface TalkAbout {
   hasWork: boolean
   /** More can be said in it. */
   isOpen: boolean
+  /**
+   * Changes when what can be committed may have changed. Without one, it works where nothing can be
+   * committed.
+   */
+  changes: string | undefined
   /** There is one, and not only the field for a new one. */
   isThere: boolean
 }

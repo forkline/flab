@@ -1,6 +1,8 @@
 <script lang="ts">
 import type { Agent, OpenRequest } from '@forkline/flab-tool'
 import { untrack } from 'svelte'
+import { chosenKeys } from '../keys.svelte.ts'
+import { chordOf } from '../keys.ts'
 import { exactly } from '../visibly.ts'
 import { agentIn } from './asks.ts'
 import { formOf, keptOf, type Value, valuesOf } from './form.ts'
@@ -43,6 +45,45 @@ function tick(name: string, first: Value, value: string, isTicked: boolean) {
   set(name, isTicked ? [...now, value] : now.filter((one) => one !== value))
 }
 
+let element = $state<HTMLFormElement>()
+/** Which field the keyboard is in. Its choices have the keys, and those of the first one until then. */
+let fieldAt = $state<string>()
+const withKeys = $derived.by(() => {
+  const withChoices = shown.filter(({ choices }) => choices.length > 0)
+  return request.only_skip
+    ? undefined
+    : (withChoices.find(({ name }) => name === fieldAt) ?? withChoices[0])
+})
+/** The keys of a choice, unless the person gave them to something else. */
+function keysOf(at: number) {
+  const chord = `Alt+${at + 1}`
+  return at < 9 && !Object.values(chosenKeys.now.keys).includes(chord) ? chord : undefined
+}
+/** Chooses, and goes there, so that `Enter` answers. The choice itself can still be another one. */
+function chooseWithKeys(event: KeyboardEvent) {
+  if (!withKeys || event.defaultPrevented || event.repeat) return
+  const chord = chordOf(event)
+  const at = withKeys.choices.findIndex((_, index) => keysOf(index) === chord)
+  const choice = withKeys.choices[at]
+  if (!choice || !element || document.querySelector('dialog[open]')) return
+  // Two conversations can be side by side. Who is in none of them means the only question there is.
+  const { activeElement } = document
+  const isHere = element.closest('.strip')?.contains(activeElement) ?? false
+  const isOnly = document.querySelectorAll('form[data-asks]').length === 1
+  if (!isHere && !(activeElement === document.body && isOnly)) return
+  event.preventDefault()
+  if (sent || !steady.allows(event)) return
+  const { name, type, first } = withKeys
+  if (type === 'one') set(name, choice.value)
+  else {
+    const now = (given[name] ?? first) as string[]
+    tick(name, first, choice.value, !now.includes(choice.value))
+  }
+  element
+    .querySelectorAll<HTMLInputElement>(`[id="${id}-${shown.indexOf(withKeys)}"] input`)
+    [at]?.focus()
+}
+
 function answer(event: Event) {
   event.preventDefault()
   if (sent || !steady.allows(event)) return
@@ -57,7 +98,13 @@ function answer(event: Event) {
 }
 </script>
 
-<form aria-labelledby="{id}-title" onsubmit={(event) => event.preventDefault()} novalidate>
+<svelte:window onkeydown={chooseWithKeys} />
+
+<form
+  bind:this={element}
+  data-asks
+  aria-labelledby="{id}-title"
+  onsubmit={(event) => event.preventDefault()} novalidate>
   <h3 id="{id}-title" tabindex="-1">
     <b>{begun(agentIn(agents, request.agent, engine))} asks:</b>
     <span class="message">{form.message ? exactly(form.message) : ''}</span>
@@ -87,13 +134,21 @@ function answer(event: Event) {
         </label>
         {#if about}<p id="{field}-hint" class="quiet">{exactly(about)}</p>{/if}
       {:else if choices.length > 0}
-        <fieldset id={field} aria-describedby="{field}-hint">
+        <fieldset
+          id={field}
+          aria-describedby="{field}-hint"
+          onfocusin={() => {
+            fieldAt = name
+          }}
+        >
           <legend class={{ hidden: isOnly }}>{exactly(title)}</legend>
           {#each choices as choice, at (at)}
+            {const keys = $derived(withKeys?.name === name ? keysOf(at) : undefined)}
             <label class="tick">
               <input
                 type={type === 'one' ? 'radio' : 'checkbox'}
                 name={field}
+                aria-keyshortcuts={keys}
                 checked={Array.isArray(value) ? value.includes(choice.value) : value === choice.value}
                 onchange={(event) =>
                   type === 'one'
@@ -107,6 +162,7 @@ function answer(event: Event) {
                 {/if}
                 {#if choice.about}<small class="quiet">{exactly(choice.about)}</small>{/if}
               </span>
+              {#if keys}<kbd class="quiet" aria-hidden="true">{keys}</kbd>{/if}
             </label>
           {/each}
         </fieldset>
@@ -224,6 +280,19 @@ function answer(event: Event) {
 
   .tick:has(small) input {
     margin-top: 2px;
+  }
+
+  kbd {
+    flex: none;
+    margin-left: auto;
+    font: inherit;
+    font-size: 12px;
+  }
+
+  @media (pointer: coarse) {
+    kbd {
+      display: none;
+    }
   }
 
   small {

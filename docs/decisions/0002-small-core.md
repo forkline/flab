@@ -15,6 +15,7 @@ Extension systems often fail in one way: the built-in features use private paths
 - Our extensions get no shortcuts. If ours need something the API doesn't offer, we fix the API.
 - People, tools and agents use the same API and the same permission checks.
 - One screen is built in: the [recovery screen](0105-the-recovery-screen.md), for when an extension breaks.
+- What can't be a tool is a part of Flab, such as [a terminal](0110-a-terminal-is-a-part-of-flab.md).
 
 ## Alternatives
 

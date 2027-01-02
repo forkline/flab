@@ -25,6 +25,8 @@
 //! | `POST /api/tools/{name}/commands/{command}/run` | Runs a command that the tool names, with `{"values": {}}`, and with `preview` from an unsaved version. Closing the connection ends it. With `"follow": true`, the output comes as it is printed, in lines of JSON. The result can be `asks`: then a person has to allow it first |
 //! | `POST /api/tools/{name}/commands/{command}/allow` | Allows the `content` of such a question. Only for Flab's page |
 //! | `POST /api/tools/{name}/commands/{command}/withdraw` | Takes that back |
+//! | `POST /api/products/{name}/prepare/allow` | Allows the commands that prepare a private copy, as `{"repository", "content"}` names them. Only for Flab's page |
+//! | `POST /api/products/{name}/prepare/withdraw` | Takes that back |
 //! | `GET /api/connections` | The connections and what can be connected, for the form. Not for tools |
 //! | `POST /api/connections/look` | What each connection has, with `{"seen": stamp, "again": false}`. This is what makes Flab ask them. Not for tools |
 //! | `GET /api/repositories` | The repositories that products, work items and connections have shown. Asks no connection. Not for tools |
@@ -66,6 +68,7 @@
 //! | `POST /api/work/{id}/notes/allow` | Conversations on this goal may write its notes and add items below it |
 //! | `POST /api/work/{id}/notes/withdraw` | Takes that back. After the answer, nothing more is written |
 //! | `POST /api/work/{id}/reopen` | Opens it again |
+//! | `/api/conversations/{id}/repository...` | Commit, push, a pull request and its checks: see the module `outward` |
 //! | `POST /api/branches/look` | Gets a branch or a pull request from elsewhere with [`crate::NewLook`], and says whose it is, what it changes and which commands would run. Runs nothing of it. Only for Flab's page |
 //! | `GET /api/runs?product=&work=` | Runs, the newest first |
 //! | `POST /api/runs/notes` | The notes of the product that a run would get, from [`crate::NewNotesLook`] |
@@ -78,6 +81,8 @@
 //! | `GET /api/day/{id}?time_zone=` | What Flab understands of your file for `today`, without where it is |
 //! | `GET /api/day-file?time_zone=` | Where that file is, and what is wrong with it. Not for tools |
 //! | Conversations, their engines and the models of each engine | See [`talk`] |
+//! | A terminal in the folder of a conversation | Only for Flab's page. See [`terminals`] |
+//! | `POST /api/local-pages`, `GET /local-page/{id}` | The page of a server on this computer, beside the conversation. Only for Flab's page. See [`local_pages`] |
 //! | `POST /api/query` | Answers `{"query": {...}, "time_zone": "..."}`, and changes nothing. The query is like the one of a panel. See [`crate::Answer`] |
 //! | Shared records, actions, published events and what tools store | See [`shared`] |
 //! | `GET /recovery`, `POST /recovery` | The recovery screen, plain HTML with its own key and no header. See [`recovery`] |
@@ -101,6 +106,8 @@ mod day;
 mod edits;
 mod end_of_day;
 mod factories;
+mod local_pages;
+mod outward;
 mod product_notes;
 mod ready;
 mod recovery;
@@ -108,6 +115,7 @@ mod share;
 mod shared;
 mod site;
 mod talk;
+mod terminals;
 mod workspaces;
 
 use std::collections::{HashMap, VecDeque};
@@ -142,11 +150,13 @@ use crate::error::at;
 use crate::interface::Interface;
 use crate::model::Changes;
 use crate::sign_in::{Question, ThisServe};
+use crate::terminals::Terminals;
 use crate::tools::Tools;
 use crate::{
     ChangeNotes, ChangeWork, Core, Error, Filter, Moment, NewAnswer, NewNotesLook, NewRun, NewWork,
     NotesFilter, Result, WorkFilter, secret,
 };
+use local_pages::LocalPages;
 use site::Site;
 
 const HERE: &str = "/api/here";
@@ -221,10 +231,11 @@ pub async fn serve(
     token: String,
     interface: Interface,
     tools: Tools,
+    terminals: Terminals,
 ) -> io::Result<()> {
     let this = ThisServe::new(listeners.port).map_err(io::Error::other)?;
     let forgetting = core.clone().keep_forgetting_looks();
-    let router = router(core, interface, tools.clone(), this, token);
+    let router = router(core, interface, tools.clone(), terminals, this, token);
     tokio::select! {
         served = answer_on(listeners, router) => served,
         () = tools.watch() => Ok(()),
@@ -309,12 +320,15 @@ fn router(
     core: Core,
     interface: Interface,
     tools: Tools,
+    terminals: Terminals,
     this: ThisServe,
     token: String,
 ) -> Router {
+    let local_pages = LocalPages::new(this.port);
     let site = Arc::new(Site {
         interface: interface.clone(),
         tools: tools.clone(),
+        local_pages: local_pages.clone(),
         port: this.port,
     });
     let guard = Arc::new(Guard {
@@ -338,6 +352,8 @@ fn router(
         .merge(edits::routes())
         .merge(end_of_day::routes())
         .merge(factories::routes())
+        .merge(local_pages::routes())
+        .merge(outward::routes())
         .merge(product_notes::routes())
         .merge(ready::routes())
         .route("/api/work", get(list_work).post(create_work))
@@ -363,9 +379,12 @@ fn router(
         .merge(shared::routes())
         .merge(talk::routes())
         .merge(workspaces::routes())
+        .merge(terminals::routes())
         .fallback(async || Error::NotFound("there is nothing here".to_owned()))
         .layer(Extension(tools.clone()))
         .layer(Extension(interface))
+        .layer(Extension(terminals))
+        .layer(Extension(local_pages))
         .layer(Extension(this.clone()))
         .layer(middleware::from_fn_with_state(guard, check))
         // Its forms carry their own key, so it checks each request itself.

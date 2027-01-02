@@ -363,6 +363,14 @@ enum Kind {
     Factories,
 }
 
+/// See [`Core::begins_with`].
+pub(crate) struct BeginsWith {
+    pub engine: String,
+    /// Missing for the usual one.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
 /// Fails for everybody but a person on Flab's page: this changes the person's own settings and makes
 /// repositories.
 fn only_a_person(by: &Asker) -> Result<()> {
@@ -673,7 +681,7 @@ fn product_name(folder: &Path) -> String {
 }
 
 /// A folder of work: one that Git keeps, with at least one commit.
-fn working_folder(typed: &str) -> Result<(PathBuf, View)> {
+fn folder_to_open(typed: &str) -> Result<(PathBuf, View)> {
     let folder = full(typed)?;
     let shown = folder.display();
     if !folder.is_dir() {
@@ -821,7 +829,7 @@ impl Core {
             fine
         });
         let tried = self.tried()?;
-        let default = self.engine_for(&settings, &settings.conversation)?;
+        let default = self.begins_with(&settings)?.engine;
         let own = read_or_none(&self.settings_path())?;
         let own = own.and_then(|text| serde_json::from_str::<Value>(&text).ok());
         let built_in = harness::built_in();
@@ -1087,7 +1095,7 @@ impl Core {
     /// What a folder that was chosen for a product is. Nothing from it runs.
     pub fn look_into(&self, folder: &str, by: &Asker) -> Result<FolderLook> {
         only_a_person(by)?;
-        let (folder, view) = working_folder(folder)?;
+        let (folder, view) = folder_to_open(folder)?;
         let name = product_name(&folder);
         let repository = origin(&view).unwrap_or_else(|| format!("local/{name}"));
         let product = self.product_with(&self.settings()?, &repository)?;
@@ -1180,7 +1188,7 @@ impl Core {
                 checks,
             } => self.plan_product(&mut planned, &settings, folder, name, checks)?,
             Wish::Locate { repository, folder } => {
-                let (folder, view) = working_folder(folder)?;
+                let (folder, view) = folder_to_open(folder)?;
                 planned.says.extend(programs_of(&view));
                 let found = origin(&view);
                 if let Some(found) = found.as_ref().filter(|found| *found != repository) {
@@ -1350,7 +1358,7 @@ impl Core {
         name: &str,
         checks: &[NewCheck],
     ) -> Result<()> {
-        let (folder, view) = working_folder(folder)?;
+        let (folder, view) = folder_to_open(folder)?;
         planned.says.extend(programs_of(&view));
         let flab = settings.flab_folder().ok_or_else(|| {
             Error::Conflict("Flab has no Flab repository yet. Make or choose one first".to_owned())
@@ -1541,6 +1549,64 @@ impl Core {
             (None, Some(_)) => Ok(harness::first_engine().to_owned()),
             (None, None) => self.usual_engine(settings),
         }
+    }
+
+    /// What a new conversation begins with: what the settings name, or else what the one had that
+    /// the person began last, or else the usual engine with what it takes by itself. The mode isn't
+    /// a part of it, so that nobody goes on in a freer one without choosing it.
+    pub(crate) fn begins_with(&self, settings: &Settings) -> Result<BeginsWith> {
+        let chosen = &settings.conversation;
+        let last = self.begun_last(settings)?;
+        let engine = match &last {
+            Some(last) if chosen.engine.is_none() && chosen.model.is_none() => last.engine.clone(),
+            _ => self.engine_for(settings, chosen)?,
+        };
+        let last = last.filter(|last| last.engine == engine);
+        let (model, effort) = last.map_or((None, None), |last| (last.model, last.effort));
+        let (model, effort) = match settings.model_for(&engine, chosen) {
+            // A level is one of a model.
+            Some(usual) => (None, effort.filter(|_| model.is_none_or(|it| it == usual))),
+            None => (model, effort),
+        };
+        Ok(BeginsWith {
+            engine,
+            model,
+            effort,
+        })
+    }
+
+    /// What the person chose for the conversation that they began last, of those whose engine is
+    /// still there. One that makes a tool or a workspace has an engine of its own.
+    fn begun_last(&self, settings: &Settings) -> Result<Option<BeginsWith>> {
+        let all = self.index()?.conversations()?;
+        let last = all.into_iter().find_map(|one| {
+            let by_person = one
+                .started_by
+                .as_ref()
+                .is_some_and(|by| by.who == Who::Person);
+            let is_usual = one.automation.is_none() && one.makes.is_none();
+            let engine = one.engine?;
+            let command = settings.engines.get(&engine)?;
+            let is_there = harness::by_command(command).missing().is_none();
+            // A message that can't go may wait because of its model.
+            (by_person && is_usual && one.workspace.is_none() && is_there).then_some((
+                one.reference.id,
+                engine,
+                one.held.is_some(),
+            ))
+        });
+        let Some((id, engine, is_held)) = last else {
+            return Ok(None);
+        };
+        // What can't be read has only said its engine.
+        let more = self.conversation(&id).ok().and_then(|one| one.more);
+        let more = more.filter(|_| !is_held);
+        let (model, effort) = more.map_or((None, None), |it| (it.chosen_model, it.chosen_effort));
+        Ok(Some(BeginsWith {
+            engine,
+            model,
+            effort,
+        }))
     }
 
     /// The engine where the settings name none: a built-in one that is there and answered its last

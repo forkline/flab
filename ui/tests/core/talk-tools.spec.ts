@@ -151,7 +151,7 @@ test('you ask in a conversation, look at what the agent made, and it is in your 
   // Not by its title alone, here and below: the preview, which has the same one, can still be there.
   const kept = slot(page, 'Waiting runs').frameLocator('iframe')
   await expect(kept.getByRole('button').first()).toBeVisible()
-  await expect(page).toHaveURL(/#mine$/)
+  await expect(page).toHaveURL(/#mine\/conversation\/\w+$/)
   await expect(card(page, 'Waiting runs')).toHaveCount(0)
   // The address changes before the workspace has the new panel, and until it has, the preview passes
   // for it. So the arrangement is measured until it is the new one.
@@ -196,7 +196,7 @@ test('a later change is one of your tool, and new rights are shown again', async
   await ended(bench, 1)
   await click(page, 'Keep it…')
   await dialog(page).getByRole('button', { name: 'Keep it' }).click()
-  await expect(page).toHaveURL(/#mine$/)
+  await expect(page).toHaveURL(/#mine\/conversation\/\w+$/)
 
   await write(page, 'Let me answer there')
   await expect(card(page, 'Waiting runs')).toContainText('A change of your tool.')
@@ -215,7 +215,7 @@ test('a later change is one of your tool, and new rights are shown again', async
   await click(page, 'Keep it…')
   await expect(dialog(page)).toContainText('Change “Waiting runs”?')
   await dialog(page).getByRole('button', { name: 'Keep it' }).click()
-  await expect(page).toHaveURL(/#mine$/)
+  await expect(page).toHaveURL(/#mine\/conversation\/\w+$/)
   // It is there already, so it doesn't come twice.
   await expect(slot(page, 'Waiting runs')).toHaveCount(1)
 })
@@ -226,12 +226,11 @@ test('from the workspace that everybody has, without one of your own', async ({ 
   })
   await bench.serve(undefined, [])
   await openTalk(page, bench)
-  const address = page.url()
   await write(page, 'What does each factory cost?')
   await ended(bench, 1)
   await click(page, 'Keep it…')
   await dialog(page).getByRole('button', { name: 'Keep it' }).click()
-  await expect(page).toHaveURL(address)
+  await expect(page).toHaveURL(/#work\/conversation\/\w+$/)
   await expect(slot(page, 'Cost by factory').frameLocator('iframe').locator('body')).toBeVisible()
   await expect(field(page)).toBeVisible()
   await page.screenshot({ path: 'test-results/talk-tools-work.png' })
@@ -452,7 +451,7 @@ test('with the keyboard alone, on a phone, and with a long name', async ({ page,
   await expect(dialog(page)).toBeVisible()
   await dialog(page).getByRole('button', { name: 'Keep it' }).focus()
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(/#mine$/)
+  await expect(page).toHaveURL(/#mine\/conversation\/\w+$/)
   // It's in front, and the conversation is one press away.
   await expect(slot(page, title).frameLocator('iframe').locator('body')).toBeVisible()
 })

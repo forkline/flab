@@ -49,7 +49,7 @@ The first round, before choosing a layout for each workspace.
 
 ## Making by talking
 
-Making by talking was accepted on 28 December 2026, and how the queue works on 30 December 2026. The queue isn't built. A preview that opens by itself, the engine in the field, and "Ask an agent" with one tool beside it are built ([the plan](../plans/live-making.md#the-parts)). Each plays by itself: press "Play", or go through it with the arrows. They need no network, switch between Paper and Night, and all data in them is made up.
+Making by talking was accepted on 28 December 2026, and how the queue works on 30 December 2026. [The first part of the queue](../plans/live-making.md#10-the-queue), a preview that opens by itself, the engine in the field, and "Ask an agent" with one tool beside it are built ([the plan](../plans/live-making.md#the-parts)). Each plays by itself: press "Play", or go through it with the arrows. They need no network, switch between Paper and Night, and all data in them is made up.
 
 | | What it shows |
 | --- | --- |
@@ -177,7 +177,7 @@ Where the navigation sits is a setting of its own: as it fits, side, top, narrow
 - One main action on a screen.
 - Text and controls keep a contrast of at least 4.5 to 1.
 - Controls are at least 44 px high on a phone.
-- You can reach every control with the keyboard, and always see where you are. Ctrl+K opens the commands and Ctrl+I a new work item, also from inside a tool.
+- You can reach every control with the keyboard, and always see where you are. Ctrl+K opens the commands, Ctrl+Shift+O a new conversation and Ctrl+I a new work item, also from inside a tool. Ctrl+F finds words in the conversation that is open, also in a tool that can be searched. ``Ctrl+` `` shows and hides the terminal of a conversation, also from inside a tool of Flab's own. Ctrl+Z and Ctrl+Shift+Z undo and redo while arranging. These are the usual keys, and Settings has the same list and changes them ([0014](../decisions/0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change)). Hints show the keys that count.
 - Colour never carries a meaning alone. A state always has a word too.
 - No sideways scrolling at 390 px. Code and tables scroll inside their own panel.
 - A bar for a limit shows its share of the limit.
@@ -224,7 +224,7 @@ For Setup, Settings and every form in them, from the components in `ui/shell/src
 
 ## Arranging a workspace
 
-Built. The reasons are in [0099](../decisions/0099-a-workspace-is-a-file.md#arranging). "Arrange" is in the heading and in the commands. `Place` in the bar of each panel has every operation in words. The rest is quicker.
+Built. The reasons are in [0099](../decisions/0099-a-workspace-is-a-file.md#arranging). "Arrange" is in the heading, in the menus of a workspace without one, and in the commands. `Place` in the bar of each panel has every operation in words. The rest is quicker.
 
 | | Pointer or touch, on a large screen | Keyboard, with the panel's bar in focus |
 | --- | --- | --- |

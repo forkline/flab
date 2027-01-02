@@ -104,7 +104,7 @@ core → runner, one for each run or conversation → engine, its only direct ch
 | | Claude Code | OpenCode | ACP, schema 1.26.1 |
 | --- | --- | --- | --- |
 | Start, go on, stop a turn | Yes | Yes. Subagents go on, so Flab ends the engine. | Yes |
-| Add to a turn that runs | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts#L18794). | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/packages/provider-opencode/src/server/v2/adapter.ts#L3292) over HTTP. Over ACP there is `_session/steering`, which Flab uses only to ask who works. It works ([96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)). | No |
+| Add to a turn that runs | Yes, since 2 January 2027. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts#L18794). | Yes, since 2 January 2027, over ACP with `_session/steering` ([96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)). T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/packages/provider-opencode/src/server/v2/adapter.ts#L3292) over HTTP. | No |
 | Fork | Not yet. It can, from any message ([97](../experiments/0097-what-claude-code-can-do-beyond-a-turn.md)). | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/packages/provider-opencode/src/server/v2/adapter.ts#L7572) over HTTP. Over ACP only the whole session, in the same folder ([96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)). | Unstable |
 | Go back to a message | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts#L1370). | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/packages/provider-opencode/src/server/v2/adapter.ts#L5617) over HTTP. ACP can't ([96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)). | Unstable |
 | Stop one subagent | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts#L2592). | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/packages/provider-opencode/src/server/v2/adapter.ts#L6272) over HTTP. Over ACP `session/close` does it ([96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)). | Only if the agent says so |
@@ -160,7 +160,7 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | 14 | Titles that a model writes ([text-generation](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/text-generation.md)) | **Lacks**: the first words are the title | Medium: for scanning | W18 |
 | 15 | Archive, delete | **In part**: delete, or remove only the copy, `ui/shell/src/talk/Finder.svelte`. No archive. Deleting is final, [0088](../decisions/0088-finding-and-deleting.md). | Medium | W2 |
 | 16 | Groups of threads (beta) | **In part**: a conversation belongs to a work item or a goal, [0104](../decisions/0104-a-goal-and-its-notes.md) | Low | Otherwise |
-| 17 | A side chat that doesn't disturb the thread | **Lacks** | Medium | H12 |
+| 17 | A side chat that doesn't disturb the thread | **Has**: "Ask on the side", [0061](../decisions/0061-a-conversation.md#going-back-and-going-on-aside) | Medium | H12 |
 | 18 | A thread in a window of its own (beta) | **In part**: one window for each folder, `crates/flab-app/src/window.rs` | Medium: a second screen | No |
 | 19 | Several machines in one sidebar ([remote-access](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/remote-access.md)) | **Lacks**: only the agents of connections are listed | Low for one desktop | Later: V3 |
 
@@ -176,7 +176,7 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | 25 | Choose the effort | **Lacks**: the adapter for Claude Code offers it, `crates/flab-claude/src/options.rs`. The runner and the page don't pass it on. | High | H8 |
 | 26 | Choose the permission mode ([permission-modes](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/permission-modes.md)) | **In part**: it is shown and can't be changed. It never becomes an engine's "always", [0055](../decisions/0055-where-a-conversation-works.md). | High | 0b, H8, H15 |
 | 27 | Queue a message while the agent works, edit it, remove it | **Has**: it waits, and "Take back" puts it into the field again, `ui/shell/src/talk/Strip.svelte` | High | Has |
-| 28 | Steer the turn that runs, which is the default | **Lacks**: a message waits for the end of the turn, [0061](../decisions/0061-a-conversation.md). "Stop and send" is there. | Medium: "Stop and send" covers much | H10 |
+| 28 | Steer the turn that runs, which is the default | **In part**: Flab and its API can, [0061](../decisions/0061-a-conversation.md#a-message-for-the-turn-that-works), and the page doesn't offer it yet. "Stop and send" is there. | Medium: "Stop and send" covers much | H10 |
 | 29 | A draft for each thread | **Has**: `ui/shell/src/talk/drafts.svelte.ts`, in the browser | High | Has |
 | 30 | One prompt to several models, each in its own worktree ([thread-sidebar](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/thread-sidebar.md#start-in-the-background-and-multi-model-runs)) | **Lacks**: they can be started one by one | Medium: for comparing | W16 |
 | 31 | Formatted text, earlier prompts with `ArrowUp`, a stash, voice, reading aloud ([composer](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/composer.md), [voice-input](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/voice-input.md)) | **Lacks**: a plain field. The window has no microphone, [0108](../decisions/0108-the-desktop-app.md). | Low | Later |
@@ -188,18 +188,18 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | --- | --- | --- | --- | --- |
 | 33 | Text as it arrives, and following the end | **Has**: `ui/tools/conversation/src/main.ts` | High | Has |
 | 34 | Folded tool calls and thinking | **Has**: `ui/tools/conversation/src/entry.ts`, with output, exit code and time | High | Has |
-| 35 | Show all calls, hide those that worked, hide all, or only your prompt and the last reply ([activity-log](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/activity-log.md)) | **Lacks** | Medium: for long turns | W22 |
+| 35 | Show all calls, hide those that worked, hide all, or only your prompt and the last reply ([activity-log](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/activity-log.md)) | **In part**: the steps of a finished turn are one line, `ui/tools/conversation/src/folding.ts`. There is no setting for it. | Medium: for long turns | W22, built |
 | 36 | Subagents ([subagents](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/subagents.md)) | **Has**: they unfold in the conversation, and `ui/tools/agents` draws a map | High | Has |
 | 37 | A plan as a card to accept ([ProposedPlanCard.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/chat/ProposedPlanCard.tsx)) | **Has**: with Claude Code, as a request with the plan in it: `crates/flab-claude/src/ask.rs` | Medium | Has |
 | 38 | The agent's list of tasks, live ([ThreadDetailsTasks.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/chat/ThreadDetailsTasks.tsx)) | **Lacks**: `crates/flab-runner/src/talk/entries.rs` reads text, thoughts and tool calls, and no plan | Medium | H5 |
 | 39 | Questions with choices | **Has**: `ui/shell/src/talk/AskForm.svelte`, without files | High | Has |
 | 40 | Approvals | **Has**, stricter: once, or the same thing in this conversation, `ui/shell/src/talk/AskCard.svelte`, [0055](../decisions/0055-where-a-conversation-works.md) | High | Has |
 | 41 | Drawings and pages in an answer ([html-renders](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/html-renders.md)) | **In part**: blocks, `ui/tool/src/answer/`, and whole tools. No free HTML and no MCP Apps, [0014](../decisions/0014-isolated-tools.md), [0028](../decisions/0028-shape-of-blocks.md). | Medium | Otherwise |
-| 42 | Find in the thread ([ThreadFindBar.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/chat/ThreadFindBar.tsx)) | **In part**: the search leads to a message. No bar to find in the open one. | Medium | W15 |
+| 42 | Find in the thread ([ThreadFindBar.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/chat/ThreadFindBar.tsx)) | **Has**: `ui/tools/conversation/src/find.ts`, also in folded steps, in parts that aren't loaded and in other agents, [0061](../decisions/0061-a-conversation.md#finding-words-in-it) | Medium | W15, built |
 | 43 | How full the context is | **Lacks**: the adapter sends it, `crates/flab-claude/src/adapter.rs`, and the runner keeps only tokens and cost | High: explains worse answers | H5 |
 | 44 | Cost and tokens | **Has**: in the head of the conversation | Medium | Has |
-| 45 | Coloured code, pictures, maths | **Lacks**: pictures aren't loaded, on purpose: `ui/tool/src/blocks/text.ts` | Medium: for reading code | W22 for code. The rest: No |
-| 46 | Copy or cite a passage | **Lacks**: only the browser's own selection | Medium | W15 |
+| 45 | Coloured code, pictures, maths | **In part**: code, `ui/tool/src/syntax.ts`. Pictures aren't loaded, on purpose: `ui/tool/src/blocks/text.ts` | Medium: for reading code | W22 for code, built. The rest: No |
+| 46 | Copy or cite a passage | **Has**: `ui/tools/conversation/src/passage.ts`, as a card at the field, [0061](../decisions/0061-a-conversation.md#a-passage-for-the-next-message) | Medium | W15, built |
 
 ### Changes and review
 
@@ -216,8 +216,8 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 
 | # | T3 Code | Flab at `c0f37a9` | Value | Part |
 | --- | --- | --- | --- | --- |
-| 53 | "Edit from here", with or without the files ([composer](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/composer.md)) | **Lacks**: in "my folder" Flab can take nothing back, [0055](../decisions/0055-where-a-conversation-works.md) | High: after a wrong turn | W14 |
-| 54 | Fork a thread | **Lacks** | Medium | H12 |
+| 53 | "Edit from here", with or without the files ([composer](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/composer.md)) | **Has**: "Go back to here", with the files and "Undo", [0061](../decisions/0061-a-conversation.md#going-back-and-going-on-aside). Not in "my folder". | High: after a wrong turn | W14, built |
+| 54 | Fork a thread | **Has**: "Go on from here in a new conversation", [0061](../decisions/0061-a-conversation.md#going-back-and-going-on-aside) | Medium | H12, built |
 | 55 | Another agent in the middle ([portable-handoffs](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/portable-handoffs.md)) | **Lacks**: accepted in [0061](../decisions/0061-a-conversation.md), not built | Medium: at a limit | H14 |
 | 56 | Go on elsewhere with a summary | **Has**: "Next step" makes a run, a work item, a note or a branch, `ui/shell/src/talk/NextStep.svelte` | High | Has |
 
@@ -229,7 +229,7 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | 58 | Choose the branch to start from ([BranchToolbar.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/BranchToolbar.tsx)) | **Lacks**: always the commit of your checkout, [0055](../decisions/0055-where-a-conversation-works.md) | Medium | W9 |
 | 59 | Commands that prepare a worktree, and other actions of a project ([t3-json](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/t3-json.md)) | **In part**: only files that `.worktreeinclude` names. Commands need a decision, [0055](../decisions/0055-where-a-conversation-works.md). | High: a copy without packages can't run tests | W9. Other actions: Otherwise |
 | 60 | Clean up when a thread is settled | **In part**: by hand, "Remove the copy" | Medium | W2 |
-| 61 | Commit, push, open a pull request | **In part**: "Next step" makes a branch on your computer. Flab never pushes, [0055](../decisions/0055-where-a-conversation-works.md). | High: the end of most work | W10 |
+| 61 | Commit, push, open a pull request | **Has**: one button with the next step, and one press for all of them, [0055](../decisions/0055-where-a-conversation-works.md#one-button-and-one-press). It never pushes to the default branch. | High: the end of most work | Has |
 | 62 | Pull requests with their checks | **In part**: `connectors/github` and `connectors/forgejo` read them with checks and review. "Check it here" runs your own checks, `ui/shell/src/CheckHere.svelte`. | High | W10 |
 | 63 | A page for a pull request: diff, comments, merging, stacks | **In part**: "Check it here" shows its files and its diff, cut when it is long. No comments, and Flab never merges, [0055](../decisions/0055-where-a-conversation-works.md). | Medium: the website does it | W10 for comments. Merging and stacks: No |
 | 64 | Watch a pull request and wake the agent | **Lacks**: a connection is asked about once a minute, only while a tool that shows it is in sight, and wakes nobody ([connectors](../connectors.md)) | Medium | W10: you send it on with a press. By itself: Later, V3 |

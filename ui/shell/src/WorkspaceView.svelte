@@ -8,21 +8,27 @@ import type { FileColumn, FilePlace, Problem } from './api.ts'
 import { type Arranger, idOf } from './arranging.svelte.ts'
 import { type Board, type Opened, type Tool, titleOf, waits } from './board.svelte.ts'
 import Cover from './Cover.svelte'
+import Elsewhere from './Elsewhere.svelte'
+import { elsewhere } from './elsewhere.svelte.ts'
 import ForNow from './ForNow.svelte'
+import { frameIn } from './frames.ts'
 import Held from './Held.svelte'
 import Icon from './Icon.svelte'
-import { type Cell, type Column, panelsIn, place, type Spot, stack } from './layout.ts'
+import LocalPage from './LocalPage.svelte'
+import { type Cell, type Column, panelsIn, place, type Spot, stack, wideAt } from './layout.ts'
 import Overlay from './Overlay.svelte'
+import type { Act } from './PanelMenu.svelte'
 import type { Wired } from './Preview.svelte'
 import ProblemList from './ProblemList.svelte'
 import { openRecovery } from './recovery.ts'
 import Slot, { heightKeyOf, type Services } from './Slot.svelte'
 import type { Adds } from './shared.ts'
-import { brings } from './talk/keyboard.ts'
+import { bringTo } from './talk/keyboard.ts'
+import type { Queue } from './talk/queue.svelte.ts'
 import { settingsOf, valuesOf } from './tool-settings.ts'
 import { quoted } from './visibly.ts'
 import { isFlabs, type Workspace } from './workspaces.ts'
-import YoursButton from './YoursButton.svelte'
+import YoursButton, { whatChanged } from './YoursButton.svelte'
 import YoursLine from './YoursLine.svelte'
 
 interface Draft {
@@ -85,8 +91,13 @@ interface Props {
   onMake?: ((spot: Spot | undefined) => void) | undefined
   /** A panel was being made for this workspace, and isn't saved. */
   isMaking?: boolean
+  /**
+   * The conversation that is shown now was chosen, also none of them, or the person just began it in
+   * the form. A tool of theirs can also choose by itself.
+   */
+  onTalked?: (how: 'chosen' | 'begun' | 'in a tool') => void
   /** The person wants to choose or do something else with this panel. */
-  onMenu(slot: Opened): void
+  onMenu(slot: Opened, acts?: Act[]): void
   /** Missing where nothing can be kept, such as with sample data. */
   arranger?: Arranger | undefined
   /** What can be added while arranging. */
@@ -129,6 +140,7 @@ const {
   onCommands,
   onMake,
   isMaking = false,
+  onTalked,
   onMenu,
   arranger,
   tools,
@@ -168,7 +180,47 @@ $effect.pre(() => {
 $effect(() => {
   if (isYours || !wasInYours) return
   wasInYours = false
-  if (!isArranging) arrangeButton?.focus()
+  if (!isArranging) focusArrange()
+})
+/** The button that leads to arranging, or the panel whose menu has it. */
+function focusArrange() {
+  const talks = `#slot-${(talker ?? panels[0])?.id}`
+  ;(arrangeButton ?? view?.querySelector<HTMLElement>(talks))?.focus({ preventScroll: true })
+}
+
+/**
+ * A joined one is one page: a line between its panels, and no row above them. What that row has is in
+ * the list of conversations and in the menu of each panel. A phone and arranging have the row, and so
+ * does one without a conversation: nothing else there has a menu and a head in every case.
+ */
+const joined = $derived(
+  workspace.layout?.joined === true &&
+    !phone &&
+    !isArranging &&
+    !ownHeading &&
+    !instead &&
+    !crumb &&
+    board.slots.some(({ tool }) => tool.talks),
+)
+/** What can be done with all of the workspace, for the menus of its panels. */
+const acts = $derived.by((): Act[] | undefined => {
+  if (!joined) return
+  const found: Act[] = []
+  if (board.changed) {
+    if (onKeep) found.push({ words: 'Keep what is open here', does: onKeep })
+    found.push({ words: 'Put back what was here', does: onPutBack })
+  }
+  if (canArrange) found.push({ words: 'Arrange this workspace', does: arrange })
+  if (isYours) {
+    const changed = whatChanged(workspace)
+    const about = changed ? `${changed}. You see yours.` : 'Arranged by you.'
+    if (onPutBackYours) found.push({ words: 'Undo how you arranged it', does: onPutBackYours, about })
+    found.push({ words: 'Show the difference', does: onDifference, about })
+    if (onSave) found.push({ words: 'Save to the file', does: onSave, about })
+    found.push({ words: workspace.file ? 'Use the file' : 'Back to Flab’s', does: onBack, about })
+  }
+  if (shareAt) found.push({ words: 'Share', does: () => (location.hash = shareAt) })
+  return found
 })
 
 /** The one button of a workspace with nothing in it. */
@@ -183,6 +235,12 @@ const panels = $derived(board.ordered())
 /** The list of conversations has a panel of its own here, and the one that is talked in none. */
 const list = $derived(panels.find(({ tool }) => tool.name === 'flab/conversations'))
 const talker = $derived(panels.find(({ tool }) => tool.talks))
+/** Flab's own queue, which the conversation here goes through. */
+const edge = $derived(
+  panels.find(({ tool }) => tool.name === 'flab/queue' && tool.from === 'flab'),
+)
+let queue = $state.raw<Queue>()
+const about = $derived(note ?? (edge ? queue?.words : undefined) ?? workspace.note)
 /** Without a conversation that is open, a phone begins at the list, if it's known to have some. */
 const first = $derived(
   phone && list?.panel?.hidden_when_empty && talker && !board.talk(talker) ? list : panels[0],
@@ -198,11 +256,11 @@ $effect.pre(() => {
 })
 // Coming back to a conversation that never began is the same as coming here.
 $effect(() => {
-  if (isHere) return
-  untrack(() => {
-    if (talker && front === talker.id && !board.talk(talker)) front = undefined
-  })
+  if (!isHere) untrack(leaveTalk)
 })
+export function leaveTalk() {
+  if (talker && front === talker.id && !board.talk(talker)) front = undefined
+}
 
 const flows = $derived(workspace.layout?.flows ?? workspace.flows ?? false)
 /*
@@ -331,6 +389,12 @@ const givesWay = $derived.by(() => {
   )
   return sides.lists.some(({ id }) => id === last) ? [] : sides.lists
 })
+/** The one that has what stands beside the title elsewhere: the list, or the conversation without one. */
+const headed = $derived(
+  [list, edge].find((slot) => slot && !givesWay.includes(slot)) ??
+    talker ??
+    panels.find(({ web }) => web === undefined),
+)
 
 // Whoever was in what gives way goes on in what came instead, or in the conversation.
 let wasInIt = false
@@ -350,6 +414,28 @@ $effect(() => {
   document.getElementById(`slot-${next}`)?.focus({ preventScroll: true })
 })
 
+/** A conversation isn't read in less than this, if something can give way. */
+const readable = 480
+/** How much room the panels have. */
+let room = $state(0)
+/**
+ * Whether the conversation would be too narrow with one more column after this one. Then what is
+ * opened beside it shares the column of another panel, and the one whose cell it gets is said.
+ */
+function sharesWith(columns: Column[], from: number, added: Column, slotsIn: (cell: Cell) => Opened[]) {
+  // Another one on the side is opened beside it, as anything else.
+  const main = board.talking()
+  const talks = columns.findIndex(({ cells }) => cells.flatMap(slotsIn).some((slot) => slot === main))
+  if (talks < 0 || room === 0) return
+  const all = columns.toSpliced(from + 1, 0, added)
+  if (wideAt(all, all.indexOf(columns[talks] as Column), room, gap) >= readable) return
+  const isOther = (slot: Opened) => slot !== main && slot.tool.name !== 'flab/conversations'
+  // The nearest after the conversation, or else before it.
+  return [...columns.slice(talks + 1), ...columns.slice(0, talks).reverse()]
+    .flatMap(({ cells }) => cells.flatMap(leaves))
+    .find((cell) => slotsIn(cell).some(isOther))
+}
+
 const grid = $derived.by(() => {
   const { layout, file } = workspace
   if (!layout || phone) return
@@ -361,7 +447,9 @@ const grid = $derived.by(() => {
     const { columns, column } = columnsOf(areListsSeen ? lists : [])
     const ids = sides.beside.filter((slot) => !givesWay.includes(slot)).map(({ id }) => id)
     if (sides.talks) columns.push(column(undefined, [{ height: 1, ids: [sides.talks.id] }]))
-    if (ids.length > 0) columns.push({ needs: 'beside', cells: [{ height: 1, ids }] })
+    // The queue is a list, and not something that one opened.
+    const needs = ids.every((id) => id === edge?.id) ? 'queue' : 'beside'
+    if (ids.length > 0) columns.push({ needs, cells: [{ height: 1, ids }] })
     return place(columns)
   }
   // One of Flab's own with its panels side by side needs no grid.
@@ -396,7 +484,10 @@ const grid = $derived.by(() => {
     const from = columns.findIndex((one) =>
       one.cells.flatMap(inside).some(({ id }) => id === slot.from),
     )
-    columns.splice(from < 0 ? columns.length : from + 1, 0, column(undefined, [cell]))
+    const added = column(undefined, [cell])
+    const shared = sharesWith(columns, from < 0 ? columns.length - 1 : from, added, inside)
+    if (shared) shared.ids.push(slot.id)
+    else columns.splice(from < 0 ? columns.length : from + 1, 0, added)
   }
   if (after && flows) {
     const cell: Cell = { height: 1, ids: [afterId] }
@@ -410,6 +501,13 @@ const grid = $derived.by(() => {
   return flows ? stack(columns, height, gap) : place(columns)
 })
 const cells = $derived(new Map(grid?.cells.flatMap((cell) => cell.ids.map((id) => [id, cell]))))
+// What one arranges or keeps is what one sees.
+$effect(() => {
+  for (const slot of board.slots) {
+    const ids = slot.panel || slot.over !== undefined ? [] : (cells.get(slot.id)?.ids ?? [])
+    slot.shares = ids.find((id) => id !== slot.id && board.slots.some((one) => one.id === id && one.panel))
+  }
+})
 const tabbed = $derived(grid?.cells.filter(({ ids }) => ids.length > 1) ?? [])
 /**
  * When `Tab` comes to a panel: in what you arranged, when you see it. Otherwise in the order of
@@ -497,6 +595,12 @@ export function show(id: number) {
   raised = [...raised.filter((one) => one !== id), id]
 }
 
+/** The file that the person wants to see in a panel, for each of them. */
+let leads = $state.raw<Record<number, { path: string }>>({})
+export function lead(id: number, path: string) {
+  leads = { ...leads, [id]: { path } }
+}
+
 /** The button where nothing is open. */
 let nothing = $state<HTMLButtonElement>()
 
@@ -558,9 +662,9 @@ async function close(slot: Opened) {
   if (next === undefined) return nothing?.focus()
   const panel = document.getElementById(`slot-${next}`)
   panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  const tool = back || isAsBefore ? panel?.querySelector('iframe') : undefined
-  if (tool) brings(tool)
-  ;(tool ?? panel)?.focus({ preventScroll: true })
+  const tool = back || isAsBefore ? frameIn(panel) : undefined
+  if (tool) bringTo(tool)
+  else panel?.focus({ preventScroll: true })
 }
 
 /**
@@ -637,6 +741,11 @@ $effect(() => {
   <div class="own" bind:this={heading}>
     {@render ownHeading(canArrange && !isArranging ? arrange : undefined)}
   </div>
+{:else if joined}
+  <header class="read" bind:this={heading}>
+    <h1>{workspace.title}</h1>
+    {#if note ?? workspace.note}<p>{note ?? workspace.note}</p>{/if}
+  </header>
 {:else}
 <header class={[isTalking && 'talking', phone && 'on-phone']} bind:this={heading}>
   {#if crumb}
@@ -647,7 +756,7 @@ $effect(() => {
   {:else}
     <div class="named">
       <h1 class="page-title">{workspace.title}</h1>
-      {#if note ?? workspace.note}<p class="quiet">{note ?? workspace.note}</p>{/if}
+      {#if about}<p class="quiet">{about}</p>{/if}
     </div>
   {/if}
   {#if phone && !talksAmongOthers}
@@ -656,8 +765,9 @@ $effect(() => {
     </button>
   {/if}
   {#if phone}
-    <button aria-label="Commands" onclick={onCommands}>
+    <button aria-label={elsewhere.commands} onclick={onCommands}>
       <Icon path="M11 5a6 6 0 100 12 6 6 0 000-12M15.500 15.500L20 20" />
+      <Elsewhere />
     </button>
   {/if}
   <!-- They stand after the title, so one that came late would push those after it. They are seen
@@ -722,7 +832,7 @@ $effect(() => {
     {onMake}
     onDone={async () => {
       await tick()
-      arrangeButton?.focus()
+      focusArrange()
     }}
   />
 {/if}
@@ -777,11 +887,12 @@ $effect(() => {
     </fieldset>
   {/if}
   <div
-    class={['slots', flows && 'flows', grid && (flows ? 'stacked' : 'placed')]}
+    class={['slots', joined && 'joined', flows && 'flows', grid && (flows ? 'stacked' : 'placed')]}
     style:display={isArranging && phone && panels.length > 0 ? 'none' : undefined}
     style:grid-template-columns={grid?.columns}
     style:grid-template-rows={grid?.rows}
     bind:this={row}
+    bind:clientWidth={room}
     {@attach (slots) => {
       gap = Number.parseFloat(getComputedStyle(slots).columnGap) || 0
     }}
@@ -812,6 +923,18 @@ $effect(() => {
         {#if draft?.isMade(slot)}
           <!-- Anew for another tool, and not for a newer version of it. -->
           {#key slot.panel?.tool}{@render draft.panel(slot, wiredOf(slot))}{/key}
+        {:else if slot.web !== undefined}
+          {#key slot.load}
+            <LocalPage
+              id={slot.id}
+              address={slot.web}
+              api={services.api}
+              {flows}
+              onSettled={() => settle(slot.id)}
+              onGreedy={() => (slot.returns = false)}
+              onClose={() => close(slot)}
+            />
+          {/key}
         {:else if slot.missing || waits(slot, board.wiring)}
           <Held
             {slot}
@@ -847,16 +970,37 @@ $effect(() => {
                   board.findSelection(slot.tool.inputs[name], slot) !== undefined),
             }))}
             onSelect={(name, ref) => board.select(slot, name, ref)}
-            onChoose={(input, ref) => board.chooseFor(slot, input, ref)}
-            onSelectByUser={(name) => showFollower(slot, name)}
+            onChoose={(input, ref) => {
+              const isDone = board.chooseFor(slot, input, ref)
+              if (isDone) onTalked?.(slot.tool.from === 'flab' ? 'chosen' : 'in a tool')
+              return isDone
+            }}
+            onSelectByUser={(name) => {
+              showFollower(slot, name)
+              onTalked?.(slot.tool.from === 'flab' ? 'chosen' : 'in a tool')
+            }}
             onTogglePin={(name) => board.togglePin(slot, name)}
-            onTalk={(ref) => board.setTalk(slot, ref)}
+            onTalk={(ref, isBegun) => {
+              board.setTalk(slot, ref)
+              onTalked?.(isBegun ? 'begun' : 'chosen')
+            }}
+            onChange={() => void services.onChange(slot.id)}
+            onAside={() => services.onAside(slot.id)}
+            lead={leads[slot.id]}
             picked={slot.tool.talks ? board.picked() : []}
             onList={isTalking && slot === shown && list ? () => show(list.id) : undefined}
-            hasList={list !== undefined && !phone && !givesWay.includes(list)}
+            hasList={!phone && [list, edge].some((slot) => slot && !givesWay.includes(slot))}
+            queue={slot === talker ? queue : undefined}
+            stands={joined && slot === edge ? about : undefined}
+            onQueue={slot === edge ? (one) => (queue = one) : undefined}
             onOthers={list && givesWay.includes(list) ? () => void bringBack(list.id) : undefined}
-            isBare={slot === list && isFlabs(workspace.id) && !workspace.file && talksAmongOthers}
-            onMenu={() => onMenu(slot)}
+            isBare={(joined && slot === headed && slot !== talker) ||
+              (isFlabs(workspace.id) &&
+                !workspace.file &&
+                (slot === list ? talksAmongOthers : slot === edge && talker !== undefined))}
+            onMenu={() => onMenu(slot, acts)}
+            {acts}
+            head={joined && slot === headed ? controls : undefined}
             onReload={() => slot.load++}
             onClose={() => close(slot)}
           />
@@ -1118,6 +1262,59 @@ $effect(() => {
     /* Room for the outline of the panel that has the keyboard. */
     margin: -4px;
     padding: 4px;
+  }
+
+  /* One page: nothing around it, and a line where two panels meet. */
+  .slots.joined {
+    gap: 1px;
+    margin: 0;
+    padding: 0;
+    background: var(--flab-panel);
+  }
+
+  /* What is said above them has its place in the page, which has none around it. */
+  :is(:global(.said), .mistakes):has(~ .slots.joined) {
+    padding: 8px var(--flab-space-panel);
+    border-bottom: 1px solid var(--flab-line);
+    border-radius: 0;
+  }
+
+  .joined > .slot {
+    --flab-shape-panel: 0px;
+    --flab-shape-border: 0px;
+    --flab-shape-shadow: 0 0 0 1px var(--flab-line);
+  }
+
+  .joined > .slot.tabbed {
+    margin-top: 49px;
+  }
+
+  .slots.joined > .tabs {
+    z-index: 1;
+    align-items: center;
+    height: 48px;
+    margin: 0;
+    padding: 0 10px;
+    background: var(--flab-panel);
+    box-shadow: 0 0 0 1px var(--flab-line);
+  }
+
+  .joined > .tabs button {
+    flex: 0 1 auto;
+    min-height: 32px;
+  }
+
+  /* The panel with the keyboard has its ring inside, because its neighbour begins there. */
+  .joined > .slot > .inside > :global(section:focus-visible) {
+    outline-offset: -3px;
+  }
+
+  header.read {
+    position: absolute;
+    overflow: hidden;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
   }
 
   .slots > .none {

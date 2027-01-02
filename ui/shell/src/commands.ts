@@ -3,6 +3,10 @@ export interface Command {
   group: string
   /** Other words that find it, such as what it was called before. */
   words?: string
+  /** The keys that do it without the list. */
+  keys?: string
+  /** How many things need you where it leads. */
+  waiting?: number
   run(): void
 }
 

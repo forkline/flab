@@ -6,8 +6,8 @@
 //! to fail at the start (`start`: `garbage` or `exit`). With `lingers` it doesn't end when its input
 //! closes. It begins with `model` and in `mode`, and `own_mode` is the one of the person's settings,
 //! if that is another, as in a session that goes on in plan mode. It refuses a mode where Claude Code
-//! does. `context` is what it answers to `get_context_usage`, which it refuses without one. What it
-//! got is added to `got.jsonl`.
+//! does. `context` is what it answers to `get_context_usage`, which it refuses without one, and `title`
+//! the title that it gives a session. What it got is added to `got.jsonl`.
 
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -31,6 +31,13 @@ struct Fake {
     /// The number of the latest message of the model.
     messages: u64,
     interrupted: bool,
+    /// Messages that came while a turn ran and that the model hasn't got, and the ids of those that
+    /// it got in this turn.
+    queued: Vec<Value>,
+    taken: Vec<Value>,
+    /// How often it was asked to stop a task, and what it does then.
+    stopped: u64,
+    stops: Option<String>,
     /// The mode that it is in, as each turn says it.
     mode: Value,
 }
@@ -107,11 +114,17 @@ fn main() {
         asked: 0,
         messages: 0,
         interrupted: false,
+        queued: Vec::new(),
+        taken: Vec::new(),
+        stopped: 0,
+        stops: script["stop"].as_str().map(str::to_owned),
         mode: Value::Null,
     };
 
     loop {
-        let Some(message) = fake.read() else {
+        // What the model didn't get in the turn gets one of its own.
+        let waiting = (!fake.queued.is_empty()).then(|| fake.queued.remove(0));
+        let Some(message) = waiting.or_else(|| fake.read()) else {
             // Like a `claude` that waits for something in the background.
             if script["lingers"] == true {
                 thread::sleep(Duration::from_secs(30));
@@ -209,6 +222,9 @@ fn main() {
                         success(id, &json!({"mcpServers": status}));
                     }
                     "interrupt" => success(id, &json!({"still_queued": []})),
+                    "stop_task" => fake.stop_task(&message),
+                    // Without one in the script, as when its model gave none.
+                    "generate_session_title" => success(id, &json!({"title": script["title"]})),
                     "get_context_usage" => match &script["context"] {
                         Value::Null => refuse(id, "not supported"),
                         context => success(id, context),
@@ -223,6 +239,10 @@ fn main() {
                 fs::write(&state_file, fake.state.to_string()).unwrap();
                 let steps = script["turns"][number].as_array().cloned();
                 fake.mode = settings["mode"].clone();
+                if !message["uuid"].is_null() {
+                    became(&message["uuid"], "started");
+                    fake.taken.push(message["uuid"].clone());
+                }
                 let key = script["key"].as_str().unwrap_or("none");
                 fake.turn(&steps.expect("a turn in the script"), key);
                 fs::write(&state_file, fake.state.to_string()).unwrap();
@@ -248,6 +268,11 @@ fn send(message: &Value) {
     let mut out = std::io::stdout().lock();
     writeln!(out, "{message}").unwrap();
     out.flush().unwrap();
+}
+
+/// What becomes of a message that came with an id.
+fn became(uuid: &Value, state: &str) {
+    send(&json!({"type": "command_lifecycle", "command_uuid": uuid, "state": state}));
 }
 
 fn success(id: &Value, response: &Value) {
@@ -416,6 +441,26 @@ impl Fake {
                         self.control(&message);
                     }
                 }
+                // Reads on until it was asked to stop so many tasks, of all turns.
+                "until_stopped" => {
+                    while self.stopped < value.as_u64().unwrap() {
+                        let message = self.read().expect("a task to stop");
+                        self.control(&message);
+                    }
+                }
+                // Reads on until so many messages wait for the model, and gives it all that do.
+                "until_queued" => {
+                    while self.queued.len() < usize::try_from(value.as_u64().unwrap()).unwrap() {
+                        let message = self.read().expect("a message");
+                        self.control(&message);
+                    }
+                }
+                "take" => {
+                    for message in std::mem::take(&mut self.queued) {
+                        became(&message["uuid"], "started");
+                        self.taken.push(message["uuid"].clone());
+                    }
+                }
                 // How Claude Code is doing, and a line that is a message of its own.
                 "state" => send(
                     &json!({"type": "system", "subtype": "session_state_changed",
@@ -520,10 +565,37 @@ impl Fake {
         self.say(&text);
     }
 
-    /// An interrupt, or the answer to a request.
+    /// Stops a task as Claude Code does: it says that it did, and `stop` in the script says that it
+    /// answers nothing (`ignored`) or no (`refused`).
+    fn stop_task(&mut self, message: &Value) {
+        let (id, request) = (&message["request_id"], &message["request"]);
+        match self.stops.as_deref() {
+            Some("ignored") => {}
+            Some("refused") => refuse(id, "not this one"),
+            _ => {
+                send(&json!({"type": "system", "subtype": "task_notification",
+                    "task_id": request["task_id"], "status": "stopped"}));
+                success(id, &json!({}));
+            }
+        }
+        self.stopped += 1;
+    }
+
+    /// An interrupt, a message while the turn runs, or the answer to a request.
     fn control(&mut self, message: &Value) {
-        if message["request"]["subtype"] == "interrupt" {
-            success(&message["request_id"], &json!({"still_queued": []}));
+        if message["type"] == "user" {
+            became(&message["uuid"], "queued");
+            self.queued.push(message.clone());
+        } else if message["request"]["subtype"] == "stop_task" {
+            self.stop_task(message);
+        } else if message["request"]["subtype"] == "interrupt" {
+            if message["request"]["cancel_queued"] == true {
+                for one in self.queued.drain(..) {
+                    became(&one["uuid"], "cancelled");
+                }
+            }
+            let still: Vec<_> = self.queued.iter().map(|one| &one["uuid"]).collect();
+            success(&message["request_id"], &json!({"still_queued": still}));
             self.interrupted = true;
         }
     }
@@ -558,6 +630,9 @@ impl Fake {
             result["result"] = why.into();
         }
         send(&result);
+        for uuid in self.taken.drain(..) {
+            became(&uuid, "completed");
+        }
     }
 }
 

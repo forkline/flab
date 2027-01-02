@@ -1,7 +1,8 @@
 <script lang="ts">
-import { type ActionValues, opensCommands } from '@forkline/flab-tool/protocol'
+import type { ActionValues } from '@forkline/flab-tool/protocol'
 import Allows from './Allows.svelte'
 import type { CommandQuestion } from './api.ts'
+import { chosenKeys } from './keys.svelte.ts'
 import ToRead from './ToRead.svelte'
 import { steadyIn } from './talk/steady.svelte.ts'
 import { ToEnd } from './to-end.svelte.ts'
@@ -53,7 +54,7 @@ function show(element: HTMLDialogElement) {
 }
 
 function onkeydown(event: KeyboardEvent) {
-  if (!opensCommands(event)) return
+  if (chosenKeys.actionFor(event) !== 'commands') return
   event.preventDefault()
   event.stopPropagation()
 }

@@ -37,6 +37,14 @@ pub struct Settings {
     pub daily_file: Option<DailyFile>,
     /// The person's editor, by its name in the list of [`crate::editor`]. Any other name opens nothing.
     pub editor: Option<String>,
+    /// `false` keeps Flab from switching on the list of tasks of an engine. See
+    /// [`Self::lists_tasks`].
+    pub task_lists: Option<bool>,
+    /// Whether a notification of the desktop says that a conversation waits. Without it, it does.
+    pub notifications: Option<bool>,
+    /// The keys of Flab's actions that a person changed. Only the page reads them, and it ignores
+    /// what it can't use, so anything fits here.
+    pub keys: serde_json::Value,
     /// The file these came from.
     #[serde(skip)]
     file: PathBuf,
@@ -99,6 +107,12 @@ impl Settings {
             settings.engines.entry(name).or_insert(command);
         }
         Ok(settings)
+    }
+
+    /// Whether the engine of a conversation gets a list of tasks, which it does unless somebody
+    /// switched that off.
+    pub fn lists_tasks(&self) -> bool {
+        self.task_lists != Some(false)
     }
 
     /// The model of `engine` while nobody chooses one for a conversation or a request: the usual

@@ -5,7 +5,8 @@ import { test } from './pressing.ts'
 /** The element with the keyboard, also inside a tool, and whether you can see that. */
 async function focused(page: Page) {
   const read = () => {
-    const element = document.activeElement as HTMLElement | null
+    const at = document.activeElement
+    const element = (at?.shadowRoot?.activeElement ?? at) as HTMLElement | null
     if (!element || element === document.body) return
     if (element instanceof HTMLIFrameElement) return 'frame'
     const { outlineStyle, outlineWidth } = getComputedStyle(element)
@@ -22,7 +23,9 @@ async function focused(page: Page) {
   }
   const outside = await page.evaluate(read)
   if (outside !== 'frame') return outside
-  const title = await page.evaluate(() => document.activeElement?.getAttribute('title'))
+  const title = await page.evaluate(() =>
+    document.activeElement?.shadowRoot?.activeElement?.getAttribute('title'),
+  )
   const frame = await (await page.$(`iframe[title="${title}"]`))?.contentFrame()
   const inside = await frame?.evaluate(read)
   return inside === 'frame' ? undefined : inside
@@ -46,6 +49,7 @@ test('every control can be reached with Tab, and shows it', async ({ page }) => 
     'Start a run',
     'Skip the navigation',
     'Today',
+    'Queue',
     'Work',
     'Runs 1 needs you',
     'Factories',
@@ -108,7 +112,7 @@ test('a run can be found and a theme chosen without a mouse', async ({ page }) =
   await expect(search).toBeFocused()
   await page.keyboard.type('go to')
   for (const key of ['ArrowDown', 'ArrowDown', 'ArrowUp', 'Enter']) await page.keyboard.press(key)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Work')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Queue')
   await expect(page.getByRole('main')).toBeFocused()
 
   await page.keyboard.press('Control+k')

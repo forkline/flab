@@ -51,6 +51,8 @@
 | 4 | **Other web pages and users, and Flab** | It listens only on this computer, checks `Host` and `Origin`, and asks for a key ([0027](decisions/0027-signing-in-a-page.md)) | Whoever has your account has Flab |
 | 5 | **Your tokens and the code of a connector** | Flab adds the token to the request, and locked code never sees it ([0070](decisions/0070-providers-and-connections.md#tokens)) | A program can read the file as you can. What a command prints is recorded as it is. |
 | 6 | **The Git settings of a folder, and Flab's Git** | Flab's Git doesn't read them. It gets the harmless ones from a closed list ([0008](decisions/0008-one-runner-per-run.md#the-settings-of-a-folder-start-nothing)). | Only the file with an SSH key counts when Flab fetches. Your own Git in a terminal reads all of them. |
+| 7 | **A terminal, and tools, agents and other web pages** | Only Flab's page with your session types into it or reads it ([0110](decisions/0110-a-terminal-is-a-part-of-flab.md)) | A program that runs with your account can look into it, as into any terminal of yours |
+| 8 | **The shown page of a server on this computer, and Flab and its tools** | A frame that can go only to this one server, within a page of Flab's without a script ([0111](decisions/0111-the-page-of-a-server-on-this-computer.md)) | It may do what it may in a tab of your browser. In Firefox, a loop in it stops Flab's page, and it can go back in the history of the tab. Not tried in Safari. Flab's window doesn't show it. |
 
 A way around a wall that was found is closed, and becomes a test. That holds up a release if it lets something run, send, change or read what it shouldn't. A tool of your own that is only slow doesn't.
 

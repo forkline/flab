@@ -14,21 +14,24 @@ import {
   unchosenWords,
   usualWords,
 } from '../form/models.svelte.ts'
+import { withKeyboard } from '../frames.ts'
 import { visibly } from '../visibly.ts'
-import Commands from './Commands.svelte'
 import { type ContextUse, contextOf } from './context.ts'
+import Efforts from './Efforts.svelte'
 import EngineRow from './EngineRow.svelte'
+import { effortsOf, nameOfLevel, usualEffort } from './effort.ts'
 import type { EngineShown } from './engines.ts'
-import type { Mode } from './source.ts'
 
 interface Going {
   /** The one that its engine uses now. */
   model: string | undefined
+  /** How much effort that one takes. */
+  effort: string | undefined
   context: ContextUse | undefined
   /** What is known of the context can be from before the latest turn. */
   isOld: boolean
-  commands: string[]
-  descriptions: Record<string, string> | undefined
+  /** It uses an API key, so the person pays for what is used. */
+  paid: boolean
 }
 
 interface Props {
@@ -41,11 +44,15 @@ interface Props {
   known: KnownModels
   /** The one that a person or Settings chose, as the engine calls it. */
   chosen: string | undefined
+  /** How much effort a person chose for it. */
+  effort: string | undefined
+  /** Another engine has a model of this name too. */
+  isElsewhere(model: string): boolean
   /** A conversation that is there. */
   conversation?: Going | undefined
   /** Flab hasn’t said yet which engine and model it is. */
   loading: boolean
-  /** The message waits, because the engine doesn’t take this model. */
+  /** The message waits, because the engine doesn’t take this model or this effort. */
   refused: boolean
   /** It closes when this changes, such as when a question comes. */
   closeOn: string
@@ -54,15 +61,7 @@ interface Props {
   onEngine(name: string): void
   /** Empty for the usual one, or else the engine’s own. Only before the first message. */
   onModel(value: string): void
-  /**
-   * What the engine offers, and the one that it said for this conversation. Before that, nobody knows
-   * which one it is: its settings can say another one for each folder.
-   */
-  modes: Mode[]
-  mode: Mode | undefined
-  /** The one that a person chose and the engine doesn’t use yet. */
-  chosenMode: string | undefined
-  onMode(mode: string): void
+  onEffort(value: string): void
   /** It opens, so what is known of the models and the engines is read anew. */
   onOpen(): void
   /** Has the engine say its models anew. */
@@ -75,6 +74,8 @@ const {
   engines,
   known,
   chosen,
+  effort,
+  isElsewhere,
   conversation,
   loading,
   refused,
@@ -82,10 +83,7 @@ const {
   refuses,
   onEngine,
   onModel,
-  modes,
-  mode,
-  chosenMode,
-  onMode,
+  onEffort,
   onOpen,
   onAsk,
 }: Props = $props()
@@ -98,30 +96,22 @@ const value = $derived(chosen ?? current ?? '')
 
 /** The one that counts for the next message. Whose choice it is stands in the list. */
 const counts = $derived(chosen ?? (conversation ? (current ?? own) : (usual ?? own)))
-/** `default` is no model, and says nothing beside the engine. */
-const what = $derived(
-  visibly(
-    counts && counts !== 'default' ? `${title} · ${nameOfModel(known, counts)}` : title,
-  ),
+/** How much effort that one can take, as far as the engine said it, and how much it takes. */
+const efforts = $derived(effortsOf(known, counts))
+const usualOne = $derived(usualEffort(known, counts))
+const takes = $derived(
+  effort ?? (conversation && counts === current ? conversation.effort : undefined) ?? usualOne,
 )
-const ofSettings = 'As in its settings'
-/** The mode too, unless it is the one that asks before changes, or nobody knows how much it asks. */
-const how = $derived.by(() => {
-  if (!modes.some(({ asks }) => asks)) return ''
-  if (!chosenMode && !mode) return ofSettings
-  const counting = chosenMode
-    ? (modes.find((one) => one.mode === chosenMode) ?? { mode: chosenMode })
-    : mode
-  if (!counting || counting.asks === 'changes') return ''
-  return visibly(counting.name ?? counting.mode)
-})
-/** The mode that counts, if the engine doesn’t offer it now. It is shown, and can’t be chosen. */
-const gone = $derived.by(() => {
-  const counting = chosenMode ? { mode: chosenMode } : conversation ? mode : undefined
-  return modes.some((one) => one.mode === counting?.mode) ? undefined : counting
-})
-/** Where there is little room, only the model. */
-const before = $derived(what.startsWith(`${visibly(title)} · `) ? `${visibly(title)} · ` : '')
+/** How much effort stands beside the model, as far as it is known. */
+const level = $derived(
+  takes && efforts.length > 0 ? ` · ${nameOfLevel(known, counts, takes)}` : '',
+)
+/** `default` is no model, and says nothing beside the engine. */
+const model = $derived(counts && counts !== 'default' ? nameOfModel(known, counts) : undefined)
+const what = $derived(visibly(model ? `${title} · ${model}` : title) + level)
+/** The model says more than its engine, unless another engine has one of that name too. */
+const before = $derived(model ? `${visibly(title)} · ` : '')
+const needsEngine = $derived(model !== undefined && isElsewhere(model))
 
 /**
  * The usual one, or else the engine’s own, comes first. A conversation that is there can only take a
@@ -147,17 +137,22 @@ let open = $state(false)
 let typed = $state('')
 
 /** Above the field or below it, where there is more room. It never covers the field. */
+/** The engines stand at the left of the models, where there is room, so that more models are in sight. */
+let isBeside = $state(false)
+
 function place() {
   if (!panel || !open) return
   const around = (button.closest('[data-field]') ?? button).getBoundingClientRect()
   const above = around.top - 12
   const below = innerHeight - around.bottom - 12
   const isBelow = above < Math.min(320, below)
-  const wide = Math.min(360, innerWidth - 16)
-  const { right } = button.getBoundingClientRect()
+  isBeside = (engines?.length ?? 0) > 1 && innerWidth >= 760
+  const wide = Math.min(isBeside ? 560 : 360, innerWidth - 16)
+  const { left, right } = button.getBoundingClientRect()
+  const begins = (left + right) / 2 > innerWidth / 2 ? right - wide : left
   panel.style.width = `${wide}px`
-  panel.style.left = `${Math.max(8, Math.min(right - wide, innerWidth - wide - 8))}px`
-  panel.style.maxHeight = `${Math.max(0, Math.min(480, isBelow ? below : above))}px`
+  panel.style.left = `${Math.max(8, Math.min(begins, innerWidth - wide - 8))}px`
+  panel.style.maxHeight = `${Math.max(0, Math.min(520, isBelow ? below : above))}px`
   panel.style.top = isBelow ? `${around.bottom + 4}px` : 'auto'
   panel.style.bottom = isBelow ? 'auto' : `${innerHeight - around.top + 4}px`
 }
@@ -173,7 +168,11 @@ export async function show() {
   // A finger would get the keyboard of the screen over the list.
   if (matchMedia('(pointer: coarse)').matches) panel?.focus()
   else search?.focus()
-  void list?.goToChosen()
+  await list?.goToChosen()
+  // Only the models go to the chosen one. The rest begins at its top, if that shows what has the focus.
+  if (!panel) return
+  panel.scrollTop = 0
+  if (document.activeElement === search) search?.scrollIntoView({ block: 'nearest' })
 }
 
 function close(back = false) {
@@ -188,13 +187,19 @@ function choose(chosen: string) {
   if (chosen !== value || refused) onModel(chosen)
 }
 
+function chooseEffort(event: MouseEvent, level: string) {
+  if (refuses(event)) return
+  close(true)
+  if (level !== (effort ?? takes) || refused) onEffort(level)
+}
+
 function onkeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
     return close(true)
   }
-  // The arrows of the engines and the modes are their own, and so is “Enter” on a button.
+  // The arrows of the engines are their own, and so is “Enter” on a button.
   if (event.target !== search && event.target !== panel) return
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
@@ -232,7 +237,7 @@ $effect(() => {
     const at = event.target as Node
     if (!button.contains(at) && !panel?.contains(at)) close()
   }}
-  onblur={() => document.activeElement instanceof HTMLIFrameElement && close()}
+  onblur={() => withKeyboard() instanceof HTMLIFrameElement && close()}
 />
 
 <div
@@ -249,22 +254,21 @@ $effect(() => {
     aria-expanded={open}
     aria-controls={open ? id : undefined}
     aria-disabled={loading}
-    title={loading ? undefined : [what, how].filter(Boolean).join(' · ')}
+    title={loading ? undefined : what}
     onclick={(event) => {
       if (open) return close(true)
       if (!loading && !refuses(event)) void show()
     }}
   >
     <span class="words">Engine and model: </span>
-    <span class="what">{#if loading}Loading…{:else}<span class="engine-name">{before}</span>{what.slice(before.length)}{/if}</span>
-    {#if how && !loading}<span class="how"><span aria-hidden="true">·</span> {how}</span>{/if}
+    <span class="what">{#if loading}Loading…{:else}<span class={['engine-name', !needsEngine && 'words']}>{before}</span>{what.slice(before.length)}{/if}</span>
     <span class="arrow" aria-hidden="true"></span>
   </button>
   {#if open}
     <div
       bind:this={panel}
       {id}
-      class="panel"
+      class={['panel', isBeside && 'beside']}
       popover="manual"
       role="dialog"
       aria-label="Engine and model"
@@ -300,9 +304,10 @@ $effect(() => {
         </fieldset>
       {:else}
         <EngineRow id="{id}-engine" {engine}>
-          <p class="heading small quiet">{visibly(title)}{conversation && mode?.paid ? ' · paid by use' : ''}</p>
+          <p class="heading small quiet">{visibly(title)}{conversation?.paid ? ' · paid by use' : ''}</p>
         </EngineRow>
       {/if}
+      <div class="models">
       {#if conversation}
         {const { main, more } = $derived(
           contextOf(conversation.context, title, conversation.isOld),
@@ -344,51 +349,22 @@ $effect(() => {
         {first}
         {marks}
         sought={typed.trim()}
+        isBrief
         onChoose={choose}
       />
-      {#if modes.length > 1}
-        <label class="mode">
-          <span>Mode</span>
-          <select
-            value={chosenMode ?? (conversation && mode?.mode) ?? ''}
-            onchange={(event) => onMode(event.currentTarget.value)}
-          >
-            {#if !conversation || (!mode && !chosenMode)}<option value="">{ofSettings}</option>{/if}
-            {#if gone}
-              <option value={gone.mode} disabled>
-                {visibly(gone.name ?? gone.mode)}, not offered now
-              </option>
-            {/if}
-            {#each modes as one (one.mode)}
-              <option value={one.mode}>
-                {visibly(one.name ?? one.mode)}{one.mode === chosenMode && conversation
-                  ? ', from the next message'
-                  : ''}
-              </option>
-            {/each}
-          </select>
-        </label>
+      {#if efforts.length > 0}
+        <Efforts {efforts} value={takes} usual={usualOne} onChoose={chooseEffort} />
       {/if}
       {#if onAsk}<ModelsAsked engine={title} {known} {onAsk} />{/if}
-      {#if conversation && conversation.commands.length > 0}
-        <Commands
-          id="{id}-commands"
-          engine={title}
-          names={conversation.commands}
-          descriptions={conversation.descriptions}
-        />
-      {/if}
+      </div>
     </div>
   {/if}
 </div>
 
 <style>
-  /* Beside the buttons if all of its words fit there, and else on a line of its own. Only a name
-     that is longer than that line is cut. */
   .chooser {
     display: flex;
-    flex: 1 1 auto;
-    justify-content: flex-end;
+    flex: 0 1 auto;
     min-width: 0;
   }
 
@@ -397,7 +373,7 @@ $effect(() => {
     position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 5px;
     min-width: 0;
     max-width: 100%;
     min-height: 32px;
@@ -414,8 +390,8 @@ $effect(() => {
     box-shadow: none;
   }
 
-  /* Before a dot that would stand alone. A screen reader still gets it. */
-  @container strip (width < 460px) {
+  /* Where there is little room, only the model. A screen reader still gets both, and the list has them. */
+  @container strip (width < 720px) {
     .engine-name {
       position: absolute;
       overflow: hidden;
@@ -438,18 +414,10 @@ $effect(() => {
 
   .what {
     overflow: hidden;
-    flex: 0 1000 auto;
-    min-width: 0;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* A long name of a model gives way before it does. */
-  .how {
-    overflow: hidden;
     flex: 0 1 auto;
     min-width: 0;
-    margin-left: -4px;
+    max-width: 100%;
+    line-height: round(1.25em, 1px);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -458,7 +426,7 @@ $effect(() => {
     flex: none;
     width: 6px;
     height: 6px;
-    margin-top: -4px;
+    margin: -4px 2px 0 3px;
     border: solid currentColor;
     border-width: 0 1.8px 1.8px 0;
     rotate: 45deg;
@@ -480,6 +448,8 @@ $effect(() => {
     margin: 0;
     padding: 8px;
     overflow: auto;
+    /* What has the focus isn't left where the list fades. */
+    scroll-padding-bottom: 40px;
     border: 1px solid var(--flab-line);
     border-radius: calc(var(--flab-shape-item) + 2px);
     background: var(--flab-panel);
@@ -492,14 +462,72 @@ $effect(() => {
     display: flex;
   }
 
-  .panel > :global(*) {
+  /*
+   * It fades while there is more below, such as the last models in a low window. Over the content, because a
+   * mask would take the shadow and the ring of the focus too.
+   */
+  @supports (animation-timeline: scroll()) {
+    .panel:not(.beside)::after {
+      content: '';
+      position: sticky;
+      z-index: 1;
+      bottom: -8px;
+      flex: none;
+      height: 40px;
+      /* With the gap before it, so that it takes no room. */
+      margin-top: -46px;
+      background: linear-gradient(transparent, var(--flab-panel));
+      opacity: 0;
+      pointer-events: none;
+      animation: more 1ms linear;
+      animation-timeline: scroll(nearest);
+      /* A browser can stop a part of a pixel before the end. */
+      animation-range: calc(100% - 3px) calc(100% - 1px);
+      animation-fill-mode: both;
+    }
+  }
+
+  @keyframes more {
+    from {
+      opacity: 1;
+    }
+
+    to {
+      opacity: 0;
+    }
+  }
+
+  .panel > :global(*),
+  .models > :global(*) {
     flex: none;
   }
 
+  .models {
+    display: contents;
+  }
+
   /* The list gives way, and when even that isn't enough, all of it scrolls. */
-  .panel > :global(.list) {
+  .models > :global(.list) {
     flex: 0 1 auto;
     min-height: 96px;
+  }
+
+  .beside {
+    flex-direction: row;
+  }
+
+  .beside > fieldset {
+    flex: 0 0 200px;
+    align-content: start;
+  }
+
+  .beside > .models {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    min-height: 0;
   }
 
   .panel :global(.problem) {
@@ -513,7 +541,7 @@ $effect(() => {
   fieldset {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
+    gap: 2px;
     margin: 0;
     padding: 0;
     border: 0;
@@ -540,8 +568,12 @@ $effect(() => {
     cursor: default;
   }
 
+  /* An even size in an even line, so that it stands on whole pixels and a list that scrolls to it shows
+     all of it. */
   .engine input {
     flex: none;
+    width: 14px;
+    height: 14px;
     margin: 0;
     accent-color: var(--flab-accent-fill);
   }
@@ -563,36 +595,10 @@ $effect(() => {
     margin: 0;
   }
 
-  .mode {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 6px 0 0 10px;
-    border-top: 1px solid var(--flab-line);
-  }
-
-  .mode select {
-    flex: 0 1 auto;
-    min-width: 0;
-    min-height: 34px;
-    max-width: 75%;
-    border: 0;
-    background: var(--flab-quiet);
-    color: inherit;
-    font: inherit;
-  }
-
-  @media (pointer: coarse) {
-    .mode select {
-      min-height: 44px;
-    }
-  }
-
   .search {
     box-sizing: border-box;
     width: 100%;
-    min-height: 44px;
+    min-height: 36px;
     padding: 0 12px;
     border: 1px solid var(--flab-text-quiet);
     border-radius: var(--flab-shape-item);
@@ -602,9 +608,18 @@ $effect(() => {
     text-overflow: ellipsis;
   }
 
-  @media (width < 760px) {
+  .panel :global(.from button) {
+    min-height: 32px;
+  }
+
+  @media (pointer: coarse), (width < 760px) {
+    .panel :global(.from button) {
+      min-height: 44px;
+    }
+
     /* Smaller, and a phone makes the whole page larger when somebody writes. */
     .search {
+      min-height: 44px;
       font-size: 16px;
     }
   }

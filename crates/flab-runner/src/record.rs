@@ -18,12 +18,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
+use crate::agents::StopState;
 use crate::agents::{AgentState, Agents, Speaker};
 use crate::asker::{self, Asker};
-use crate::git::trees::LeftOut;
+use crate::git::trees::{Left, LeftOut};
 use crate::harness::{self, Description};
 use crate::run::{Branch, Question, RunResult};
-use crate::talk::{Shows, Wide};
+use crate::talk::{Fork, Shows, Wide};
 use crate::{Error, Result, at};
 
 pub const EVENTS: &str = "events.jsonl";
@@ -48,6 +49,9 @@ pub struct Mode {
     pub mode: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// What the engine says that it does, in one line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     /// How much it asks, if the engine says it in Flab's words: `changes`, `files` or `never`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asks: Option<String>,
@@ -130,6 +134,39 @@ pub enum Event {
         included: Vec<String>,
     },
 
+    /// A command that prepares the private copy. The product names it, and a person allowed it.
+    #[serde(rename = "prepare.starting")]
+    PrepareStarting { command: String, output: PathBuf },
+    #[serde(rename = "prepare.finished")]
+    PrepareFinished {
+        command: String,
+        /// Missing if a signal ended it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit_code: Option<i32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stopped: Option<Stopped>,
+        output: PathBuf,
+        /// The end of what it printed.
+        end: String,
+    },
+    /// The copy isn't prepared, and no engine begins in it before somebody says how to go on.
+    #[serde(rename = "prepare.failed")]
+    PrepareFailed {
+        /// Missing if none was started.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        command: Option<String>,
+        reason: String,
+    },
+    /// Only in a conversation: the runner acts on this line of what a person said.
+    #[serde(rename = "prepare.answered")]
+    PrepareAnswered { said: String },
+    /// All commands went well, or a person chose to go on without them.
+    #[serde(rename = "prepare.done")]
+    PrepareDone {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        skipped: bool,
+    },
+
     /// Only in a conversation: what its folder held, as a tree in its `trees.git`.
     #[serde(rename = "tree.kept")]
     TreeKept {
@@ -182,6 +219,39 @@ pub enum Event {
     SessionLoading { session: String },
     #[serde(rename = "session.opened")]
     SessionOpened { session: String },
+    /// In a conversation: the engine made a copy of a session, which the conversation goes on
+    /// with.
+    #[serde(rename = "session.forked")]
+    SessionForked { session: String, from: String },
+    /// In a conversation: going back, or undoing that, is about to change the files. Done again
+    /// after a stop in the middle, it comes to the same.
+    #[serde(rename = "back.starting")]
+    BackStarting(Box<Going>),
+    /// The files are as that wanted them, but for those in `left`.
+    #[serde(rename = "back.done")]
+    BackDone {
+        /// The line that asked for it.
+        said: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        left: Vec<Left>,
+        /// The tree of the folder after it, if one could be kept.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tree: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        left_out: Vec<LeftOut>,
+    },
+    #[serde(rename = "back.failed")]
+    BackFailed { said: String, reason: String },
+    /// In a conversation that went on aside: the files that it began with are in its folder.
+    #[serde(rename = "aside.brought")]
+    AsideBrought {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        left: Vec<Left>,
+    },
+    /// They aren't, or the engine couldn't copy its history. It is tried again after something new
+    /// is said, and `lines` is how much was said before that.
+    #[serde(rename = "aside.failed")]
+    AsideFailed { reason: String, lines: usize },
     /// What the engine of the session that was just opened is, and what it can do.
     #[serde(rename = "session.described")]
     SessionDescribed {
@@ -197,6 +267,8 @@ pub enum Event {
     ToolsMissing { waited_seconds: u64 },
     #[serde(rename = "model.setting")]
     ModelSetting { model: String },
+    #[serde(rename = "effort.setting")]
+    EffortSetting { effort: String },
     #[serde(rename = "mode.setting")]
     ModeSetting { mode: String },
     /// The mode the engine says it uses.
@@ -211,9 +283,13 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         chosen: Option<String>,
     },
-    /// The model the engine says it uses.
+    /// The model the engine says it uses, and how much effort it takes, if that model has levels.
     #[serde(rename = "model.set")]
-    ModelSet { model: Option<String> },
+    ModelSet {
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+    },
 
     #[serde(rename = "prompt.sending")]
     PromptSending { text: String },
@@ -250,6 +326,14 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<u32>,
     },
+    /// Only in a conversation: the prompt ran into a limit of the engine. The `turn.ended` with
+    /// its error follows.
+    #[serde(rename = "limit.reached")]
+    LimitReached {
+        /// When it counts until, if the engine named a time.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        until: Option<Timestamp>,
+    },
     /// The turn ended, but agents that it started may still work. The runner waits for them.
     #[serde(rename = "agents.waiting")]
     AgentsWaiting {
@@ -267,6 +351,34 @@ pub enum Event {
     /// out, which begins a turn. It is never sent a second time.
     #[serde(rename = "message.sending")]
     MessageSending { message: String, turn: u32 },
+    /// This one is about to go into the turn that works, and begins none. It is never sent a second
+    /// time, unless [`Event::MessageAdded`] says that the turn didn't take it.
+    #[serde(rename = "message.adding")]
+    MessageAdding { message: String, turn: u32 },
+    /// What is now known of it. There can be more than one of these for a message.
+    #[serde(rename = "message.added")]
+    MessageAdded {
+        message: String,
+        turn: u32,
+        became: Joined,
+        /// Only if it waits.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
+    },
+    /// The engine is about to be asked to stop one agent, as the line `stop` of `said.jsonl`
+    /// says, and before it those below that agent.
+    #[serde(rename = "agent.stopping")]
+    AgentStopping { stop: String, agent: String },
+    /// What came of that line. Never `stopping`.
+    #[serde(rename = "agent.stop_ended")]
+    AgentStopEnded {
+        stop: String,
+        agent: String,
+        came: StopState,
+        /// The engine's words, if it refused.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
+    },
     /// The messages that wait can't go out. None of them was sent. The runner tries again when
     /// something new is said, and a new runner tries again too.
     #[serde(rename = "messages.held")]
@@ -378,8 +490,18 @@ impl Event {
                 // What may be about to change something outside the run folder.
                 | Self::CheckStarting { .. }
                 | Self::BranchCreating(_)
+                // What changes files, and what an engine has to be asked to delete.
+                | Self::BackStarting(_)
+                | Self::BackDone { .. }
+                | Self::BackFailed { .. }
+                | Self::AsideBrought { .. }
+                | Self::SessionForked { .. }
                 // What was sent, and what came of it.
                 | Self::MessageSending { .. }
+                | Self::MessageAdding { .. }
+                | Self::MessageAdded { .. }
+                | Self::AgentStopping { .. }
+                | Self::AgentStopEnded { .. }
                 | Self::TurnEnded { turn: Some(_), .. }
                 | Self::TurnInterrupted { .. }
                 | Self::Stopped { .. }
@@ -388,6 +510,93 @@ impl Event {
                 | Self::FormAnswering { .. }
         )
     }
+}
+
+/// What became of a message that was to be added to the turn that works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Joined {
+    /// The engine has it. Most engines never say when the model gets it.
+    Added,
+    /// The model got it in the middle of its work.
+    Read,
+    /// The model was about to end, so it answers this one afterwards, in the same turn of Flab.
+    Next,
+    /// "Stop" came first, and the model never gets it.
+    TakenBack,
+    /// "Stop" came, and the engine keeps it. If the model didn't get it until then, it does with the
+    /// next message.
+    Kept,
+    /// The turn didn't take it, so it waits for the end of the turn as any other.
+    Waits,
+    /// Nobody knows whether it arrived.
+    Unsure,
+}
+
+impl Joined {
+    /// Whether the engine has it, or may have it. Then Flab doesn't send it again.
+    pub fn is_out(self) -> bool {
+        !matches!(self, Self::Waits | Self::TakenBack)
+    }
+
+    /// What holds if this is heard after `before`. The engine can say what the model got before the
+    /// runner wrote down that the engine has it.
+    pub(crate) fn after(self, before: Option<Self>) -> Self {
+        match (before, self) {
+            (
+                Some(known @ (Self::Read | Self::Next | Self::TakenBack)),
+                Self::Added | Self::Unsure,
+            ) => known,
+            _ => self,
+        }
+    }
+
+    /// What an engine says about a message that it got, in an update of its session.
+    pub(crate) fn said_in(update: &Value) -> Option<(&str, Self)> {
+        let steered = &update["_meta"]["flab/steered"];
+        let became = match steered["state"].as_str()? {
+            "read" => Self::Read,
+            "next" => Self::Next,
+            "taken_back" => Self::TakenBack,
+            _ => return None,
+        };
+        Some((steered["message"].as_str()?, became))
+    }
+}
+
+/// Going back in a conversation, or undoing that.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Going {
+    /// The line that asked for it.
+    pub said: String,
+    /// The first turn that is left behind. Missing for an undo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<u32>,
+    /// The tree of the files as they are before it, which keeps what is changed.
+    pub keep: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keep_left_out: Vec<LeftOut>,
+    /// What the folder is expected to hold, if not `keep`. Only what still is so is changed. An
+    /// undo expects what going back was to make of the files, so that it takes back nothing else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<(String, Vec<LeftOut>)>,
+    /// What an undo doesn't touch: what going back didn't change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skip: Vec<String>,
+    /// The tree that the files go to.
+    pub to: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub to_left_out: Vec<LeftOut>,
+    /// The session of the engine that it goes on with. Without one, and without `fork`, a new
+    /// one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// The copy that the engine makes when it opens the next session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork: Option<Fork>,
+    /// Files among them that changed while no turn ran, as a person changes them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<String>,
 }
 
 /// The version of [`Event::TreeKept`] that this Flab writes, and the latest that it understands.
@@ -771,7 +980,9 @@ impl History {
                     ..Self::default()
                 }
             }
-            Event::WorktreeCreated { .. } => self.has_worktree = true,
+            // A copy that isn't prepared is made again.
+            Event::WorktreeCreated { .. } | Event::PrepareDone { .. } => self.has_worktree = true,
+            Event::PrepareStarting { .. } => self.has_worktree = false,
             Event::SessionOpened { session } => {
                 self.agents.open(&session);
                 self.session = Some(session);

@@ -42,7 +42,7 @@ const LEFT: &str = "left.json";
 const FILES: usize = 200;
 /// What Flab itself puts into the folder of a conversation, besides the copy or the folder of its
 /// own, and is known by its name. See [`is_flabs`] for the rest.
-const FLABS: [&str; 18] = [
+const FLABS: [&str; 19] = [
     "runner.log",
     "conversation.json",
     "said.jsonl",
@@ -50,6 +50,7 @@ const FLABS: [&str; 18] = [
     "lock",
     "agent.json",
     "engine",
+    "prepare",
     talk::PICTURES,
     "branch.diff",
     "result.revisions",
@@ -179,6 +180,10 @@ pub struct CopyChange {
     pub path: String,
     /// `added`, `changed` or `removed`.
     pub change: &'static str,
+    /// It is there and its name is one of those that usually hold a secret. What is kept of the
+    /// copy has it too.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
 }
 
 /// In the folder of a conversation whose copy is gone.
@@ -265,6 +270,7 @@ fn remove_text(all: &Path, name: &str) {
         let _ = remove::file(&dir, file);
     }
     let _ = remove::folder_in(all, name, "engine");
+    let _ = remove::folder_in(all, name, "prepare");
     let _ = remove::folder_in(all, name, talk::TREES);
     let _ = remove::folder_in(all, name, talk::PICTURES);
     for file in &DRAFT_FILES[..2] {
@@ -501,6 +507,12 @@ impl Core {
     async fn remove_one(&self, id: &str, what: Closing, sure: Sure, by: &Asker) -> Result<Removal> {
         let dir = self.conversation_folder(id)?;
         own_folder(&dir)?;
+        // A commit or a push reads the copy and the conversation's folder.
+        if sure.sure.is_some() && crate::outward::step_runs(&dir) {
+            return Err(Error::Conflict(
+                "a commit or a push of this conversation still runs. Wait for its end".to_owned(),
+            ));
+        }
         let conversation = self.conversation(id)?;
         let asked = conversation.summary.closing;
         // It was decided before, and not finished. Who asks what became of it hears what stayed.
@@ -640,6 +652,11 @@ impl Core {
         loses.branches = branches
             .filter_map(|one| Some(one.branch.as_ref()?.name.clone()))
             .collect();
+        for branch in crate::outward::committed_to(dir) {
+            if !loses.branches.contains(&branch) {
+                loses.branches.push(branch);
+            }
+        }
         // Not in the `for` itself, which would hold the index for as long as it goes on.
         let works = self.index()?.plain_works()?;
         for work in works {
@@ -696,6 +713,7 @@ impl Core {
                     let files = look.files.into_iter().map(|file| CopyChange {
                         path: file.path,
                         change: file.change,
+                        private: file.private,
                     });
                     LosesCopy {
                         files: files.collect(),

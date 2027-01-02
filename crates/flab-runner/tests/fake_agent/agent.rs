@@ -6,7 +6,7 @@
 //! when the session is loaded.
 //!
 //! Usage: `fake-acp-agent <session file> <script>`. The script is a JSON list of turns, and each
-//! turn a list of steps. For `models=<file>` after them, see `main`.
+//! turn a list of steps. For `models=<file>` and `modes=<file>` after them, see `main`.
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio, exit};
@@ -70,8 +70,41 @@ enum Step {
     Busy(bool),
     /// Takes so many milliseconds to answer the next time the runner asks that.
     SlowToAnswer(u64),
+    /// What it does from now on with a message for the running turn.
+    Adds(Adds),
+    /// Works until it has so many of them, of all turns.
+    UntilAdded(usize),
+    /// What it does from now on when a session of a subagent is closed. With this word in the
+    /// script, it says that it is OpenCode, which can be asked that.
+    Closes(Closes),
+    /// Works until it was asked to close so many of them, of all turns.
+    UntilClosed(usize),
     Exit(i32),
     Hang,
+}
+
+/// Without any of these, it takes one while a turn works, and answers at once.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Adds {
+    /// Whether it takes one, whatever works.
+    takes: Option<bool>,
+    /// It answers only when this file is there.
+    until: Option<String>,
+    /// It ends instead of an answer.
+    exit: Option<i32>,
+}
+
+/// Without any of these, it stops the agent, says so, and answers.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Closes {
+    /// Says nothing at all.
+    ignores: bool,
+    /// Says no with these words.
+    refuses: Option<String>,
+    /// Says first that the agent completed by itself.
+    completed: bool,
 }
 
 /// From `session/new` or `session/load`.
@@ -83,6 +116,10 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 static CANCELLED: AtomicBool = AtomicBool::new(false);
 static SLOW: AtomicU64 = AtomicU64::new(0);
 static LISTED: AtomicBool = AtomicBool::new(false);
+static ADDS: Mutex<Option<Adds>> = Mutex::new(None);
+static ADDED: AtomicUsize = AtomicUsize::new(0);
+static CLOSES: Mutex<Option<Closes>> = Mutex::new(None);
+static CLOSED: AtomicUsize = AtomicUsize::new(0);
 
 /// What survives a restart. A new session starts without calls, but goes on with the script.
 #[derive(Default, Serialize, Deserialize)]
@@ -96,12 +133,18 @@ struct Session {
     prompts: Vec<String>,
     #[serde(default)]
     loads: usize,
+    /// What the messages said that it took into a turn that was going on.
+    #[serde(default)]
+    added: Vec<String>,
     /// The pictures that the prompts had, as they came.
     #[serde(default)]
     pictures: Vec<Value>,
     /// For each prompt, whether the operations had been listed when it came.
     #[serde(default)]
     listed: Vec<bool>,
+    /// The sessions of subagents that somebody had it close, in order.
+    #[serde(default)]
+    closed: Vec<String>,
     /// The sessions that somebody had it delete.
     #[serde(default)]
     deleted: Vec<String>,
@@ -115,12 +158,16 @@ fn main() {
     // One that says it is OpenCode for another reason lists them at once.
     // With `models=<file>`, it has the models that the file says, read each time: `current` and
     // `choices`, as ACP has them, or `null` for an engine without a choice. It refuses any other.
-    let models = args
-        .iter()
-        .skip(3)
-        .find_map(|one| one.strip_prefix("models="));
-    let models = models.map(str::to_owned);
-    let takes_in = args.iter().skip(3).find(|one| !one.starts_with("models="));
+    // `efforts` in it has the levels of some of the models. Like Claude Code, it says yes to another
+    // level, and changes nothing. Until one is chosen, it uses the second.
+    // `modes=<file>` is the same for its modes, with the one that some models bring in `with`. A folder that has this file too has modes of its own.
+    let named = |prefix: &str| {
+        let mut more = args.iter().skip(3);
+        more.find_map(|one| one.strip_prefix(prefix).map(str::to_owned))
+    };
+    let (models, modes) = (named("models="), named("modes="));
+    let mut more = args.iter().skip(3);
+    let takes_in = more.find(|one| !one.starts_with("models=") && !one.starts_with("modes="));
     let takes_in = takes_in.cloned();
     let lists = takes_in.clone();
     let lists = lists.or_else(|| args[2].contains(r#""busy""#).then(|| "list:0".to_owned()));
@@ -134,8 +181,24 @@ fn main() {
         let file = models.as_ref()?;
         Some(serde_json::from_slice(&fs::read(file).unwrap()).unwrap())
     };
+    let levels_of = |chosen: &Value| {
+        let model = chosen["model"].as_str()?;
+        listed()?["efforts"][model].as_array().cloned()
+    };
     let current = listed().map_or_else(|| json!("default"), |all| all["current"].clone());
-    let mut chosen = json!({"mode": "build", "model": current});
+    let modes = modes.map(|file| {
+        let own = std::path::Path::new(&file).file_name().unwrap();
+        let file = if fs::exists(own).unwrap() {
+            own
+        } else {
+            file.as_ref()
+        };
+        serde_json::from_slice::<Value>(&fs::read(file).unwrap()).unwrap()
+    });
+    let mode = modes
+        .as_ref()
+        .map_or_else(|| json!("build"), |all| all["current"].clone());
+    let mut chosen = json!({"mode": mode, "model": current});
     let (answers, permission) = channel();
     let permission = Arc::new(Mutex::new(permission));
 
@@ -153,8 +216,14 @@ fn main() {
                 })
             };
             let mut all = Vec::new();
-            if !args[2].contains("no_modes") {
-                all.push(option("mode", &[&json!("build"), &json!("plan")]));
+            match &modes {
+                Some(Value::Null) => {}
+                Some(modes) => all.push(json!({
+                    "id": "mode", "name": "mode", "type": "select",
+                    "currentValue": chosen["mode"], "options": modes["choices"],
+                })),
+                None if args[2].contains("no_modes") => {}
+                None => all.push(option("mode", &[&json!("build"), &json!("plan")])),
             }
             match listed() {
                 None => all.push(option("model", &[&chosen["model"]])),
@@ -163,6 +232,18 @@ fn main() {
                     "id": "model", "name": "model", "type": "select",
                     "currentValue": chosen["model"], "options": listed["choices"],
                 })),
+            }
+            if let Some(levels) = levels_of(chosen) {
+                let current = match &chosen["effort"] {
+                    Value::Null => &levels[1],
+                    effort => effort,
+                };
+                let choices = levels.iter().map(|one| json!({"value": one, "name": one}));
+                all.push(json!({
+                    "id": "effort", "name": "effort", "category": "thought_level",
+                    "type": "select", "currentValue": current,
+                    "options": choices.collect::<Vec<_>>(),
+                }));
             }
             Value::from(all)
         };
@@ -202,13 +283,50 @@ fn main() {
                 if takes_in.is_some() {
                     about["agentInfo"] = json!({"name": "OpenCode", "version": "0"});
                 }
-                if listed().is_some() {
+                if args[2].contains(r#""closes""#) {
+                    about["agentInfo"] = json!({"name": "OpenCode", "version": "0"});
+                    about["agentCapabilities"]["_meta"] =
+                        json!({"opencode/child-session-updates": true});
+                }
+                if listed().is_some() && !args[2].contains(r#""busy""#) {
                     about["agentInfo"] = json!({"name": "Fake", "version": "1.0"});
                 }
                 reply(id, about);
             }
+            Some("_session/steering") if params["prompt"][0]["data"] != "" => {
+                let adds = ADDS.lock().unwrap().clone().unwrap_or_default();
+                let takes = adds.takes.unwrap_or_else(|| BUSY.load(Ordering::SeqCst));
+                if takes {
+                    let mut session = load(&file);
+                    let parts = params["prompt"].as_array().unwrap();
+                    let text = parts.iter().find_map(|part| part["text"].as_str());
+                    session.added.push(text.unwrap_or_default().to_owned());
+                    let pictures = parts.iter().filter(|part| part["type"] == "image");
+                    session.pictures.extend(pictures.cloned());
+                    save(&file, &session);
+                    ADDED.store(session.added.len(), Ordering::SeqCst);
+                }
+                if let Some(code) = adds.exit {
+                    exit(code);
+                }
+                let id = id.clone();
+                thread::spawn(move || {
+                    if let Some(path) = adds.until {
+                        until_exists(&path);
+                    }
+                    reply(
+                        &id,
+                        match takes {
+                            true => json!({"outcome": "injected"}),
+                            false => {
+                                json!({"outcome": "promptRequired", "reason": "noRunningTurn"})
+                            }
+                        },
+                    );
+                });
+            }
+            // Something that nobody could add, so the answer says only whether it works.
             Some("_session/steering") => {
-                assert_eq!(params["prompt"][0]["data"], "");
                 // It said that it can be asked, and then it can't.
                 if args[2].contains("refuses_to_say") {
                     refuse(id, "nobody knows");
@@ -258,6 +376,29 @@ fn main() {
                 reply(id, json!({"configOptions": opened(&chosen)}));
                 take_in(lists.as_deref());
             }
+            Some("session/close") => {
+                let closes = CLOSES.lock().unwrap().clone().unwrap_or_default();
+                let mut session = load(&file);
+                let wanted = params["sessionId"].as_str().unwrap().to_owned();
+                session.closed.push(wanted.clone());
+                save(&file, &session);
+                let status = |status: &str| {
+                    let params = json!({"rootSessionId": SESSION.get(), "childSessionId": wanted,
+                        "parentSessionId": SESSION.get(), "type": "status", "status": status});
+                    let method = "opencode/session/child_update";
+                    send(json!({"jsonrpc": "2.0", "method": method, "params": params}));
+                };
+                if closes.completed {
+                    status("completed");
+                }
+                if let Some(why) = closes.refuses {
+                    refuse(id, &why);
+                } else if !closes.ignores {
+                    status("interrupted");
+                    reply(id, json!({}));
+                }
+                CLOSED.fetch_add(1, Ordering::SeqCst);
+            }
             Some("session/delete") => {
                 if args[2].contains("refuses_to_delete") {
                     refuse(id, "no room to delete it");
@@ -288,7 +429,17 @@ fn main() {
                     );
                     continue;
                 }
-                chosen[params["configId"].as_str().unwrap()] = params["value"].clone();
+                let is_unknown = params["configId"] == "effort"
+                    && !levels_of(&chosen).is_some_and(|levels| levels.contains(wanted));
+                if !is_unknown {
+                    chosen[params["configId"].as_str().unwrap()] = params["value"].clone();
+                }
+                let brings = modes.as_ref().map(|modes| &modes["with"]);
+                if params["configId"] == "model"
+                    && let Some(mode) = brings.and_then(|with| with.get(wanted.as_str()?))
+                {
+                    chosen["mode"] = mode.clone();
+                }
                 reply(id, json!({"configOptions": options(&chosen)}));
             }
             Some("session/prompt") => {
@@ -443,10 +594,20 @@ fn perform(step: Step, file: &str, permission: &Mutex<Receiver<Value>>) {
             send(json!({"jsonrpc": "2.0", "method": method, "params": params}));
         }
         Step::Think(time) => thread::sleep(Duration::from_millis(time)),
-        Step::UntilExists(path) => {
-            // It ends by itself, so nothing is left behind if a test fails.
+        Step::UntilExists(path) => until_exists(&path),
+        Step::Adds(adds) => *ADDS.lock().unwrap() = Some(adds),
+        Step::UntilAdded(count) => {
             for _ in 0..6000 {
-                if fs::exists(&path).unwrap() {
+                if ADDED.load(Ordering::SeqCst) >= count {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        Step::Closes(closes) => *CLOSES.lock().unwrap() = Some(closes),
+        Step::UntilClosed(count) => {
+            for _ in 0..6000 {
+                if CLOSED.load(Ordering::SeqCst) >= count {
                     break;
                 }
                 thread::sleep(Duration::from_millis(10));
@@ -462,6 +623,16 @@ fn perform(step: Step, file: &str, permission: &Mutex<Receiver<Value>>) {
         Step::SlowToAnswer(time) => SLOW.store(time, Ordering::SeqCst),
         Step::Exit(code) => exit(code),
         Step::Hang => thread::sleep(Duration::MAX),
+    }
+}
+
+/// It ends by itself, so nothing is left behind if a test fails.
+fn until_exists(path: &str) {
+    for _ in 0..6000 {
+        if fs::exists(path).unwrap() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
     }
 }
 

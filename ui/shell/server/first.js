@@ -1,7 +1,10 @@
 // Flab puts this before everything else in the page of a tool. It says that somebody pressed
 // something for the tool, with a key or without one, and never what. A Tab only passes by, and a key
-// that is held down can have begun elsewhere. Escape, Ctrl+K and Ctrl+I are for Flab, and a key such as
-// Shift does nothing alone.
+// that is held down can have begun elsewhere. Escape is for Flab, and a key such as Shift does nothing
+// alone.
+//
+// It also takes the keys of Flab's own actions, which Flab's page says and which the tool doesn't get
+// to hear. This says only which action was meant.
 {
   const { port1, port2 } = new MessageChannel()
   // Taken before the tool's own code can put something else in their place.
@@ -12,6 +15,15 @@
   const isHeld = getter(KeyboardEvent, 'repeat')
   const hasControl = getter(KeyboardEvent, 'ctrlKey')
   const hasMeta = getter(KeyboardEvent, 'metaKey')
+  const hasAlt = getter(KeyboardEvent, 'altKey')
+  const hasShift = getter(KeyboardEvent, 'shiftKey')
+  const code = getter(KeyboardEvent, 'code')
+  const said = getter(MessageEvent, 'data')
+  const method = (one) => Function.prototype.call.bind(one)
+  const part = method(String.prototype.slice)
+  const upper = method(String.prototype.toUpperCase)
+  const stop = method(Event.prototype.stopImmediatePropagation)
+  const prevent = method(Event.prototype.preventDefault)
   const now = performance.now.bind(performance)
   const tell = port1.postMessage.bind(port1)
   // A press with a mouse or a finger moves the keyboard here, and Flab takes that back unless it hears
@@ -19,6 +31,56 @@
   // window doesn't. The tool can send one too, so Flab's name a secret that the tool never sees.
   const page = parent === window ? undefined : parent
   const secret = crypto.getRandomValues(new Uint32Array(4)).join()
+  // The keys of Flab's actions: keys and their action in turn. Read by index only, since the tool
+  // can change the methods of a list. How they are written is as `chordOf` in the page's `keys.ts`.
+  let keys = []
+  port1.onmessage = (event) => (keys = said(event))
+  const chordOf = (event) => {
+    const at = code(event)
+    let name = key(event)
+    if (part(at, 0, 5) === 'Digit') name = part(at, 5)
+    else if (at === 'Backquote') name = '`'
+    else if (hasAlt(event) && part(at, 0, 3) === 'Key') name = part(at, 3)
+    if (name === ' ') name = 'Space'
+    if (name.length === 1) name = upper(name)
+    // One by one: taking a list apart runs code that the tool can replace.
+    const meta = hasMeta(event)
+    const above = name === '`'
+    return (
+      (hasControl(event) || (meta && !above) ? 'Ctrl+' : '') +
+      (meta && above ? 'Meta+' : '') +
+      (hasAlt(event) ? 'Alt+' : '') +
+      (hasShift(event) ? 'Shift+' : '') +
+      name
+    )
+  }
+  // The palette and the questions of Flab are outside this page. While one is open, the browser takes
+  // the keyboard away from here, so it goes back to where it was.
+  let place
+  addEventListener(
+    'keydown',
+    (event) => {
+      // Only a person's press is trusted, and no script can change that.
+      if (!event.isTrusted) return
+      const chord = chordOf(event)
+      for (let at = 0; at < keys.length; at += 2) {
+        if (keys[at] !== chord) continue
+        prevent(event)
+        stop(event)
+        if (isHeld(event)) return
+        place = document.activeElement
+        tell(keys[at + 1])
+        return
+      }
+    },
+    true,
+  )
+  addEventListener('focusin', () => (place = undefined))
+  addEventListener('focus', ({ target }) => {
+    if (target !== window) return
+    if (document.activeElement === document.body) place?.focus?.()
+    place = undefined
+  })
   // Only a person's press is trusted, and no script can change that.
   const listen = (type, counts) =>
     addEventListener(
@@ -45,11 +107,6 @@
       case 'Meta':
       case 'CapsLock':
         return false
-      case 'k':
-      case 'K':
-      case 'i':
-      case 'I':
-        return !hasControl(event) && !hasMeta(event)
     }
     return true
   })

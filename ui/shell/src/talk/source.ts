@@ -12,13 +12,22 @@ import type {
   ThereChange,
 } from '@forkline/flab-tool'
 import type { PictureData } from '@forkline/flab-tool/protocol'
-import { type DraftWorkspace, type KeptWorkspace, type NewNotes, Refusal } from '../api.ts'
+import {
+  type DraftWorkspace,
+  type GitLook,
+  type GitStep,
+  type KeptWorkspace,
+  type NewNotes,
+  type PullRequestChecks,
+  Refusal,
+} from '../api.ts'
+import { readEvents } from '../events.ts'
 
 export type { Card, Picture }
 
 /** A card for each thing that there is one for. */
 export type Carded =
-  | { result: 'done'; cards: Card[]; left_out: { ref: Ref; reason: string }[] }
+  | { result: 'done'; cards: Card[]; left_out: { ref?: Ref; reason: string }[] }
   | { result: 'refused' | 'unknown'; reason?: string | undefined }
 
 /** Where a conversation about a product could work, or in your Flab repository. See the core. */
@@ -40,7 +49,30 @@ export interface Where {
   in_folder: ConversationSummary[]
   /** One entry for each harness that would start or use something from it without asking. */
   starts?: RepositoryStarts[]
+  /** How the latest new session of each engine began here, by the name of the engine. */
+  begins?: Record<string, { copy?: Begins; folder?: Begins }>
+  /** Those that a private copy can start from. A `remote` one is only there, as last fetched. */
+  branches?: { name: string; commit: string; remote?: boolean }[]
+  /** What the product names to prepare a private copy. */
+  prepare?: Preparing
 }
+
+/** Commands that run in a new private copy, once a person has allowed them as they are. */
+export interface Preparing {
+  /** The repository of the product that this is about. */
+  repository: string
+  commands: string[]
+  /** How long each may take. */
+  timeout_seconds: number
+  /** Stands for all of this. Allowing names it. */
+  content: string
+  allowed: boolean
+  /** What was allowed there before, if it was something else. */
+  before?: { commands: string[]; timeout_seconds: number }
+}
+
+/** What became of the choice how to go on with a copy that isn't prepared. */
+export type Chosen = { result: 'goes' } | { result: 'asks'; prepare: Preparing }
 
 export interface RepositoryStarts {
   /** As the `kind` of an engine. */
@@ -72,6 +104,16 @@ export interface ChangedFile {
  * `seen` is the folder that the page shows. Flab only compares it, and begins nothing if its settings
  * name another one now.
  */
+/** The folder of a conversation, or that of a product for a new one. Without any, your Flab repository. */
+export type FilesIn = { conversation: string } | { product: string; repository: string } | object
+
+export interface FoundFiles {
+  /** Their paths from the folder, the best ones first. */
+  files: string[]
+  /** Others fit too. */
+  more: boolean
+}
+
 export type NewPlace =
   | {
       type: 'copy'
@@ -80,6 +122,8 @@ export type NewPlace =
       taken: string[]
       included: string[]
       seen: string
+      /** Without the commands that the product names to prepare it. */
+      unprepared?: boolean
     }
   | { type: 'folder'; repository: string; seen: string }
   /** Your Flab repository itself. Which folder that is, only Flab says. */
@@ -96,8 +140,12 @@ export interface NewTalk {
   engine?: string | undefined
   /** As the engine calls it. By default, the usual one of the engine. */
   model?: string | undefined
+  /** How much effort it takes, as the engine calls the level. Without one, the engine picks. */
+  effort?: string | undefined
   /** As the engine calls it. By default, the one of the engine's own settings. */
   mode?: string | undefined
+  /** What the field said about it, if the person chose none. The message waits if that was wrong. */
+  shown_mode?: ShownMode | undefined
   /** By default the first words of the message. */
   title?: string | undefined
   /** The same one for the same wish, so that asking again can't start a second one. */
@@ -265,7 +313,7 @@ export interface Loses {
   others?: string[]
   more_others?: number
   copy?: {
-    files: { path: string; change: 'added' | 'changed' | 'removed' }[]
+    files: { path: string; change: 'added' | 'changed' | 'removed'; private?: boolean }[]
     more_files: number
     ignored: string[]
     more_ignored: number
@@ -321,9 +369,24 @@ export type How = 'delete' | 'remove-copy'
 /** How much an engine does without a question, as it calls it. */
 export type Mode = NonNullable<Conversation['mode']>
 
+/** What the person reads about the mode in which a conversation will begin. */
+export type ShownMode = NonNullable<Conversation['shown_mode']>
+
+/** How a new session began, before anybody chose a mode. */
+export interface Begins {
+  /** Missing if the engine has no modes. */
+  mode?: Mode
+  /** Those to choose from. */
+  modes?: Mode[]
+}
+
 export interface Engines {
   engines: string[]
+  /** What a new conversation begins with: of the settings, or else of the one that was begun last. */
   default: string
+  /** Missing for the usual one of that engine. */
+  model?: string
+  effort?: string
   about?: Record<string, EngineAbout>
 }
 
@@ -338,6 +401,8 @@ export interface EngineAbout {
   last_mode?: Conversation['mode']
   /** What could be chosen then. */
   modes?: Mode[]
+  /** The mode in which it begins by its own settings. Missing if Flab never heard it. */
+  begins?: { last: Begins; empty?: Begins }
   /** The program that it needs, if that isn't on the computer of Flab. */
   missing?: string
   harness?: Described
@@ -372,6 +437,62 @@ export interface EditorsHere {
   problem: string | null
 }
 
+/**
+ * A terminal in the folder of a conversation, which is a part of Flab and never a tool. The requests
+ * are in `crates/flab-core/src/http/terminals.rs`, and only this page may send them.
+ */
+export interface Terminal {
+  id: string
+  conversation: string
+  /** The folder in which the shell started. */
+  folder: string
+  shell: string
+  /** What the program in it calls it, or else the name of the shell. */
+  title: string
+  columns: number
+  rows: number
+  /** Only once the shell has ended by itself. It stays until it is closed. */
+  ended?: ShellEnded
+}
+
+export type TerminalSize = Pick<Terminal, 'columns' | 'rows'>
+
+export interface TerminalsHere {
+  /** The oldest first. */
+  terminals: Terminal[]
+  /** How many one conversation can have. */
+  most: number
+}
+
+export interface ShellEnded {
+  code?: number
+  signal?: number
+}
+
+/** What still runs from a terminal that was closed. Flab left it alone. */
+export interface StillRunning {
+  pid: number
+  command: string
+}
+
+/** One event of the stream of a terminal’s output. */
+export interface TerminalPiece {
+  /** The bytes that were printed, in base64. It can be empty, and can end within a character. */
+  data: string
+  /** `from` for the next stream. */
+  next: number
+  /** So many bytes before these are lost, because more was printed than Flab keeps. */
+  skipped?: number
+  /** Printed before this stream began, so what the screen would answer to it isn’t typed. */
+  replay?: boolean
+  title: string
+  columns: number
+  rows: number
+  ended?: ShellEnded
+  /** The last piece: the terminal was closed. */
+  closed?: { running: StillRunning[] }
+}
+
 export interface Talks {
   /** All of them, the newest first, with what each takes on the disk. */
   all(): Promise<{ conversations: ConversationSummary[]; more: boolean; left?: LeftOver[] }>
@@ -379,8 +500,29 @@ export interface Talks {
   one(id: string): Promise<Conversation | undefined>
   /** Only looks, and starts nothing. */
   editors(): Promise<EditorsHere>
-  /** Opens its folder. Only for a press on Flab's own button, and never for a tool that asks. */
-  openInEditor(id: string): Promise<Outcome<{ editor: string }>>
+  /**
+   * Opens its folder in the editor with this id, which is the one that the button named. Only for a
+   * press on Flab's own button, and never for a tool that asks.
+   */
+  openInEditor(id: string, editor: string | undefined): Promise<Outcome<{ editor: string }>>
+  /** The terminals of a conversation. Only for Flab's own part of the page, never for a tool. */
+  terminals(id: string): Promise<TerminalsHere>
+  /** Starts a shell, so it is only for what a person pressed. */
+  openTerminal(id: string, size: TerminalSize): Promise<Outcome<Terminal>>
+  /** One at a time and in order, or the shell reads it in another one. */
+  typeInto(terminal: string, data: string): Promise<Outcome<unknown>>
+  sizeTerminal(terminal: string, size: TerminalSize): Promise<Outcome<unknown>>
+  closeTerminal(terminal: string): Promise<Outcome<{ running: StillRunning[] }>>
+  /**
+   * Gives every piece from that byte on to `onPiece`, and waits for it before the next one. Ends
+   * with the stream, and throws what went wrong.
+   */
+  followTerminal(
+    terminal: string,
+    from: number,
+    signal: AbortSignal,
+    onPiece: (piece: TerminalPiece) => Promise<void>,
+  ): Promise<void>
   /** Whether there is surely no conversation with this id. */
   isGone(id: string): Promise<boolean>
   /** How far removing its private copy is. It only looks. Nothing if Flab doesn't say it. */
@@ -391,13 +533,29 @@ export interface Talks {
   engines(): Promise<Engines>
   /** Nothing for an engine that Flab can't ask. */
   engine(name: string): Promise<EngineCheck | null>
-  where(product: string, repository?: string): Promise<Where>
+  where(product: string, repository?: string, from?: string): Promise<Where>
+  /** Allows what prepares a private copy, as the person saw it. */
+  allowPreparing(product: string, repository: string, content: string): Promise<Outcome<Preparing>>
+  /** Takes that back. */
+  withdrawPreparing(product: string, repository: string): Promise<Outcome<unknown>>
+  /** Runs the commands on a copy that isn't prepared, or goes on without them. */
+  prepare(id: string, without: boolean): Promise<Outcome<Chosen>>
   /** The same for your Flab repository, for a conversation without a product. */
   flabPlace(): Promise<Where>
   begin(talk: NewTalk): Promise<Talked>
   /** The exact text of each thing, as it is now. Changes nothing. */
   along(things: Ref[]): Promise<Carded>
-  write(id: string, text: string, key: string, along?: Card[], pictures?: string[]): Promise<Talked>
+  /** Files by the letters of their name or path. Changes nothing. */
+  files(where: FilesIn, text: string): Promise<FoundFiles>
+  /** With `add`, it goes into the turn that works, and the agent reads it between two steps. */
+  write(
+    id: string,
+    text: string,
+    key: string,
+    along?: Card[],
+    pictures?: string[],
+    add?: boolean,
+  ): Promise<Talked>
   /** Gives Flab a picture, so that a message can name it. */
   addPicture(name: string, picture: Blob, signal: AbortSignal): Promise<AddedPicture>
   /** Lets one go that no message names. If it doesn't arrive, Flab does that after a day. */
@@ -407,8 +565,31 @@ export interface Talks {
   answer(id: string, request: string, answer: Answer): Promise<Talked>
   /** `turn` is the one that the person saw. With `send`, the messages that wait go out after it. */
   stop(id: string, turn: number, send: boolean): Promise<Talked>
+  /** Stops this one agent and those below it. The others go on. */
+  stopAgent(id: string, agent: string): Promise<Talked>
   /** Counts what the private copy holds. Changes nothing. */
   copy(id: string): Promise<InCopy>
+  /** Commits, pushes and the pull request of a conversation. Never for a tool. */
+  outward: {
+    /** The steps so far. Asks nobody. */
+    steps(id: string): Promise<GitStep[]>
+    /** Changes nothing. With `onlyHere` it asks neither the remote nor GitHub. */
+    look(id: string, wish: { branch?: string; onlyHere?: boolean }): Promise<Outcome<GitLook>>
+    /** Each is one press of the person, for exactly what a look said. */
+    commit(
+      id: string,
+      wish: { branch: string; files: string[]; message: string; seen: string },
+    ): Promise<Outcome<GitStep>>
+    push(id: string, wish: { branch: string; seen: string }): Promise<Outcome<GitStep>>
+    pullRequest(
+      id: string,
+      wish: { branch: string; title: string; body: string; draft: boolean; seen: string },
+    ): Promise<Outcome<GitStep>>
+    /** Without a press, it reads again only for a while after one. */
+    checks(id: string, press: boolean): Promise<Outcome<PullRequestChecks>>
+    /** What others wrote goes along as cards, by its ids. */
+    send(id: string, wish: { items: string[]; text: string; key: string }): Promise<Talked>
+  }
   /** What “Next step” begins with. Changes nothing. */
   next(id: string): Promise<NextLook>
   /** Makes what the person pressed the button for. */
@@ -424,13 +605,21 @@ export interface Talks {
   change(
     id: string,
     change:
-      | { take_back: string }
+      | { take_back: string; mode?: string; model?: string; effort?: string }
       | { forget: string }
       | { works_on: string | null }
-      | { model: string | null }
-      | { mode: string }
+      | { model?: string | null; effort?: string; mode?: string }
       | { title: string },
   ): Promise<Talked>
+  /** Goes back to before this message of the person, with the files that its turns changed. */
+  goBack(id: string, before: string): Promise<Talked>
+  /** Undoes a going back, until the next message. */
+  undoBack(id: string, back: string): Promise<Talked>
+  /**
+   * Goes on in a second conversation, which it gives: from before this message, or else from now, and
+   * while a turn runs from before that turn. The same `key` makes one only once.
+   */
+  goAside(id: string, wish: { key: string; before?: string | undefined }): Promise<Talked>
   /** The person doesn’t want this tool, as its agent shows it now. */
   putAway(id: string, tool: string, revision: number): Promise<Talked>
   /** The workspace that this conversation makes or changes. These throw what went wrong. */
@@ -456,11 +645,13 @@ interface Core {
   post(path: string, body: unknown): Promise<unknown>
   /** Sends bytes as they are. */
   give(path: string, body: Blob, signal: AbortSignal): Promise<unknown>
+  /** An answer that goes on. */
+  follow(path: string, signal: AbortSignal): Promise<Response>
   picture(conversation: string, id: string): Promise<PictureData>
   pathOf(...parts: string[]): string
 }
 
-export function talksOf({ get, post, give, picture, pathOf }: Core): Talks {
+export function talksOf({ get, post, give, follow, picture, pathOf }: Core): Talks {
   async function change(path: string, body: unknown): Promise<Talked> {
     try {
       const { taken_back, ...conversation } = (await post(path, body)) as Conversation & {
@@ -475,6 +666,7 @@ export function talksOf({ get, post, give, picture, pathOf }: Core): Talks {
     }
   }
   const of = (id: string, what: string) => pathOf('conversations', id, what)
+  const inRepository = (id: string, what: string) => pathOf('conversations', id, 'repository', what)
   async function outcome<T>(path: string, body: unknown): Promise<Outcome<T>> {
     try {
       return { result: 'done', value: (await post(path, body)) as T }
@@ -488,11 +680,22 @@ export function talksOf({ get, post, give, picture, pathOf }: Core): Talks {
   return {
     engines: () => get('engines') as ReturnType<Talks['engines']>,
     engine: (name) => get(pathOf('engines', name)) as ReturnType<Talks['engine']>,
-    where(product, repository) {
-      const query = repository ? `?${new URLSearchParams({ repository })}` : ''
-      return get(pathOf('products', product, 'place') + query) as Promise<Where>
+    where(product, repository, from) {
+      const asked = new URLSearchParams({
+        ...(repository && { repository }),
+        ...(from && { from }),
+      }).toString()
+      const path = pathOf('products', product, 'place')
+      return get(asked ? `${path}?${asked}` : path) as Promise<Where>
     },
+    allowPreparing: (product, repository, content) =>
+      outcome(pathOf('products', product, 'prepare', 'allow'), { repository, content }),
+    withdrawPreparing: (product, repository) =>
+      outcome(pathOf('products', product, 'prepare', 'withdraw'), { repository }),
+    prepare: (id, without) => outcome(of(id, 'prepare'), { without }),
     flabPlace: () => get('flab-place') as Promise<Where>,
+    files: (where, text) =>
+      get(`files?${new URLSearchParams({ ...where, text })}`) as Promise<FoundFiles>,
     async along(things) {
       try {
         const made = (await post('along', { things })) as Omit<
@@ -509,7 +712,19 @@ export function talksOf({ get, post, give, picture, pathOf }: Core): Talks {
     all: () => get('conversations?sizes=true&limit=500') as ReturnType<Talks['all']>,
     one: (id) => (get(pathOf('conversations', id)) as Promise<Conversation>).catch(() => undefined),
     editors: () => get('editors') as Promise<EditorsHere>,
-    openInEditor: (id) => outcome(of(id, 'open-in-editor'), {}),
+    openInEditor: (id, editor) => outcome(of(id, 'open-in-editor'), { editor }),
+    terminals: (id) => get(of(id, 'terminals')) as Promise<TerminalsHere>,
+    openTerminal: (id, size) => outcome(of(id, 'terminals'), size),
+    typeInto: (terminal, data) => outcome(pathOf('terminals', terminal, 'input'), { data }),
+    sizeTerminal: (terminal, size) => outcome(pathOf('terminals', terminal, 'size'), size),
+    closeTerminal: (terminal) => outcome(pathOf('terminals', terminal, 'close'), {}),
+    async followTerminal(terminal, from, signal, onPiece) {
+      const attempt = new AbortController()
+      const path = `${pathOf('terminals', terminal, 'output')}?from=${from}`
+      const response = await follow(path, AbortSignal.any([signal, attempt.signal]))
+      if (!response.body) return
+      await readEvents(response.body, attempt, ({ data }) => data && onPiece(JSON.parse(data)))
+    },
     async isGone(id) {
       try {
         await get(pathOf('conversations', id))
@@ -535,13 +750,26 @@ export function talksOf({ get, post, give, picture, pathOf }: Core): Talks {
     // What is undefined isn't sent.
     begin: (talk) => change('conversations', talk),
     copy: (id) => get(of(id, 'copy')) as Promise<InCopy>,
+    outward: {
+      steps: async (id) => ((await get(of(id, 'repository'))) as { steps: GitStep[] }).steps,
+      look: (id, { branch, onlyHere }) =>
+        outcome(inRepository(id, 'look'), { branch, only_here: onlyHere }),
+      commit: (id, wish) => outcome(inRepository(id, 'commit'), wish),
+      push: (id, wish) => outcome(inRepository(id, 'push'), wish),
+      pullRequest: (id, wish) => outcome(inRepository(id, 'pull-request'), wish),
+      checks: (id, press) => outcome(inRepository(id, 'checks'), { press }),
+      send: (id, wish) => change(inRepository(id, 'send'), wish),
+    },
     next: (id) => get(of(id, 'next')) as Promise<NextLook>,
     make: (id, next) => outcome(of(id, 'next'), next),
     summarize: (id, key, note) => outcome(of(id, 'summary'), { key, note }),
     summary: (id, message) =>
       get(pathOf('conversations', id, 'summary', message)) as Promise<Summary>,
-    write: (id, text, key, along, pictures) =>
-      change(of(id, 'messages'), { text, key, along, pictures }),
+    write: (id, text, key, along, pictures, add) =>
+      change(of(id, 'messages'), { text, key, along, pictures, add }),
+    goBack: (id, before) => change(of(id, 'back'), { before }),
+    undoBack: (id, back) => change(pathOf('conversations', id, 'back', 'undo'), { back }),
+    goAside: (id, wish) => change(of(id, 'aside'), wish),
     async addPicture(name, bytes, signal) {
       try {
         const added = await give(`pictures?${new URLSearchParams({ name })}`, bytes, signal)
@@ -564,6 +792,7 @@ export function talksOf({ get, post, give, picture, pathOf }: Core): Talks {
     },
     answer: (id, request, answer) => change(of(id, 'answer'), { request, ...answer }),
     stop: (id, turn, send) => change(of(id, 'stop'), { turn, send }),
+    stopAgent: (id, agent) => change(of(id, 'stop-agent'), { agent }),
     change: (id, what) => change(of(id, 'change'), what),
     putAway: (id, tool, revision) => change(of(id, 'put-tool-away'), { tool, revision }),
     draft: (id) => get(of(id, 'workspace')) as Promise<DraftWorkspace>,
@@ -648,10 +877,25 @@ export const noTalks: Talks = {
   one: async () => undefined,
   editors: async () => ({ editors: [], usual: null, problem: null }),
   openInEditor: async () => ({ result: 'refused', reason }),
+  terminals: async () => ({ terminals: [], most: 0 }),
+  openTerminal: async () => ({ result: 'refused', reason }),
+  typeInto: async () => ({ result: 'refused', reason }),
+  sizeTerminal: async () => ({ result: 'refused', reason }),
+  closeTerminal: async () => ({ result: 'refused', reason }),
+  followTerminal: async () => {},
   isGone: async () => false,
   copyRemoval: async () => undefined,
   remove: async () => ({ result: 'refused', reason }),
   copy: async () => ({ files: 0, added: 0, removed: 0 }),
+  outward: {
+    steps: async () => [],
+    look: async () => ({ result: 'refused', reason }),
+    commit: async () => ({ result: 'refused', reason }),
+    push: async () => ({ result: 'refused', reason }),
+    pullRequest: async () => ({ result: 'refused', reason }),
+    checks: async () => ({ result: 'refused', reason }),
+    send: refused,
+  },
   next: async () => ({ title: '', text: '', answer: '', copy: null }),
   make: async () => ({ result: 'refused', reason }),
   summarize: async () => ({ result: 'refused', reason }),
@@ -661,17 +905,25 @@ export const noTalks: Talks = {
     things.every(({ kind }) => kind === 'flab/note')
       ? { result: 'done', cards: [], left_out: [] }
       : { result: 'refused', reason },
+  files: async () => ({ files: [], more: false }),
   write: refused,
   addPicture: async () => ({ result: 'refused', reason, again: false }),
   dropPicture: async () => {},
   picture: () => Promise.reject(new Error(reason)),
   answer: refused,
   stop: refused,
+  stopAgent: refused,
   change: refused,
   putAway: refused,
   draft: () => Promise.reject(new Error(reason)),
   changeDraft: () => Promise.reject(new Error(reason)),
   keepDraft: () => Promise.reject(new Error(reason)),
   takeBackDraft: () => Promise.reject(new Error(reason)),
+  goBack: refused,
+  undoBack: refused,
+  goAside: refused,
   press: async () => ({ result: 'refused', reason }),
+  allowPreparing: async () => ({ result: 'refused', reason }),
+  withdrawPreparing: async () => ({ result: 'refused', reason }),
+  prepare: async () => ({ result: 'refused', reason }),
 }

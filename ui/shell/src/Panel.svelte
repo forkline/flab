@@ -9,6 +9,8 @@ interface Props extends HTMLAttributes<HTMLElement> {
   heading?: string | undefined
   /** What the person has to know about all of it, such as that it's a preview. */
   tag?: string | undefined
+  /** What the color of the tag says. */
+  tone?: 'attention' | 'waits' | 'good' | 'bad' | undefined
   /** What it is about: the word for its kind, and which one. */
   subject?: { kind: string; word: string; name: string }
   buttons?: Snippet
@@ -24,6 +26,7 @@ let {
   title,
   heading,
   tag,
+  tone = 'attention',
   subject,
   buttons,
   before,
@@ -32,6 +35,7 @@ let {
   element = $bindable(),
   ...rest
 }: Props = $props()
+const tagId = $props.id()
 </script>
 
 <section bind:this={element} aria-label={title} {...rest}>
@@ -40,8 +44,14 @@ let {
   {:else}
     <header>
       {@render before?.()}
-      <h2 class="panel-title" title={heading}>{heading ?? title}</h2>
-      {#if tag}<span class="tag">{tag}</span>{/if}
+      <!-- Flab can bring the keyboard here. -->
+      <h2
+        class="panel-title"
+        title={heading}
+        tabindex="-1"
+        aria-describedby={tag ? tagId : undefined}>{heading ?? title}</h2
+      >
+      {#if tag}<span class="tag" id={tagId} data-tone={tone}>{tag}</span>{/if}
       {#if subject}
         <span class="subject" style:color={kindColor(subject.kind)}>
           <!-- The space is outside: at the end of an element, Svelte drops it. -->
@@ -107,6 +117,28 @@ let {
     font-weight: 700;
   }
 
+  .tag[data-tone='good'] {
+    background: var(--flab-good-fill);
+    color: var(--flab-good-text);
+  }
+
+  .tag[data-tone='bad'] {
+    background: var(--flab-bad-fill);
+    color: var(--flab-bad-text);
+  }
+
+  /* On a phone the title needs the room. What is in the panel says it too, and a screen reader hears it. */
+  @media (width < 760px) {
+    .tag:not([data-tone='attention']) {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      clip-path: inset(50%);
+    }
+  }
+
   /* The menu and the close button are in the corner. All else stands beside the title, and what the
      panel is about comes after it. */
   header > :global(:is(.menu, .close)) {
@@ -114,7 +146,8 @@ let {
     margin-left: auto;
   }
 
-  header > :global(:is(.menu ~ .close, .your-editor ~ .menu)) {
+  header
+    > :global(:is(.menu ~ .close, .your-changes ~ *, .your-editor ~ :is(.menu, .your-terminal), .your-terminal ~ .menu)) {
     margin-left: 0;
   }
 

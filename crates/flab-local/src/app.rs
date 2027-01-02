@@ -1,7 +1,7 @@
 //! The one desktop app of a data folder: its folder, its lock, and the socket that reaches it.
 //!
-//! The socket takes one message, "show this folder", and gives one answer. No secret goes through it,
-//! and there is nothing else that it can be asked for.
+//! The socket takes one message, "show this folder" or "show this conversation", and gives one answer.
+//! No secret goes through it, and there is nothing else that it can be asked for.
 
 use std::fs::{self, DirBuilder, File, TryLockError};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -11,7 +11,10 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::is_id;
 
 /// Longer than any path that the system takes, with every character escaped.
 const LONGEST: u64 = 64 * 1024;
@@ -28,8 +31,30 @@ const TO_ANSWER: Duration = Duration::from_secs(15);
 pub struct Wish {
     /// The full path of a folder. Without one, it is the window that has none.
     pub folder: Option<String>,
+    /// The id of a conversation that the window goes to. Nothing else fits in here, such as an address
+    /// or a path. An app from before an update doesn't know the word, so it is only there with one.
+    #[serde(
+        default,
+        deserialize_with = "an_id",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub conversation: Option<String>,
     /// What the desktop gave to whoever asks, so that the window may come to the front.
     pub token: Option<String>,
+}
+
+fn an_id<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
+    let id = Option::<String>::deserialize(from)?;
+    match id.as_deref().is_none_or(is_id) {
+        true => Ok(id),
+        false => Err(D::Error::custom("this isn't the id of a conversation")),
+    }
+}
+
+/// Where Flab's page shows a conversation, as what follows `#` in its address. There is none for
+/// what can't be an id, which could say anything in an address.
+pub fn place_of_conversation(id: &str) -> Option<String> {
+    is_id(id).then(|| format!("work/conversation/{id}"))
 }
 
 /// Where Flab's page is about a folder, as what follows `#` in its address. The page reads it with
@@ -357,10 +382,19 @@ mod tests {
         fs::metadata(path).unwrap().mode() & 0o777
     }
 
+    #[test]
+    fn only_an_id_is_part_of_an_address() {
+        let place = place_of_conversation("a-1_b").unwrap();
+        assert_eq!(place, "work/conversation/a-1_b");
+        for strange in ["", "x\"><img src=y>", "a/b", "..", "a b", &"x".repeat(65)] {
+            assert_eq!(place_of_conversation(strange), None, "{strange}");
+        }
+    }
+
     fn wish(folder: &str) -> Wish {
         Wish {
             folder: Some(folder.to_owned()),
-            token: None,
+            ..Wish::default()
         }
     }
 
@@ -370,6 +404,20 @@ mod tests {
             place_of("/home/you/a b/50%#ü"),
             "folder/%2Fhome%2Fyou%2Fa%20b%2F50%25%23%C3%BC"
         );
+    }
+
+    /// An app from before an update goes on, and it refuses words that it doesn't know.
+    #[test]
+    fn a_wish_without_a_conversation_has_no_word_about_one() {
+        let text = serde_json::to_string(&wish("/a")).unwrap();
+        assert_eq!(text, r#"{"folder":"/a","token":null}"#);
+        let wish = Wish {
+            conversation: Some("c-1".to_owned()),
+            ..Wish::default()
+        };
+        let text = serde_json::to_string(&wish).unwrap();
+        assert_eq!(text, r#"{"folder":null,"conversation":"c-1","token":null}"#);
+        assert_eq!(serde_json::from_str::<Wish>(&text).unwrap(), wish);
     }
 
     #[test]
@@ -426,6 +474,13 @@ mod tests {
             "nonsense\n",
             "{\"folder\": \"/a\", \"run\": \"ls\"}\n",
             "{\"folder\": \"/a\"",
+            "{\"conversation\": \"../c\"}\n",
+            "{\"conversation\": \"c%2Fd\"}\n",
+            "{\"conversation\": \"c/../../runs\"}\n",
+            "{\"conversation\": \"http://localhost:7373/#work\"}\n",
+            "{\"conversation\": \"\"}\n",
+            "{\"conversation\": [\"c\"]}\n",
+            "{\"conversation\": \"c\", \"place\": \"settings\"}\n",
             &long,
         ] {
             let mut stream = connect();

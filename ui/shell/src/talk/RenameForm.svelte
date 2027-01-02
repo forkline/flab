@@ -3,14 +3,14 @@
  * Gives a conversation a title of your own, or takes it away again. See
  * `docs/decisions/0061-a-conversation.md`.
  */
-import type { Conversation } from '@forkline/flab-tool'
+import type { ConversationSummary } from '@forkline/flab-tool'
 import { onDestroy, untrack } from 'svelte'
 import { visibly } from '../visibly.ts'
 import type { TalkServices } from './services.ts'
 
 interface Props {
   services: TalkServices
-  talk: Conversation
+  talk: Pick<ConversationSummary, 'ref' | 'title'>
   onClose(): void
 }
 

@@ -22,14 +22,26 @@ const messages = [
   'Shorten the invoice',
   'Compare the letters to customers in Lisbon with those of last spring, for May',
   'Compare the letters to customers in Lisbon with those of last spring, for June',
+  'מצא את ההערה על סוס הים',
+  '領収書についてのメモを全部読む',
 ]
 const long =
   'Find out why the invoice of a customer with three addresses names the oldest one, and what the other forms do then'
 const far = `${'I read the notes from the first page to the last one. '.repeat(6)}Only the walrus was missing there, and nobody had written down why.`
 const answer = 'I looked at all of it. The new rate counts from January, so older receipts stay.'
 
+/** Where the words stand at the end of a line in another script, or after a very long word. */
+const scripts = new Map([
+  [0, far],
+  [1, `${'Donaudampfschifffahrtsgesellschaft'.repeat(3)} walrus, and so on.`],
+  [10, 'קראתי את כל ההערות מהעמוד הראשון ועד האחרון ולא מצאתי בהן אלא את walrus אחד'],
+  [
+    11,
+    '昨日の会議で決まったことを全部もう一度確認してから次の仕事に進むことにしました、それは walrus です',
+  ],
+])
 const bench = await Bench.create({
-  talk: messages.map((_, at) => [{ say: at === 0 ? far : answer }]),
+  talk: messages.map((_, at) => [{ say: scripts.get(at) ?? answer }]),
 })
 const browser = await chromium.launch({ channel: 'chromium' })
 try {
@@ -136,6 +148,8 @@ async function take(theme: string, width: number) {
     await field.fill('rounding')
     await says('Looking')
     await shot('searching')
+    await says('Flab doesn’t answer')
+    await shot('no-answer')
   })
   await page.route('**/conversations/search*', (route) =>
     route.fulfill({ status: 500, json: { error: 'the disk is full' } }),

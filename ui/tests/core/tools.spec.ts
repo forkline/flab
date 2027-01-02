@@ -337,7 +337,13 @@ test('the Tools workspace says where each one is from and what it may do', async
   await expect(mine).toContainText('answer a run')
   await expect(mine).toContainText('tools/broken/extension.yaml:1')
   await expect(mine).toContainText('tools/bad name')
-  await expect(own.getByRole('listitem')).toHaveCount(23)
+  await expect(own.getByRole('listitem')).toHaveCount(25)
+  // The queue reads the conversations, and may nothing else.
+  const queue = own
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name: 'Queue', exact: true }) })
+  await expect(queue.getByRole('term')).toHaveText(['Folder', 'Reads'])
+  await expect(queue.getByRole('definition')).toHaveText(['queue', 'Conversation, Repository'])
   await expect(own).toContainText(
     'answer a run; cancel a run, after Flab asks you; go on with a run',
   )

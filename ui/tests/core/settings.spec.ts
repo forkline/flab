@@ -7,7 +7,17 @@ import { expectReadable, fits, forMouse, lowControls, sticksOut } from '../look.
 import { type Bench, expect, test } from './base.ts'
 import { goTo } from './forms.ts'
 import { withModels } from './setup-states.ts'
-import { choice, click, field, menu, openChoice, openTalk, openWhere, strip } from './talking.ts'
+import {
+  choice,
+  click,
+  field,
+  menu,
+  modeButton,
+  openChoice,
+  openTalk,
+  openWhere,
+  silent,
+} from './talking.ts'
 
 const file = (bench: Bench) => JSON.parse(readFileSync(join(bench.data, 'settings.json'), 'utf8'))
 
@@ -199,23 +209,29 @@ test('a new conversation can take another model of its engine', async ({ page, c
   await bench.serve()
   await page.setViewportSize({ width: 390, height: 844 })
   await openTalk(page, bench)
-  // A product with a long name makes nothing wider than the panel.
+  // A product with a long name makes nothing wider: not the list, which lies over the page, and not
+  // the page. The list is whole in the window.
   const about = await openWhere(page, 'About')
-  const long = about.getByRole('radio', { name: LONG })
-  await expect(long).toBeVisible()
-  const outer = await strip(page).boundingBox()
-  const box = await long.locator('xpath=ancestor::label').boundingBox()
-  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThan((outer?.x ?? 0) + (outer?.width ?? 0))
+  await expect(about.getByRole('radio', { name: LONG })).toBeVisible()
+  expect(await about.evaluate((list) => list.scrollWidth - list.clientWidth)).toBe(0)
+  const box = await about.boundingBox()
+  expect(box?.x).toBeGreaterThanOrEqual(0)
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390)
+  const wider = () => document.documentElement.scrollWidth - innerWidth
+  expect(await page.evaluate(wider)).toBeLessThanOrEqual(0)
   await page.keyboard.press('Escape')
   await expect(about).toHaveCount(0)
   await expect(choice(page)).toHaveText('Engine and model: OpenCode · openai/small')
+  await expect(modeButton(page)).toHaveText('Mode: Mode not known yet')
   await openChoice(page)
   await menu(page).getByRole('button', { name: 'Ask OpenCode for its models' }).click()
   await expect(choice(page)).toHaveText('Engine and model: OpenCode · OpenAI Small')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
   const model = menu(page).getByRole('combobox', { name: 'Model' })
   await model.fill('anthropic large')
   await model.press('Enter')
   await expect(choice(page)).toHaveText('Engine and model: OpenCode · Anthropic Large')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
   await field(page).fill('Good morning')
   await click(page, 'Send')
   await expect
@@ -264,6 +280,16 @@ test('when an engine ends, and the daily file', async ({ page, create }) => {
   await minutes.selectOption('10 minutes')
   await expect.poll(() => file(bench).idle_minutes).toBeUndefined()
 
+  // On unless somebody takes the tick out, and then the file says so.
+  const lists = page.getByRole('checkbox', { name: 'Agents keep a list of tasks' })
+  await expect(lists).toBeChecked()
+  await lists.uncheck()
+  await expect.poll(() => file(bench).task_lists).toBe(false)
+  await expect(lists).not.toBeChecked()
+  await setting(page, 'Agents keep a list of tasks').getByRole('button', { name: /^Undo/ }).click()
+  await expect(lists).toBeChecked()
+  expect(file(bench).task_lists).toBeUndefined()
+
   await goTo(page, 'settings/day')
   const daily = setting(page, 'Daily file')
   const path = daily.getByRole('textbox')
@@ -307,6 +333,7 @@ const PARTS = [
   'Connections',
   'Your day',
   'Flab repository',
+  'Keys',
 ] as const
 
 for (const colorScheme of ['light', 'dark'] as const) {

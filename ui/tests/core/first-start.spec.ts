@@ -199,7 +199,9 @@ test('empty places say what belongs there, and one button fills them', async ({ 
   await expect(tool(page, 'Needs you').getByRole('button')).toHaveCount(0)
 
   await command(page, 'Go to Work')
-  await expect(strip(page).getByRole('heading', { name: 'What should be done?' })).toBeVisible()
+  await expect(
+    strip(page).getByRole('heading', { name: 'What should be done in shop?' }),
+  ).toBeVisible()
   await expect(strip(page).getByRole('button', { name: look })).toBeVisible()
   await command(page, 'Open Work items')
   await expect(items(page).getByText('No work items yet.')).toBeVisible()
@@ -230,7 +232,9 @@ const holdBack = (page: Page) =>
           if (asks && keyboard === 'before') return setTimeout(() => hear.call(this, event), 30)
           hear.call(this, event)
           if (!asks || keyboard !== 'late') return
-          const frame = document.querySelector<HTMLElement>('iframe[title="Now"]')
+          const frame = [...document.querySelectorAll('.framed')]
+            .map((place) => place.shadowRoot?.querySelector<HTMLElement>('iframe[title="Now"]'))
+            .find((one) => one)
           setTimeout(() => frame?.focus(), 30)
         })
       },
@@ -247,7 +251,8 @@ test('a tool’s form opens also when the keyboard arrives after the message', a
   await bench.openToday(page)
   const now = tool(page, 'Now').getByRole('button', { name: 'New work item' })
   await expect(now).toBeVisible()
-  // Neither of these gives the tool the keyboard.
+  // Neither of these gives the tool the keyboard. A key that a script makes up asks for nothing:
+  // only a person’s press counts for Flab’s keys.
   const press = () => now.evaluate((element: HTMLElement) => element.click())
   const keys = () =>
     now.evaluate((element) => {
@@ -263,13 +268,10 @@ test('a tool’s form opens also when the keyboard arrives after the message', a
   await expect(dialog).toHaveCount(0)
 
   await page.evaluate(() => (document.body.dataset.keyboard = 'late'))
-  for (const ask of [keys, press]) {
-    await ask()
-    await expect(dialog).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(dialog).toHaveCount(0)
-    await page.evaluate(() => (document.activeElement as HTMLElement).blur())
-  }
+  await press()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
 })
 
 test('a press in a tool right after typing opens its form', async ({ page, create }) => {
@@ -353,7 +355,7 @@ test('before the first conversation, all of the offer is seen on a phone', async
   await page.setViewportSize({ width: 390, height: 800 })
   await openTalk(page, bench)
   for (const part of [
-    strip(page).getByRole('heading', { name: 'What should be done?' }),
+    strip(page).getByRole('heading', { name: 'What should be done in shop?' }),
     strip(page).getByText('An agent works on it, in a copy of your files.'),
     press(page, look),
     field(page),
@@ -361,16 +363,11 @@ test('before the first conversation, all of the offer is seen on a phone', async
   ]) {
     await expect(part).toBeInViewport({ ratio: 1 })
   }
-  // Nothing of the offer is cut by what scrolls around it.
-  await expect(async () => {
-    const hidden = await strip(page)
-      .getByText('An agent works on it, in a copy of your files.')
-      .evaluate((hint) => {
-        const box = hint.closest('.above')?.getBoundingClientRect()
-        return hint.getBoundingClientRect().bottom - (box?.bottom ?? 0)
-      })
-    expect(hidden).toBeLessThanOrEqual(0)
-  }).toPass()
+  // The offer is below the field, so that the field stays when the offer goes.
+  const before = await field(page).boundingBox()
+  await field(page).fill('Hello')
+  await expect(press(page, look)).toHaveCount(0)
+  expect((await field(page).boundingBox())?.y).toBeCloseTo(before?.y ?? 0, 0)
   // One heading is enough.
   await expect(strip(page).getByRole('heading')).toHaveCount(1)
 })

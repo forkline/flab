@@ -5,7 +5,7 @@
 
 /** Beyond this many pairs of lines, everything that differs is shown as removed and added. */
 const most = 4_000_000
-const around = 3
+const usual = 3
 
 type Line = [sign: ' ' | '+' | '-', text: string]
 
@@ -63,8 +63,16 @@ export function patchOf(before: string, after: string, name = 'text') {
   return hunks.length === 0 ? '' : [`diff --git a/${name} b/${name}`, ...hunks].join('\n')
 }
 
-/** Each place that differs, as `git diff` shows it below the name of a file. `write` is for a line. */
-export function hunksOf(before: string[], after: string[], write = (line: string) => line) {
+/**
+ * Each place that differs, as `git diff` shows it below the name of a file. `write` is for a line, and
+ * `around` is how many lines that stay the same stand beside each change.
+ */
+export function hunksOf(
+  before: string[],
+  after: string[],
+  write = (line: string) => line,
+  around = usual,
+) {
   const lines = compare(before, after)
   const hunks: string[] = []
   let at = 0

@@ -6,10 +6,10 @@ use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use flab_runner::talk::{self, Changes, Long, Place};
+use flab_runner::talk::{self, Changes, Long, Place, What};
 use serde_json::json;
 
 use crate::agents::status;
@@ -609,7 +609,9 @@ fn the_repositorys_own_list_of_ignored_files_counts_from_the_start() {
 
 #[test]
 fn flabs_own_data_inside_the_repository_is_left_out() {
-    let bench = Bench::new();
+    let mut bench = Bench::new();
+    // A repository that contains the home folder gets no tree at all.
+    bench.move_home_away();
     let all = bench.path("");
     let mut git = bench.command("git");
     git.current_dir(&all).args(["init", "--quiet"]);
@@ -840,4 +842,220 @@ fn a_linked_folder_and_an_odd_name_are_kept_as_what_they_are() {
     let kept = kept(&chat);
     assert!(kept.contains("odd\n"));
     assert!(!kept.contains("TOP SECRET"));
+}
+
+/// A repository at `path` with one committed file, and with `files` beside it that aren't.
+fn repository_at(bench: &Bench, path: &Path, files: &[(&str, &str)]) {
+    fs::create_dir_all(path).unwrap();
+    let git = |args: &[&str]| {
+        let mut git = bench.command("git");
+        assert!(git.current_dir(path).args(args).status().unwrap().success());
+    };
+    fs::write(path.join("committed.txt"), "one\n").unwrap();
+    git(&["init", "--quiet"]);
+    git(&["add", "committed.txt"]);
+    git(&["commit", "--quiet", "--message=First"]);
+    for (name, text) in files {
+        let file = path.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+}
+
+#[test]
+fn the_home_folder_and_one_that_contains_it_get_no_tree() {
+    // The home folder of the runner is `home` in the bench.
+    for (repository, link) in [("home", None), ("", None), ("real-home", Some("home"))] {
+        let bench = Bench::new();
+        let top = bench.path(repository);
+        repository_at(&bench, &top, &[("diary.txt", "TOP SECRET\n")]);
+        if let Some(link) = link {
+            symlink(&top, bench.path(link)).unwrap();
+        }
+        let place = folder_at(top.clone());
+        let chat = chat(bench, place, &json!([[{"run": "echo a > a.txt"}]]));
+        turn(&chat, "First");
+
+        assert!(chat.bench.events_of("tree.kept").is_empty(), "{repository}");
+        for turn in [Some(1), None] {
+            let missing = changes(&chat, turn).missing.unwrap();
+            assert!(missing.contains("your home folder"), "{missing}");
+        }
+        let trees = chat.dir().join("trees.git");
+        assert!(!trees.exists() || !kept(&chat).contains("TOP SECRET"));
+        assert!(top.join("a.txt").exists(), "the turn goes on as usual");
+    }
+}
+
+#[test]
+fn files_with_private_names_are_neither_kept_nor_shown() {
+    let bench = Bench::new();
+    let repository = bench.repository();
+    // One that was committed, and changes.
+    fs::write(repository.join("server.pem"), "SECRET committed\n").unwrap();
+    bench.git(&["add", "server.pem"]);
+    bench.git(&["commit", "--quiet", "--message=Key"]);
+    fs::write(repository.join(".env"), "SECRET=environment\n").unwrap();
+    let place = folder(&bench);
+    let script = json!([
+        [{"run": "cp .env .env.local; mkdir deploy; cp .env deploy/credentials; \
+                  echo 'SECRET netrc' > .netrc; echo 'SECRET pgpass' > .pgpass; \
+                  echo 'SECRET key' > id_ed25519; echo 'SECRET changed' > server.pem; \
+                  echo 'NAME=' > .env.example; echo 'NAME=' > .env.sample"}],
+        [{"run": "echo 'SECRET again' > .env.local; echo b > b.txt"}],
+    ]);
+    let chat = chat(bench, place, &script);
+    turn(&chat, "First");
+    turn(&chat, "Second");
+
+    assert!(!kept(&chat).contains("SECRET"), "{}", kept(&chat));
+    let first = changes(&chat, Some(1));
+    let shown: Vec<_> = first.files.iter().filter(|file| !file.not_shown).collect();
+    let shown: Vec<_> = shown.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(shown, [".env.example", ".env.sample"]);
+    assert!(!patch(&chat, &first).contains("SECRET"));
+    let note = first
+        .notes
+        .iter()
+        .find(|note| note.contains("private"))
+        .unwrap();
+    for name in [
+        ".env",
+        ".env.local",
+        ".netrc",
+        ".pgpass",
+        "deploy/credentials",
+        "id_ed25519",
+        "server.pem",
+    ] {
+        assert!(note.contains(name), "{name}: {note}");
+    }
+    assert!(!note.contains("example"), "{note}");
+    let second = changes(&chat, Some(2));
+    assert_eq!(named(&second), ["changed .env.local", "added b.txt"]);
+    assert!(second.files[0].not_shown);
+    assert!(!patch(&chat, &changes(&chat, None)).contains("SECRET"));
+}
+
+#[test]
+fn a_private_copy_keeps_and_shows_no_private_file_either() {
+    let bench = Bench::new();
+    let repository = bench.repository();
+    fs::write(repository.join("server.pem"), "SECRET committed\n").unwrap();
+    bench.git(&["add", "server.pem"]);
+    bench.git(&["commit", "--quiet", "--message=Key"]);
+    let place = Place::Copy {
+        repository,
+        commit: bench.ask_git(&["rev-parse", "HEAD"]),
+        taken: Vec::new(),
+        included: Vec::new(),
+    };
+    let script = json!([[
+        {"run": "echo 'SECRET changed' > server.pem; echo 'SECRET new' > .env; echo a > a.txt"},
+    ]]);
+    let chat = chat(bench, place, &script);
+    turn(&chat, "First");
+
+    assert!(!kept(&chat).contains("SECRET"), "{}", kept(&chat));
+    for turn in [Some(1), None] {
+        let changes = changes(&chat, turn);
+        assert_eq!(
+            named(&changes),
+            ["added .env", "added a.txt", "changed server.pem"]
+        );
+        assert!(changes.files[0].not_shown && changes.files[2].not_shown);
+        assert!(!patch(&chat, &changes).contains("SECRET"));
+    }
+}
+
+/// Starts a runner whose Git waits with the next tree for as long as `held` is there, once `hold`
+/// was: after it read the files, and before it writes the tree down.
+fn held_runner(chat: &Chat) -> Child {
+    let tools = chat.bench.path("tools");
+    fs::create_dir_all(&tools).unwrap();
+    let path = std::env::var_os("PATH").unwrap();
+    let mut all = std::env::split_paths(&path).map(|folder| folder.join("git"));
+    let git = all.find(|git| git.is_file()).unwrap();
+    let script = format!(
+        "#!/bin/sh\ncase \" $* \" in *\" write-tree \"*)\n  if mv '{hold}' '{held}' 2>/dev/null; \
+         then\n    while [ -e '{held}' ]; do sleep 0.02; done\n  fi;;\nesac\nexec '{git}' \"$@\"\n",
+        hold = chat.bench.path("hold").display(),
+        held = chat.bench.path("held").display(),
+        git = git.display(),
+    );
+    fs::write(tools.join("git"), script).unwrap();
+    fs::set_permissions(tools.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+    let path = [tools].into_iter().chain(std::env::split_paths(&path));
+    let mut command = chat.bench.command(env!("CARGO_BIN_EXE_flab-runner"));
+    command.arg("talk").arg(chat.dir()).args(["--idle", "0.1"]);
+    command.env("PATH", std::env::join_paths(path).unwrap());
+    command.stdout(Stdio::piped()).spawn().unwrap()
+}
+
+/// What `shared.txt` was in the latest tree that was kept for just before a turn.
+fn shared_before(chat: &Chat, turn: u32) -> String {
+    let moment = json!({"turn": turn, "moment": "before"});
+    let kept = chat.bench.events_of("tree.kept");
+    let mut before = kept.iter().rev().filter(|one| {
+        let moments = one["moments"].as_array().unwrap();
+        moments.contains(&moment)
+    });
+    let tree = before.next().unwrap()["tree"].as_str().unwrap();
+    let shown = Command::new("git")
+        .arg("--git-dir")
+        .arg(chat.dir().join("trees.git"))
+        .args(["cat-file", "-p", &format!("{tree}:shared.txt")])
+        .output()
+        .unwrap();
+    String::from_utf8(shown.stdout).unwrap()
+}
+
+#[test]
+fn what_a_person_writes_before_a_message_is_in_the_tree_before_it() {
+    // While the tree of the end of a turn is being taken, and while the one for a message is,
+    // which is then taken back.
+    for taken_back in [false, true] {
+        let first = "printf 'agent\\n' > shared.txt";
+        let second = "echo again >> shared.txt";
+        let bench = Bench::new();
+        // In the first case the agent arms it, so the tree of the end of its turn waits.
+        let arm = match taken_back {
+            true => first.to_owned(),
+            false => format!("{first}; touch '{}'", bench.path("hold").display()),
+        };
+        let script = json!([[{"run": arm}], [{"run": second}]]);
+        let chat = chat(bench, Place::Empty, &script);
+        let (hold, held) = (chat.bench.path("hold"), chat.bench.path("held"));
+        let shared = chat.dir().join("files/shared.txt");
+        chat.say("First");
+        let runner = if taken_back {
+            report(chat.runner("0.1"));
+            // Something new, so that the tree for the message has to be written.
+            fs::write(chat.dir().join("files/other.txt"), "new\n").unwrap();
+            fs::write(&hold, "").unwrap();
+            let message = chat.say("Never sent");
+            let runner = held_runner(&chat);
+            wait_until("the held tree", || held.exists());
+            chat.try_say(What::TakeBack { message }).unwrap();
+            runner
+        } else {
+            let runner = held_runner(&chat);
+            wait_until("the held tree", || held.exists());
+            runner
+        };
+        fs::write(&shared, "agent\nperson\n").unwrap();
+        chat.say("Second");
+        // The runner has seen the message once it has seen this, which was written after it.
+        chat.stop();
+        chat.wait_for_event("stopped", 1);
+        fs::remove_file(&held).unwrap();
+        let report = report(runner);
+        assert_eq!(report["state"], "ready", "{report:#}");
+
+        assert_eq!(shared_before(&chat, 2), "agent\nperson\n", "{taken_back}");
+        let second = changes(&chat, Some(2));
+        let shown = patch(&chat, &second);
+        assert!(!shown.contains("+person"), "{taken_back}: {shown}");
+        assert!(shown.contains("+again"), "{taken_back}: {shown}");
+    }
 }

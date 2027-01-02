@@ -43,7 +43,7 @@ test('one line in the middle of a file has its real number, and its path stands 
   expect(asked.parts).toEqual([{ label: 'File', text: 'src/receipt.ts' }])
   expect(asked.says).toEqual([])
   expect(asked.notes).toBeUndefined()
-  expect(asked.changes[0]?.patch).toContain('@@ -38,7 +38,7 @@')
+  expect(asked.changes[0]?.patch).toContain('@@ -40,3 +40,3 @@')
   expect(asked.changes[0]?.patch).not.toContain('No line break')
   expect(asked.changes[0]?.isPart).toBeUndefined()
 })
@@ -54,8 +54,8 @@ test('every place that changes is there with its own number, and it is said in w
   const asked = edit(file, file.replaceAll('line 1', 'row 1'), input, { ...inFile, notes }, whole)
   expect(asked.notes).toEqual(notes)
   expect(asked.changes[0]?.patch.match(/^@@.*$/gm)).toEqual([
-    '@@ -1,4 +1,4 @@',
-    '@@ -7,16 +7,16 @@',
+    '@@ -1,2 +1,2 @@',
+    '@@ -9,12 +9,12 @@',
   ])
   expect(JSON.stringify(asked)).not.toContain('replace_all')
 })

@@ -5,6 +5,8 @@ import { expect, test } from '@playwright/test'
 import type { Attended } from '../shell/src/api.ts'
 import { createOpened, type Looked, mostOpened } from '../shell/src/opened.ts'
 import {
+  areOneOnly,
+  asBefore,
   atTime,
   choices,
   copyWords,
@@ -101,9 +103,7 @@ test('what is put off comes back at its time, or when something new comes', () =
   const then = now + 61 * minute
   const rows = at([one('a')], known, { opened }, then).get('New')
   expect(rows).toHaveLength(1)
-  expect(rows?.[0] && lineOf(rows[0], () => 'Claude Code', then)).toBe(
-    'Put off until 16:00 · Claude Code',
-  )
+  expect(rows?.[0] && lineOf(rows[0], then)).toBe('Put off until 16:00')
   expect(nextBack(known, then)).toBeUndefined()
   // It is above what came before that time, and below what came after it.
   const three = [one('a'), one('b', { since: iso(-59) }), one('c', { since: iso(-61) })]
@@ -164,17 +164,17 @@ test('a row says its state, its engine and its product, with what matters first'
     looked: Partial<Looked> = {},
   ) => {
     const [row] = [...at([one('a', more)], { a: known }, looked).values()].flat()
-    return row && lineOf(row, () => 'Claude Code', now)
+    return row && lineOf(row, now)
   }
-  expect(line({ state: 'asking', product: 'shop' })).toBe('Asks you · Claude Code · shop')
-  expect(line({ failed: 'no model', product: 'shop' })).toBe('Failed · Claude Code · shop')
-  expect(line({ held: 'no engine' })).toBe('Your message wasn’t sent · Claude Code')
-  expect(line({ repository: ['example.com/acme/shop'] })).toBe('New · Claude Code · acme/shop')
-  expect(line({ product: 'shop\u202e' })).toBe('New · Claude Code · shop⟨202E⟩')
+  expect(line({ state: 'asking', product: 'shop' })).toBe('Asks you · shop')
+  expect(line({ failed: 'no model', product: 'shop' })).toBe('Failed · shop')
+  expect(line({ held: 'no engine' })).toBe('Your message wasn’t sent')
+  expect(line({ repository: ['example.com/acme/shop'] })).toBe('New · acme/shop')
+  expect(line({ product: 'shop\u202e' })).toBe('New · shop⟨202E⟩')
   const later = { later: { seen: 5, until: iso(-60) } } as Attended
-  expect(line({}, later, { opened: { a: iso(1) } })).toBe('Until 16:00 · Claude Code')
+  expect(line({}, later, { opened: { a: iso(1) } })).toBe('Until 16:00')
   // One that was put off unread is still new, which its mark says too.
-  expect(line({}, later)).toBe('Until 16:00 · New · Claude Code')
+  expect(line({}, later)).toBe('Until 16:00 · New')
 })
 
 const day = (date: number, hour: number) => new Date(2026, 11, date, hour).getTime()
@@ -217,4 +217,27 @@ test('one line says what goes with a private copy, and when Flab can’t say', (
   })
   expect(copyWords({ size: 1, copy: { ...copy, unsure: 'too many' } } as never).unsure).toBe(true)
   expect(copyWords({ size: 1 } as never).unsure).toBe(true)
+})
+
+test('what is the same in every row is in none', () => {
+  const [a, b] = [one('a', { product: 'shop' }), one('b', { product: 'shop' })]
+  expect(areOneOnly([a, b])).toBe(true)
+  expect(areOneOnly([a, one('b', { product: 'site' })])).toBe(false)
+  const [row] = at([a], {}, { opened: { a: iso(1) } }).get('Earlier') ?? []
+  if (!row) throw new Error("The row isn't there")
+  expect(lineOf(row, now)).toBe('shop')
+  expect(lineOf(row, now, true)).toBe('')
+  expect(lineOf(row, now, true, true)).toBe('Draft')
+})
+
+test('rows that are held stay where they were, and say what is known now', () => {
+  const looked = { opened: { a: iso(1), b: iso(1) } }
+  const was = at([one('a'), one('b')], {}, looked)
+  const asks = one('b', { state: 'asking' })
+  const is = at([one('a'), asks, one('c')], {}, looked)
+  const held = asBefore(is, was)
+  expect(held.get('Earlier')?.map(({ one }) => one)).toEqual([one('a'), asks])
+  // The one that came and the one that went wait.
+  expect(held.get('New')).toEqual([])
+  expect(asBefore(at([one('b')], {}, looked), was).get('Earlier')).toHaveLength(1)
 })

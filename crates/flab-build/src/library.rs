@@ -53,11 +53,15 @@ impl Library {
             Self::BuiltIn(files) => files.iter().for_each(|(path, bytes)| add(path, bytes)),
             Self::Folder(folder) => {
                 let mut paths = vec!["base.css".to_owned(), MARKED.to_owned()];
-                for part in ["src", "src/blocks"] {
-                    for entry in fs::read_dir(folder.join(part))? {
+                let mut parts = vec!["src".to_owned()];
+                while let Some(part) = parts.pop() {
+                    for entry in fs::read_dir(folder.join(&part))? {
                         let entry = entry?;
-                        if entry.file_type()?.is_file() {
-                            paths.push(format!("{part}/{}", entry.file_name().to_string_lossy()));
+                        let path = format!("{part}/{}", entry.file_name().to_string_lossy());
+                        match entry.file_type()? {
+                            kind if kind.is_dir() => parts.push(path),
+                            kind if kind.is_file() => paths.push(path),
+                            _ => {}
                         }
                     }
                 }

@@ -10,13 +10,16 @@ import {
   chooseAbout,
   chooseEngine,
   menu,
+  modeButton,
   more,
   openChoice,
   openTalk,
   openWhere,
   press,
+  silent,
   strip,
   talk,
+  wordsOf,
   write,
 } from './talking.ts'
 import { parts } from './today.ts'
@@ -39,7 +42,7 @@ const denied = (page: Page, title: string) =>
 // then finds no Flab any more.
 test.afterEach(async ({ page }) => await page.unrouteAll({ behavior: 'ignoreErrors' }))
 
-test('an engine that can’t be used says why as soon as the list is open', async ({
+test('an engine that can’t be used says so as soon as the list is open, and why on a press', async ({
   page,
   create,
 }) => {
@@ -61,8 +64,21 @@ test('an engine that can’t be used says why as soon as the list is open', asyn
   )
   await expect(engineOf(page, 'OpenCode')).toBeEnabled()
   await expect(engineOf(page, 'OpenCode')).toHaveAccessibleDescription('')
-  for (const why of ['Flab can’t find its program', 'Nobody is signed in.'])
-    await expect(menu(page).getByText(why)).toBeInViewport({ ratio: 1 })
+  // One line for each, with only what is wrong, and the rest is one press away.
+  for (const [what, why] of [
+    ['Not installed', 'Flab can’t find its program'],
+    ['Not signed in', 'Nobody is signed in.'],
+  ] as const) {
+    const more = menu(page).getByRole('button', { name: `${what}: ` })
+    await expect(more).toHaveText(what)
+    const wide = () =>
+      menu(page)
+        .getByText(why)
+        .evaluate((it) => it.getBoundingClientRect().width)
+    expect(await wide()).toBeLessThan(2)
+    await more.click()
+    await expect.poll(wide).toBeGreaterThan(100)
+  }
 
   // Somebody can sign in later, so it can be chosen, as before.
   await engineOf(page, 'Claude Code').check()
@@ -102,7 +118,7 @@ test('one press more says what an engine can’t do, also with the keyboard and 
 
   await chooseEngine(page, 'Claude Code')
   await write(page, 'Hello')
-  await expect(talk(page).getByRole('article', { name: /^Answer/ })).toHaveText('Done.')
+  await expect(wordsOf(talk(page).getByRole('article', { name: /^Answer/ }))).toHaveText('Done.')
   await openChoice(page)
   await expect(menu(page).getByRole('radio')).toHaveCount(0)
   await denied(page, 'Claude Code').click()
@@ -217,9 +233,11 @@ test('a harness that the page has never heard of has all of it', async ({ page, 
     .getByRole('option', { name: /^Local Large/ })
     .click()
   await expect(choice(page)).toHaveText('Engine and model: Third Engine · Local Large')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
   await write(page, 'Good morning')
-  await expect(talk(page).getByRole('article', { name: /^Answer/ })).toHaveText('Hello.')
+  await expect(wordsOf(talk(page).getByRole('article', { name: /^Answer/ }))).toHaveText('Hello.')
   await expect(choice(page)).toHaveText('Engine and model: Third Engine · Local Large')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
 })
 
 test('a harness that the page has never heard of is named where a run is started, and in Settings', async ({
@@ -270,7 +288,7 @@ test('it is named in “Next step”, at the end of the day and in your Flab rep
 
   await chooseAbout(page, /^shop/)
   await write(page, 'Good morning')
-  await expect(talk(page).getByRole('article', { name: /^Answer/ })).toHaveText('Hello.')
+  await expect(wordsOf(talk(page).getByRole('article', { name: /^Answer/ }))).toHaveText('Hello.')
   await more(page, 'Next step…')
   const next = page.getByRole('dialog', { name: 'Next step' })
   await next.getByRole('radio', { name: 'A run of a factory' }).check()
@@ -312,7 +330,8 @@ test('all that is said of the engines can be got to in a low window', async ({ p
       menu(page).getByRole('combobox', { name: 'Model' }),
       menu(page).getByRole('button', { name: /for its models$/ }),
     ]) {
-      await part.scrollIntoViewIfNeeded()
+      // To the middle: at an edge, half a pixel of a line can stay behind it, which nobody sees.
+      await part.evaluate((one) => one.scrollIntoView({ block: 'center' }))
       await expect(part).toBeInViewport({ ratio: 1 })
     }
     // Nothing is wider than the list.

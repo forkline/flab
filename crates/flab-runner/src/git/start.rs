@@ -32,11 +32,7 @@ pub const REASON: &str = "flab";
 /// It reads the settings of the repository that it finds from `dir`, so this is only for a folder
 /// that Flab made. For others, there are [`super::Place`] and [`outside`].
 pub(super) fn git(dir: &Path) -> Command {
-    let mut command = Command::new("git");
-    command.current_dir(dir).env("PWD", dir);
-    for name in process::GIT_VARIABLES {
-        command.env_remove(name);
-    }
+    let mut command = bare(dir);
     for setting in [
         "core.hooksPath=/dev/null",
         "core.fsmonitor=false",
@@ -56,6 +52,39 @@ pub(super) fn git(dir: &Path) -> Command {
         .env("GIT_ALLOW_PROTOCOL", "")
         .envs(LOGGED)
         .stdin(Stdio::null());
+    command
+}
+
+/// Git in a folder, with nothing decided about it yet.
+fn bare(dir: &Path) -> Command {
+    let mut command = Command::new("git");
+    command.current_dir(dir).env("PWD", dir);
+    for name in process::GIT_VARIABLES {
+        command.env_remove(name);
+    }
+    command.stdin(Stdio::null());
+    command
+}
+
+/// Git as the person's own `git` works in this folder: with their settings and those of the
+/// repository, their hooks, their signing and their name. Nothing asks them anything.
+///
+/// Only for what a person pressed on Flab's page to commit or to push, and for questions about what
+/// that press would do that start nothing. See
+/// `docs/decisions/0055-where-a-conversation-works.md#out-of-your-computer`.
+pub(super) fn as_the_person(dir: &Path) -> Command {
+    let mut command = bare(dir);
+    command
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never")
+        // SSH asks their program for passwords, if they have one, and never a terminal. Without
+        // one it fails at once.
+        .env("SSH_ASKPASS_REQUIRE", "force")
+        // GnuPG would ask on the terminal that `flab serve` was started in.
+        .env_remove("GPG_TTY");
+    if std::env::var_os("SSH_ASKPASS").is_none_or(|program| program.is_empty()) {
+        command.env("SSH_ASKPASS", "false");
+    }
     command
 }
 
@@ -210,7 +239,7 @@ pub(super) async fn printed_within(
 /// Gives a command a list of names, each with a zero after it, and returns what it prints.
 pub(super) async fn fed(
     command: impl Into<tokio::process::Command>,
-    names: &[String],
+    names: &[impl AsRef<[u8]>],
     good: &[i32],
 ) -> Result<Vec<u8>> {
     use tokio::io::AsyncWriteExt;
@@ -224,7 +253,7 @@ pub(super) async fn fed(
     let mut stdin = child.stdin.take().expect("it was piped");
     let write = async move {
         for name in names {
-            stdin.write_all(name.as_bytes()).await?;
+            stdin.write_all(name.as_ref()).await?;
             stdin.write_all(b"\0").await?;
         }
         stdin.shutdown().await
@@ -435,7 +464,13 @@ mod tests {
             let text = fs::read_to_string(&file).unwrap();
             let text = without_tests(&text);
             let in_git = name.starts_with("flab-runner/src/git");
-            for function in ["git(", "outside(", "in_a_new(", "in_the_persons_name("] {
+            for function in [
+                "git(",
+                "outside(",
+                "in_a_new(",
+                "in_the_persons_name(",
+                "as_the_person(",
+            ] {
                 // Others have a function with this name, which takes one of these.
                 if function == "git(" && !in_git {
                     continue;
@@ -462,7 +497,9 @@ mod tests {
                 "flab-runner/src/git.rs outside( 1",
                 // With the run's private repository, and its settings as Flab made them.
                 "flab-runner/src/git/checkout.rs git( 2",
-                "flab-runner/src/git/elsewhere.rs outside( 4",
+                "flab-runner/src/git/elsewhere.rs outside( 5",
+                // What a person pressed to commit and to push.
+                "flab-runner/src/git/outward.rs as_the_person( 1",
                 "flab-runner/src/git/own.rs git( 1",
                 "flab-runner/src/git/start.rs git( 2",
                 "flab-runner/src/git/strange.rs in_a_new( 1",

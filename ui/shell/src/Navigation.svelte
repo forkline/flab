@@ -1,11 +1,15 @@
 <script lang="ts">
 import Icon from './Icon.svelte'
+import { chosenKeys } from './keys.svelte.ts'
+import { shortcut } from './keys.ts'
 import type { Workspace, WorkspaceId } from './workspaces.ts'
 
 interface Props {
   position: 'side' | 'top' | 'narrow' | 'dock' | 'phone'
   workspaces: Workspace[]
   current: WorkspaceId
+  /** All of the address of that one, with the conversation, so that its link adds no step. */
+  address: string
   /** How many things wait for you, by workspace. */
   waiting: Partial<Record<WorkspaceId, number>>
   onNewWork(): void
@@ -16,7 +20,7 @@ interface Props {
   onWorkspaces?: (() => void) | undefined
 }
 
-const { position, workspaces, current, waiting, onNewWork, onCommands, setUp, onWorkspaces }: Props = $props()
+const { position, workspaces, current, address, waiting, onNewWork, onCommands, setUp, onWorkspaces }: Props = $props()
 </script>
 
 <nav class={position} aria-label="Workspaces">
@@ -26,7 +30,7 @@ const { position, workspaces, current, waiting, onNewWork, onCommands, setUp, on
   <ul>
     {#each workspaces as { id, title, icon } (id)}
       <li>
-        <a class="item" href="#{id}" aria-current={id === current ? 'page' : undefined}>
+        <a class="item" href="#{id === current ? address : id}" aria-current={id === current ? 'page' : undefined}>
           {#if icon}
             <Icon path={icon} size={position === 'phone' ? 21 : 18} />
           {:else}
@@ -56,11 +60,11 @@ const { position, workspaces, current, waiting, onNewWork, onCommands, setUp, on
           {/if}
         </a>
       {/if}
-      <button class="item" onclick={onNewWork} aria-keyshortcuts="Control+I" title="Ctrl+I">
+      <button class="item" onclick={onNewWork} aria-keyshortcuts={shortcut(chosenKeys.of('new_work'))} title={chosenKeys.of('new_work')}>
         <Icon path="M12 5v14M5 12h14" />
         <span>New work<span class="words">{' '}item</span></span>
       </button>
-      <button class="item" onclick={onCommands} aria-keyshortcuts="Control+K" title="Ctrl+K">
+      <button class="item" onclick={onCommands} aria-keyshortcuts={shortcut(chosenKeys.of('commands'))} title={chosenKeys.of('commands')}>
         <Icon path="M11 5a6 6 0 100 12 6 6 0 000-12M15.500 15.500L20 20" />
         Commands
       </button>

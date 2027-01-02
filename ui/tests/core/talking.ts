@@ -1,10 +1,12 @@
 /** Conversations for the tests and the pictures: what an engine does, and what a person sees. */
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { command, pressToOpen, slot, tool } from '../flab.ts'
 import type { Bench, Step } from './bench.ts'
 
 /** The tool that shows what was said. */
 export const talk = (page: Page, title = 'Conversation') => tool(page, title)
+/** The words of a message, without its row of time and buttons. */
+export const wordsOf = (message: Locator) => message.locator('.flab-words')
 /** Flab's own part below it. */
 export const strip = (page: Page, title = 'Conversation') =>
   slot(page, title).getByRole('region', { name: 'Write to the engine' })
@@ -16,11 +18,35 @@ export const status = (page: Page) => strip(page).locator('.status')
 
 /** The engine and the model, in the field, and the list that opens there. */
 export const choice = (page: Page) => press(page, /^Engine and model: /)
+/** What the field says of a mode if the engine doesn't say how much it asks in it. */
+export const silent = (name: string) => `Unknown how much it asks (its mode “${name}”)`
+/** The button at the message that waits, which names the mode in which it goes. */
+export const sendsIn = /^Send (it|both|all \d+) in “/
 export const menu = (page: Page) => strip(page).getByRole('dialog', { name: 'Engine and model' })
 
 export async function openChoice(page: Page) {
   await expect(choice(page)).not.toHaveAttribute('aria-disabled', 'true')
   await pressToOpen(choice(page), menu(page))
+}
+
+/** How much the engine asks, beside them, and the modes that open there. */
+export const modeButton = (page: Page) => press(page, /^Mode: /)
+export const modes = (page: Page) => strip(page).getByRole('dialog', { name: 'Mode', exact: true })
+/** One of them, by the name that the engine gives it. */
+export const modeRow = (page: Page, name: string) =>
+  modes(page)
+    .getByRole('menuitemradio')
+    .filter({ has: page.locator('.name').getByText(name, { exact: true }) })
+/** The one that counts. */
+export const chosenMode = (page: Page) =>
+  modes(page).getByRole('menuitemradio', { checked: true }).locator('.name')
+
+export const openModes = (page: Page) => pressToOpen(modeButton(page), modes(page))
+
+export async function chooseMode(page: Page, name: string) {
+  await openModes(page)
+  await modeRow(page, name).click()
+  await expect(modes(page)).toHaveCount(0)
 }
 
 /** Before the first message. */
@@ -122,6 +148,24 @@ export async function write(page: Page, text: string) {
   await click(page, 'Send')
 }
 
+export type Talks = [title: string, turn: Step[], state: string][]
+
+/** One after the other, each with a first turn of its own, and then the turns of `after`. */
+export async function talks(bench: Bench, all: Talks, product?: string, after: Step[][] = []) {
+  const ids: string[] = []
+  for (const [title, turn, state] of all) {
+    bench.changeSettings({ engines: { opencode: bench.engine(title, [turn, ...after]) } })
+    const id = await bench.talk(title, product)
+    ids.push(id)
+    const now = async () =>
+      (await bench.flab('conversations')).conversations.find(
+        (one: { ref: { id: string } }) => one.ref.id === id,
+      )?.state
+    await expect.poll(now).toBe(state)
+  }
+  return ids
+}
+
 /**
  * Waits until the engine of the only conversation asks something. Before that, Flab makes the copy
  * and starts the engine, which takes a while on a busy computer.
@@ -189,6 +233,15 @@ export async function readAll(page: Page) {
   }).toPass({ intervals: [50], timeout: 30_000 })
 }
 
+/** An engine that starts while `go` is there, and ends by itself if a test fails before that. */
+export function gated(bench: Bench, command: string[]) {
+  const wait = `for i in $(seq 3000); do test -e '${bench.path('go')}' && break; sleep 0.02; done; exec "$0" "$@"`
+  bench.changeSettings({
+    engines: { opencode: ['sh', '-c', wait, ...command] },
+  })
+  bench.let('go')
+}
+
 /**
  * The word for a press in a tool comes this late over the port of Flab's script, as on a busy computer.
  * So the keyboard has to stay in the tool without it. Call it before the page opens.
@@ -208,3 +261,27 @@ export const portIsLate = (page: Page) =>
       },
     })
   })
+
+/**
+ * What Flab's script tells the window about a press in a tool comes this late. In Chromium that is some
+ * milliseconds after the keyboard went there, and more on a busy computer. Call it before the page opens.
+ */
+export const wordIsLate = (page: Page, by: number) =>
+  page.addInitScript((by) => {
+    if (window !== top) return
+    const late = new WeakSet<Event>()
+    addEventListener(
+      'message',
+      (event) => {
+        const { data, source } = event
+        // The secret, when the page told it, and when the press was.
+        const isPress = Array.isArray(data) && data.length === 3 && typeof data[2] === 'number'
+        if (!isPress || late.has(event)) return
+        event.stopImmediatePropagation()
+        const again = new MessageEvent('message', { data, source })
+        late.add(again)
+        setTimeout(() => dispatchEvent(again), by)
+      },
+      true,
+    )
+  }, by)

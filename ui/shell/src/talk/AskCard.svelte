@@ -42,6 +42,8 @@ const may = (answer: 'once' | 'conversation') =>
   !asked.hidden && request.answers?.includes(answer) === true
 /** The answer that counts for the rest of the conversation. It leads, if there is one. */
 const lasts = $derived(may('conversation') ? asked.always : undefined)
+/** A short rule has room beside the answers. */
+const isShort = $derived((lasts?.means.length ?? 0) <= 90)
 /** The question says already what it is. */
 const isSaid = (label: string) => ['Command', 'File', 'Files'].includes(label)
 const locked = $derived(sent || !steady.ready)
@@ -116,7 +118,7 @@ function watchEnd(article: HTMLElement) {
    * then, where nothing covers them. It changes where they are drawn, not their order.
    */
   function pin() {
-    const start = article.querySelector('.part pre')
+    const start = article.querySelector('h3 code, .part pre')
     if (!bar || !start) return
     const box = scroller.getBoundingClientRect()
     const line = start.getBoundingClientRect().top + 20
@@ -285,23 +287,36 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
 }
 </script>
 
+{#snippet noted(notes: string[] | undefined)}
+  {#each notes as note, index (index)}<p class="note">{note}</p>{/each}
+{/snippet}
+
 {#snippet part({ label, text, notes }: Part)}
   <div class={['part', isSaid(label) && 'command', label === 'In the folder' && 'beside']}>
     <p class="quiet">{label}</p>
     {#if text !== undefined}<pre>{text}</pre>{/if}
-    {#each notes as note, index (index)}<p class="note">{note}</p>{/each}
+    {@render noted(notes)}
   </div>
 {/snippet}
 
 <article aria-labelledby="{id}-title" {@attach watchEnd}>
   <h3 id="{id}-title" tabindex="-1">
-    <b>May {agentIn(agents, request.agent, engine)} {asked.does}?</b>
+    <b>
+      May {agentIn(agents, request.agent, engine)}
+      {#if asked.single}
+        {asked.single.verb} <code>{asked.single.part.text}</code>?
+      {:else}
+        {asked.does}?
+      {/if}
+    </b>
     <!-- Its own words, which can say anything. -->
     {#each asked.says as words, index (index)}
       <span class="quiet">“{words}”</span>
     {/each}
   </h3>
-  {#each asked.parts as one, index (index)}{@render part(one)}{/each}
+  {#each asked.parts as one, index (index)}
+    {#if one === asked.single?.part}{@render noted(one.notes)}{:else}{@render part(one)}{/if}
+  {/each}
   {#each asked.notes as note, index (index)}<p class="setting">{note}</p>{/each}
   {#each asked.changes as change, index (index)}
     <!-- Only another text is drawn anew, and not each time that the conversation is read. -->
@@ -329,6 +344,7 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
   <!-- It stays at the bottom while the text goes by above it, and “No” is first. -->
   <div class="answers" bind:this={bar}>
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+    <div class={['row', isShort && 'short']}>
     <!-- Flab's own words. They are where the button is, so nobody allows it without them. -->
     {#if lasts}
       <p id="{id}-means" class="rule small quiet" bind:this={rule}>
@@ -356,6 +372,7 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
           {lasts.button}
         </button>
       {/if}
+    </div>
     </div>
     <!-- It lies over the text and takes no room, so it moves neither the text nor the answers. -->
     {#if isLong && may('once')}
@@ -428,6 +445,17 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
     margin: 0;
     font: inherit;
     overflow-wrap: anywhere;
+  }
+
+  /* All of it is there, however long it is. */
+  h3 code {
+    padding: 1px 6px;
+    border: 1px solid var(--flab-line);
+    border-radius: 6px;
+    box-decoration-break: clone;
+    background: var(--flab-code);
+    font-weight: 400;
+    white-space: pre-wrap;
   }
 
   h3:focus {
@@ -532,10 +560,36 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
     display: none;
   }
 
+  .row {
+    display: grid;
+    gap: 6px;
+  }
+
   .buttons {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+
+  /* Beside the button that it is about, where it takes no height. */
+  @container strip (width >= 720px) {
+    .row.short {
+      display: flex;
+      flex-direction: row-reverse;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .row.short .buttons {
+      flex: none;
+      max-width: 65%;
+    }
+
+    .row.short .rule {
+      flex: 1;
+      min-width: 0;
+    }
   }
 
   button {

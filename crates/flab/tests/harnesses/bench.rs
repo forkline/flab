@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use flab_fake_model::{FakeModel, Reply};
 use flab_runner::asker::Asker;
-use flab_runner::talk::{self, Conversation, Engine, Place, Report, State, What};
+use flab_runner::talk::{self, Conversation, Engine, Entries, Place, Report, State, Step, What};
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -50,6 +50,10 @@ pub struct Harness {
     pub shell: fn(&str) -> Reply,
     /// The model starts a subagent, with a title and a task.
     pub subagent: fn(&str, &str) -> Reply,
+    /// The same, and the agent that started it goes on at once.
+    pub background: fn(&str, &str) -> Reply,
+    /// The model sets its list of tasks to these, each with its status.
+    pub tasks: fn(&[(&str, &str)]) -> Reply,
     /// The operations that it is known to lack. A promise that turns into a "no" isn't missed.
     pub denies: &'static [&'static str],
     /// Where the versions that Flab was tried with are listed.
@@ -61,6 +65,9 @@ pub struct Harness {
     pub signed_out: Option<bool>,
     /// A variable from which it takes a key.
     pub key: &'static str,
+    /// Changes the variables of `settings` so that the engine is signed in as somebody whose limit
+    /// it names.
+    pub with_limits: fn(&mut Vec<(&'static str, String)>),
     /// For one that only says after a press whether somebody is signed in: a file that its server
     /// makes in the home, and so shows that one has run.
     pub on_press: Option<&'static str>,
@@ -83,7 +90,7 @@ impl Harness {
         let dir = folder();
         let model = Model::new([])?;
         let mut command = Command::new((self.program)());
-        environment(&mut command, self, dir.path(), &model.model);
+        environment(&mut command, self, dir.path(), &model.model, false);
         // A file, so that nothing that holds a pipe open can keep the test waiting.
         let said = dir.path().join("version");
         let out = fs::File::create(&said).map_err(|error| error.to_string())?;
@@ -124,9 +131,19 @@ pub fn folder() -> TempDir {
 }
 
 /// All that the engine gets, and whatever starts it.
-fn environment(command: &mut Command, harness: &Harness, dir: &Path, model: &FakeModel) {
+fn environment(
+    command: &mut Command,
+    harness: &Harness,
+    dir: &Path,
+    model: &FakeModel,
+    limits: bool,
+) {
     empty_environment(command, dir);
-    command.envs((harness.settings)(dir, model));
+    let mut variables = (harness.settings)(dir, model);
+    if limits {
+        (harness.with_limits)(&mut variables);
+    }
+    command.envs(variables);
 }
 
 /// The same without anything of one engine.
@@ -420,6 +437,12 @@ pub struct Chat<'a> {
     turns: Cell<usize>,
     /// How many messages were held back, as far as a check expected it.
     held: Cell<usize>,
+    /// The conversation that is looked at.
+    current: &'static str,
+    /// The engine is signed in as somebody whose limit it names.
+    limits: Cell<bool>,
+    /// More variables for the runner, which its engine inherits.
+    variables: Vec<(&'static str, String)>,
 }
 
 impl<'a> Chat<'a> {
@@ -443,11 +466,15 @@ impl<'a> Chat<'a> {
             model: Model::new(script)?,
             turns: Cell::new(0),
             held: Cell::new(0),
+            current: "c1",
+            limits: Cell::new(false),
+            variables: Vec::new(),
         };
         // Flab's server, which the engine gets, opens this as its data folder.
         let data = fs::DirBuilder::new().mode(0o700).create(chat.path("data"));
         data.map_err(|error| error.to_string())?;
         let about = Conversation {
+            prepare: None,
             id: "c1".into(),
             at: "2026-12-24T10:00:00Z".parse().expect("it is a time"),
             by: Some(Asker::page(None)),
@@ -456,11 +483,14 @@ impl<'a> Chat<'a> {
             automation: None,
             makes: None,
             asked: None,
+            from: None,
             engine: Engine {
                 name: "harness".into(),
                 command: (harness.command)(chat.dir.path()),
                 model: harness.model.map(str::to_owned),
+                effort: None,
                 mode: None,
+                shown_mode: None,
             },
         };
         talk::create(&chat.run_dir(), &about).map_err(|error| error.to_string())?;
@@ -476,8 +506,79 @@ impl<'a> Chat<'a> {
         &self.model.model
     }
 
-    fn run_dir(&self) -> PathBuf {
-        self.path("data/conversations/c1")
+    /// The other model of this harness, and its mode in which it doesn't ask.
+    #[allow(dead_code)] // The recordings use it.
+    pub fn others(&self) -> (&'static str, &'static str) {
+        (self.harness.other_model.0, self.harness.free_mode)
+    }
+
+    pub fn run_dir(&self) -> PathBuf {
+        self.path("data/conversations").join(self.current)
+    }
+
+    /// Looks at this conversation from now on.
+    pub fn look_at(&mut self, id: &'static str) {
+        self.current = id;
+        self.turns.set(self.events("turn.ended").len());
+        self.held.set(self.events("messages.held").len());
+    }
+
+    /// Begins a conversation that goes on aside from this one, as Flab's server does, and looks
+    /// at that one from now on.
+    pub fn go_aside(&mut self, before: Option<&str>) -> Result<(), String> {
+        let told = |error: flab_runner::Error| error.to_string();
+        let source = self.run_dir();
+        let work = tempfile::tempdir_in(self.dir.path()).map_err(|error| error.to_string())?;
+        let went = talk::go_aside(&source, work.path(), before);
+        let went = self.model._runtime.block_on(went).map_err(told)?;
+        let mut about = Conversation::load(&source).map_err(told)?;
+        let id = if self.path("data/conversations/c2").exists() {
+            "c3"
+        } else {
+            "c2"
+        };
+        about.id = id.into();
+        about.place = went.place;
+        about.from = Some(Box::new(went.from));
+        let dir = self.path("data/conversations").join(id);
+        talk::create(&dir, &about).map_err(told)?;
+        let trees = work.path().join(talk::TREES);
+        fs::rename(trees, dir.join(talk::TREES)).map_err(|error| error.to_string())?;
+        self.look_at(id);
+        Ok(())
+    }
+
+    /// How many turns a check has seen end.
+    pub fn turns(&self) -> usize {
+        self.turns.get()
+    }
+
+    /// A turn that a check waited for in its own way.
+    pub fn count_turn(&self) {
+        self.turns.set(self.events("turn.ended").len());
+    }
+
+    /// All that was said to the conversation.
+    pub fn said(&self) -> String {
+        fs::read_to_string(self.run_dir().join("said.jsonl")).unwrap_or_default()
+    }
+
+    /// Writes an event into the record, as a runner would have.
+    pub fn note(&self, mut event: Value) -> Result<(), String> {
+        event["at"] = "2026-12-24T10:00:00Z".into();
+        let file = self.run_dir().join("events.jsonl");
+        fs::write(file, format!("{}{event}\n", self.record())).map_err(|error| error.to_string())
+    }
+
+    /// Takes the last event of this kind out of the record, with all after it, as a stop before
+    /// it was written would have.
+    pub fn forget_from_last(&self, kind: &str) -> Result<(), String> {
+        let record = self.record();
+        let kind = format!(r#""type":"{kind}""#);
+        let found = record.rfind(&kind).ok_or("there is no such event")?;
+        let end = record[..found].rfind('\n').map_or(0, |end| end + 1);
+        let file = self.run_dir().join("events.jsonl");
+        fs::write(file, &record[..end]).map_err(|error| error.to_string())
     }
 
     /// The folder in which the engine works.
@@ -497,7 +598,52 @@ impl<'a> Chat<'a> {
             text,
             along,
             pictures: Vec::new(),
+            add: false,
         })
+    }
+
+    /// A message for the turn that is going on.
+    pub fn add(&self, text: &str) -> Result<(), String> {
+        self.say(What::Message {
+            text: text.to_owned(),
+            along: Vec::new(),
+            pictures: Vec::new(),
+            add: true,
+        })
+    }
+
+    /// The reasons of the messages that couldn't be added.
+    pub fn why_they_wait(&self) -> Result<Vec<String>, String> {
+        let look = talk::Watch::default().look(&self.run_dir());
+        let look = look.map_err(|error| error.to_string())?;
+        Ok(look.why_they_wait.into_values().collect())
+    }
+
+    /// What a person reads of the latest message that was added to a turn.
+    pub fn became(&self) -> Result<String, String> {
+        let dir = fs::canonicalize(self.run_dir()).map_err(|error| error.to_string())?;
+        let read = Entries::new(&dir).and_then(|mut entries| entries.read(&dir, u64::MAX / 2));
+        let steps = read.map_err(|error| error.to_string())?.steps.into_iter();
+        let mut added = steps.filter_map(|step| match step {
+            Step::New { entry, .. } => entry.get("added").cloned(),
+            Step::Change { fields, .. } => fields.get("added").cloned(),
+            Step::Add { .. } => None,
+        });
+        let latest = added.next_back().unwrap_or_default();
+        Ok(latest.as_str().unwrap_or_default().to_owned())
+    }
+
+    /// Ends the turn that is going on, and waits until nothing works any more.
+    pub fn stop(&self, runner: &mut Running) -> Result<(), String> {
+        let turn = self.look()?.turn;
+        self.say(What::Stop { turn })?;
+        let ended = self.turns.get() + 1;
+        self.wait(runner, "the turn to stop", || {
+            let all = self.events("turn.ended").len();
+            Ok(all >= ended && self.look()?.state == State::Ready)
+        })?;
+        self.turns.set(ended);
+        Ok(())
     }
 
     /// A message with this picture, from a file of this name.
@@ -508,6 +654,7 @@ impl<'a> Chat<'a> {
             text: text.to_owned(),
             along: Vec::new(),
             pictures: vec![picture.about.clone()],
+            add: false,
         };
         let by = Asker::page(None);
         let said = talk::say_with_pictures(&self.run_dir(), &by, None, vec![what], &[picture]);
@@ -520,8 +667,34 @@ impl<'a> Chat<'a> {
 
     fn command(&self, program: &Path) -> Command {
         let mut command = Command::new(program);
-        environment(&mut command, self.harness, self.dir.path(), self.model());
+        let limits = self.limits.get();
+        environment(
+            &mut command,
+            self.harness,
+            self.dir.path(),
+            self.model(),
+            limits,
+        );
+        command.envs(self.variables.iter().map(|(name, value)| (name, value)));
         command
+    }
+
+    /// Has Flab start this command as the engine of the conversation, with these variables.
+    #[allow(dead_code)] // The recordings use it.
+    pub fn with_engine(
+        mut self,
+        engine: Vec<String>,
+        variables: Vec<(&'static str, String)>,
+    ) -> Result<Self, String> {
+        self.set_engine(|_| engine)?;
+        self.variables = variables;
+        Ok(self)
+    }
+
+    /// See [`Harness::with_limits`].
+    pub fn with_limits(self) -> Self {
+        self.limits.set(true);
+        self
     }
 
     /// Starts a runner, which keeps its engine until it is stopped.
@@ -583,22 +756,26 @@ impl<'a> Chat<'a> {
 
     /// Has Flab start the engine through a file that keeps all that Flab sends to it.
     pub fn tapped(self) -> Result<Self, String> {
-        let file = self.run_dir().join("conversation.json");
-        let about = fs::read(&file).map_err(|error| error.to_string())?;
-        let about = serde_json::from_slice::<Value>(&about);
-        let mut about = about.map_err(|error| error.to_string())?;
-        let engine = about["engine"]["command"].as_array().cloned();
         let tap = [
             "/bin/sh".to_owned(),
             "-c".to_owned(),
             r#"tee -a "$0" | "$@""#.to_owned(),
             self.path("to-engine").display().to_string(),
         ];
-        let command = tap.into_iter().map(Value::from);
-        let command = command.chain(engine.unwrap_or_default());
-        about["engine"]["command"] = command.collect();
-        fs::write(file, about.to_string()).map_err(|error| error.to_string())?;
+        self.set_engine(|engine| tap.into_iter().chain(engine).collect())?;
         Ok(self)
+    }
+
+    /// Changes the command of the engine in what the conversation was started with.
+    fn set_engine(&self, change: impl FnOnce(Vec<String>) -> Vec<String>) -> Result<(), String> {
+        let file = self.run_dir().join("conversation.json");
+        let about = fs::read(&file).map_err(|error| error.to_string())?;
+        let about = serde_json::from_slice::<Value>(&about);
+        let mut about = about.map_err(|error| error.to_string())?;
+        let engine = serde_json::from_value(about["engine"]["command"].clone());
+        let engine = engine.map_err(|error| error.to_string())?;
+        about["engine"]["command"] = change(engine).into();
+        fs::write(file, about.to_string()).map_err(|error| error.to_string())
     }
 
     /// The methods of all that a tapped engine got, without the answers to its own requests.

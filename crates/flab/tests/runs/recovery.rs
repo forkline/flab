@@ -284,7 +284,7 @@ fn only_the_person_gets_in_and_the_key_is_in_no_address() {
     let code = bench.code();
     let first = post(
         &server,
-        &[("code", &format!("http://{host}/#sign-in={code}"))],
+        &[("code", &format!("http://{host}/#sign-in={code}/work"))],
     );
     assert_eq!(first.status, 200);
     let again = post(&server, &[("code", &code)]);

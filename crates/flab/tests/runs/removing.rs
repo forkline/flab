@@ -340,9 +340,14 @@ fn removing_the_copy_names_the_changes_and_keeps_them_as_a_patch() {
     assert!(folder.join("worktree").is_dir());
 
     // The copy changes after the look, so it asks again.
-    fs::write(folder.join("worktree/later.txt"), "later\n").unwrap();
+    fs::write(folder.join("worktree/server.key"), "later\n").unwrap();
     let (_, again) = remove_copy(&server, &own, Some(&look["sure"]));
     assert_eq!(again["changed"], true, "{again}");
+    // The patch has it, so the look says what it usually is.
+    let files = again["loses"]["copy"]["files"].as_array().unwrap();
+    let private: Vec<_> = files.iter().filter(|one| one["private"] == true).collect();
+    assert_eq!(private.len(), 1, "{again}");
+    assert_eq!(private[0]["path"], "server.key");
     assert!(folder.join("worktree").is_dir());
 
     let (status, done) = remove_copy(&server, &own, Some(&again["sure"]));

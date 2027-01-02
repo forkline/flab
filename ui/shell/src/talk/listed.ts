@@ -24,6 +24,8 @@ export interface Listed {
   attended: Attended
   /** Since when it is in its state, or back in the list. 0 if nobody knows. */
   since: number
+  /** It went on from the one above it. */
+  isAside?: boolean
 }
 
 const timeOf = (text: string | undefined) => (text && Date.parse(text)) || 0
@@ -37,6 +39,10 @@ export const waits = (one: ConversationSummary) =>
 
 /** A message that can't be sent needs the person more than the work before it. */
 export const works = (one: ConversationSummary) => one.state === 'working' && one.held === undefined
+
+/** Whether nothing came since. The mark of one that can't be read is 0, which would hide it for good. */
+export const isUpTo = (one: ConversationSummary, fact: { seen: number } | undefined) =>
+  fact !== undefined && !isUnread(one) && fact.seen >= one.mark
 
 /** When what was put off comes back by itself, or `undefined`. */
 const untilOf = ({ later }: Attended) => (later?.until ? timeOf(later.until) : undefined)
@@ -59,10 +65,7 @@ function placeOf(
 ): Listed {
   const since = timeOf(one.since ?? one.changed ?? one.started)
   const until = untilOf(attended)
-  // The mark of one that can't be read is 0, which would hide it for good.
-  const isUpTo = (fact: { seen: number } | undefined) =>
-    fact !== undefined && !isUnread(one) && fact.seen >= one.mark
-  const isLeft = isUpTo(attended.later)
+  const isLeft = isUpTo(one, attended.later)
   const back = isLeft && until !== undefined && until <= now ? until : undefined
   // Unlike an answer that comes while they look at it: they asked to be told at that time.
   const wasLooked = back !== undefined && timeOf(looked.opened[one.ref.id] ?? looked.since) >= back
@@ -71,7 +74,7 @@ function placeOf(
     one.state === 'ready' && (cameBack !== undefined || seesNew(one.ref.id, since, looked))
   const group = (): Group => {
     if (works(one)) return 'At work'
-    if (isUpTo(attended.done)) return 'Done'
+    if (isUpTo(one, attended.done)) return 'Done'
     if (isLeft && (until === undefined || until > now)) return 'Later'
     if (one.state !== 'ready' || one.held !== undefined) return 'Needs you'
     return isNew ? 'New' : 'Earlier'
@@ -87,6 +90,34 @@ function placeOf(
     // Looking at one that needs them doesn't end that, so it stays where it came back.
     since: (own === 'Needs you' ? back : cameBack) ?? since,
   }
+}
+
+/**
+ * One that went on from another one stands directly below that, as long as both are in the same group.
+ * One that only waits for the next message goes along to where the other one is.
+ */
+function withAsides(found: Map<Group, Listed[]>) {
+  const groupOf = new Map<string, Group>()
+  for (const [group, rows] of found) for (const { one } of rows) groupOf.set(one.ref.id, group)
+  const below = new Map<string, Listed[]>()
+  for (const [group, rows] of found) {
+    const stays = rows.filter((row) => {
+      const from = row.one.aside_of?.conversation
+      const there = from === undefined ? undefined : groupOf.get(from)
+      const goes = there === group || (group === 'Earlier' && there !== 'Done' && there !== 'Later')
+      if (from === undefined || from === row.one.ref.id || there === undefined || !goes) return true
+      below.set(from, [...(below.get(from) ?? []), { ...row, isAside: true }])
+      return false
+    })
+    found.set(group, stays)
+  }
+  if (below.size === 0) return found
+  const withThose = (row: Listed): Listed[] => [
+    row,
+    ...(below.get(row.one.ref.id) ?? []).flatMap(withThose),
+  ]
+  for (const [group, rows] of found) found.set(group, rows.flatMap(withThose))
+  return found
 }
 
 /** All of them, by group and in the order of each. */
@@ -111,7 +142,7 @@ export function listed(
         (untilOf(a.attended) ?? Infinity) - (untilOf(b.attended) ?? Infinity) || newest(a, b),
     )
   found.get('Pinned')?.sort((a, b) => timeOf(a.attended.pinned) - timeOf(b.attended.pinned))
-  return found
+  return withAsides(found)
 }
 
 /** When the next one comes back, if one does. */
@@ -135,6 +166,10 @@ export function atTime(time: number, now: number) {
   return `${day.replace(',', '')} ${clock}`
 }
 
+/** In the words of the line in the conversation. */
+const limitOf = (until: string | undefined, now: number) =>
+  until === undefined ? 'Limit reached' : `Limit until ${atTime(Date.parse(until), now)}`
+
 const stateOf = ({ one, isNew, cameBack }: Listed, now: number) => {
   if (one.closing === 'delete') return 'Being deleted'
   if (one.state === 'asking') return 'Asks you'
@@ -142,28 +177,47 @@ const stateOf = ({ one, isNew, cameBack }: Listed, now: number) => {
   if (one.state === undefined) return 'Can’t be read'
   if (one.state === 'interrupted') return 'Stopped half way'
   if (one.state === 'working') return 'Works'
-  if (one.failed !== undefined) return 'Failed'
+  if (one.failed !== undefined) return one.limit ? limitOf(one.limit.until, now) : 'Failed'
   if (cameBack !== undefined) return `Put off until ${atTime(cameBack, now)}`
   return isNew ? 'New' : undefined
 }
 
-/** The second line, with what matters most first, because a narrow list cuts the end. */
-export function lineOf(row: Listed, titleOf: (engine: string) => string, now: number) {
-  const { one, group, attended } = row
+/**
+ * The second line, with what matters most first, because a narrow list cuts the end. What is the same
+ * in every row says nothing there: that it is your turn below "Earlier", and the product and the
+ * repository of a list that has only one, which is `isOneOnly`.
+ */
+export function lineOf(row: Listed, now: number, isOneOnly = false, hasDraft = false) {
+  const { one, attended } = row
   const until = untilOf(attended)
   const state = stateOf(row, now)
   const [repository] = one.repository ?? []
   return [
-    group === 'Later' &&
+    row.group === 'Later' &&
       (until === undefined ? 'Until something new comes' : `Until ${atTime(until, now)}`),
-    state ?? (group === 'Done' ? 'Done' : group === 'Later' ? undefined : 'Your turn'),
-    one.engine && visibly(titleOf(one.engine)),
-    one.product ? visibly(one.product) : repository && partsOf(repository).path,
+    state,
+    hasDraft && 'Draft',
+    !isOneOnly && (one.product ? visibly(one.product) : repository && partsOf(repository).path),
     one.folder && 'in your own folder',
     one.makes && 'makes a tool',
+    one.aside_of && (one.aside_of.before ? 'went on from another' : 'on the side'),
   ]
     .filter(Boolean)
     .join(' · ')
+}
+
+/** What is one and the same for all of them can stay out of each row. */
+export const areOneOnly = (all: readonly ConversationSummary[]) =>
+  new Set(all.map(({ product, repository }) => product ?? repository?.[0] ?? '')).size <= 1
+
+/**
+ * The rows where they stood in `was`, with what is known of each now, so that none moves under a
+ * pointer. What came since has no place yet.
+ */
+export function asBefore(now: Map<Group, Listed[]>, was: Map<Group, Listed[]>) {
+  const known = new Map([...now.values()].flat().map((row) => [row.one.ref.id, row]))
+  const stays = (rows: Listed[]) => rows.flatMap(({ one }) => known.get(one.ref.id) ?? [])
+  return new Map([...was].map(([group, rows]) => [group, stays(rows)]))
 }
 
 /** What the mark before the title is for. The words say the same. */

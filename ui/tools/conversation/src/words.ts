@@ -23,6 +23,15 @@ export const agentStates: Record<Of<'agent'>['state'], string> = {
   unknown: 'Nobody saw its end',
 }
 
+/** What was allowed, in grey at the step that it was for. */
+export const allowedBy = (entry: Of<'permission'>) => {
+  const name = nameOf(entry.by)
+  if (entry.remembered) return 'allowed before'
+  return name === 'You'
+    ? 'allowed'
+    : `${name.replace(/^(An|The) /, (word) => word.toLowerCase())} allowed it`
+}
+
 const requestStates: Record<string, string> = {
   answered: 'Answered',
   skipped: 'Skipped',
@@ -39,6 +48,46 @@ export function requestState(entry: Of<'permission' | 'form'>) {
   return (requestStates[entry.state] ?? entry.state) + (name === 'You' ? '' : ` by ${name}`)
 }
 
+export interface AnswerLine {
+  question: string
+  answer: string
+  /** There is none, so these are words of Flab. */
+  isNone?: boolean
+}
+
+/** Each question of a form with what was answered. Nothing while it is open or if nobody did. */
+export function answersOf({ state, title, questions = [], values }: Of<'form'>): AnswerLine[] {
+  if (state !== 'answered' && state !== 'skipped') return []
+  const none = { answer: state === 'skipped' ? 'Skipped' : 'No answer', isNone: true }
+  if (questions.length === 0) {
+    return [
+      {
+        question: plain(title),
+        ...(state === 'skipped' ? none : { answer: 'Answered', isNone: true }),
+      },
+    ]
+  }
+  const lines = questions.map(({ name, question, own, choices = [] }) => {
+    const said = (value: unknown): string[] => {
+      if (Array.isArray(value)) return value.flatMap(said)
+      if (typeof value === 'boolean') return [value ? 'Yes' : 'No']
+      if (value === undefined || value === null || value === '') return []
+      return [choices.find((choice) => choice.value === value)?.title ?? String(value)]
+    }
+    const chosen = said(values?.[name])
+    const written = own === undefined ? [] : said(values?.[own])
+    // One’s own words take the place of a choice, and stand beside several.
+    const all = Array.isArray(values?.[name]) || written.length === 0 ? chosen : []
+    const answer = [...all, ...written].map(plain).join(', ')
+    return { question: plain(question), ...(answer && state === 'answered' ? { answer } : none) }
+  })
+  // What belongs to all of them, such as what a form is for.
+  const isSaid = questions.some(
+    ({ choices, own, question }) => choices || own || question === title,
+  )
+  return isSaid ? lines : [{ question: plain(title), answer: '' }, ...lines]
+}
+
 /** Whose message it is. */
 export function nameOf(by: Asker | undefined) {
   if (by?.who === 'agent') return 'An agent'
@@ -46,7 +95,18 @@ export function nameOf(by: Asker | undefined) {
   return by?.who === 'flab' ? 'Flab' : 'You'
 }
 
-export function noteOf({ what, text, by }: Of<'note'>) {
+/** In the person’s own clock, with the day if it isn’t the one on which it was said. */
+function until({ at, until }: Of<'note'>) {
+  const end = new Date(until ?? '')
+  if (Number.isNaN(end.getTime())) return 'Limit reached'
+  const time = end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  if (end.toDateString() === new Date(at).toDateString()) return `Limit until ${time}`
+  const day = end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  return `Limit until ${day}, ${time}`
+}
+
+export function noteOf(note: Of<'note'>) {
+  const { what, text, by } = note
   const more = text ? `: ${plain(text)}` : '.'
   switch (what) {
     case 'turn_failed':
@@ -65,6 +125,23 @@ export function noteOf({ what, text, by }: Of<'note'>) {
       return `The branch ${text ? plain(text) : ''} was made`
     case 'branch_failed':
       return `No branch was made${more}`
+    case 'summary':
+      return 'Summarized here'
+    case 'limit':
+      return until(note)
+    case 'unprepared':
+      return 'The agent began without the commands that prepare the copy'
+
+    case 'went_back':
+      return 'You went back to before this'
+    case 'undone':
+      return 'You went back and undid it. All of it counts again'
+    case 'back_failed':
+      return `Going back didn’t work${more}`
+    case 'aside':
+      return 'Its history and its files are there'
+    case 'aside_failed':
+      return `Its history and its files couldn’t be brought here${more}`
     case 'task':
       return `What it was given to do${more}`
   }
@@ -78,6 +155,16 @@ export const marks: Record<NonNullable<Of<'message'>['mark']>, string> = {
   sending: 'Sending…',
   next_turn: 'Read with the next turn',
   unknown: 'Nobody knows whether it arrived',
+}
+
+/** What became of a message that was added to a turn. True for each engine. */
+export const joined: Record<NonNullable<Of<'message'>['added']>, string> = {
+  added: 'Added while it worked.',
+  read: 'Added while it worked, and read.',
+  next: 'Came while it wrote its answer, so it answers this one next.',
+  taken_back: 'Taken back by “Stop”. It never read this.',
+  kept: 'The engine still has this after “Stop”. What it hasn’t read, it reads with your next message.',
+  unsure: 'It may have arrived. Nobody knows, because the engine ended in that moment.',
 }
 
 export const reports: Record<Of<'report'>['what'], string> = {

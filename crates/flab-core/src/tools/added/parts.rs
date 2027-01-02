@@ -452,10 +452,18 @@ fn one_of(kind: &str) -> String {
 fn request(action: &str) -> String {
     let words = match action {
         "flab/branch.check" => "open the form to run a pull request’s code here",
+        "flab/conversation.aside" => "go on from a message in a second conversation",
+        "flab/conversation.back" => "go back to a message of a conversation, with its files",
+        "flab/conversation.comment" => {
+            "put what you write in it at the field of a conversation, which you can send"
+        }
         "flab/conversation.draft" => {
             "put a text into the field of a conversation, which you can send"
         }
         "flab/conversation.start" => "open the form for a conversation on a work item",
+        "flab/conversation.stop_agent" => {
+            "stop one agent of a conversation, and those that it started"
+        }
         "flab/factory.draft" => {
             return "keep a draft of a factory, which runs nothing before you save it".to_owned();
         }

@@ -31,6 +31,12 @@ const OPERATIONS = {
   choose_model: 'Let you choose the model',
   choose_mode: 'Let you choose the mode',
   take_pictures: 'Take pictures in a message',
+  list_tasks: 'Show a list of its tasks',
+  tell_summaries: 'Say when it shortens what it remembers',
+  tell_limits: 'Say that a limit is reached',
+  add_to_turn: 'Take a message while it works',
+  go_back: 'Go back to an earlier message',
+  go_aside: 'Go on from a message in a second conversation',
 }
 
 /** What it says that it can't do. One that this page has no words for is left out. */
@@ -48,6 +54,14 @@ export function noPicturesWith(harness: Described | undefined) {
   const why = visibly(reason ?? '').trim()
   return `This engine takes no pictures${why ? `: ${why.replace(/[.\s]+$/, '')}` : ''}.`
 }
+
+/** It says that it takes a message into the turn that works. */
+export const canAddTo = (harness: Described | undefined) =>
+  harness?.operations?.add_to_turn?.state === 'can'
+
+/** It can go on in a second conversation, with what was said so far. */
+export const canGoAside = (harness: Described | undefined) =>
+  harness?.operations?.go_aside?.state === 'can'
 
 /** `harness` is what the session of a conversation says, which can be older than the engine. */
 export const shownAs = (

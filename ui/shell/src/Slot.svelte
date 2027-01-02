@@ -12,11 +12,18 @@ export interface Services {
   onCommands(): void
   /** The same for a new work item. */
   onNewWork(below?: Ref): void
+  /** The same for the terminal of the conversation in front. */
+  onTerminal(): void
+  onNewTalk(): void
   /** Goes to where Flab shows this. True if it did. */
   /** A question or a form of Flab's is open, and nothing switches below it. */
   isBusy(): boolean
   /** `by` is the panel whose tool asks. */
   onShow(ref: Ref, by?: number): Promise<boolean>
+  /** Shows what the conversation of this panel changed, beside it. */
+  onChange(by: number): Promise<boolean>
+  /** Goes on from the conversation of this panel in a second one, beside it. Says what went wrong. */
+  onAside(by: number): Promise<string | undefined>
   /** Gives back why it doesn't happen, or how it can go on. */
   onConfirm(
     tool: Tool,
@@ -30,7 +37,8 @@ export interface Services {
   ): Promise<Consent>
   onAllow(asks: ActionAsks, agreed: boolean): Promise<boolean>
   describe(kind: string): KindDescription | undefined
-  onOpen(tool: Tool, address: string, link: Link): Promise<boolean>
+  /** `by` is the panel whose tool asks. */
+  onOpen(tool: Tool, address: string, link: Link, by: number): Promise<boolean>
   /** What the part below a tool needs where a person talks to an engine. */
   talk: TalkServices
 }
@@ -47,6 +55,7 @@ import { type Chosen, type Failure, mostFailures } from './asked.ts'
 import type { Tool } from './board.svelte.ts'
 import DayEnd from './DayEnd.svelte'
 import DayFile from './DayFile.svelte'
+import Framed from './Framed.svelte'
 import Words from './form/Words.svelte'
 import {
   type Consent,
@@ -59,9 +68,11 @@ import {
   type Would,
 } from './host.ts'
 import Icon from './Icon.svelte'
+import { chosenKeys } from './keys.svelte.ts'
 import { kindName } from './kinds.ts'
 import { whileSeen } from './opened.ts'
 import Panel from './Panel.svelte'
+import type { Act } from './PanelMenu.svelte'
 import ProblemList from './ProblemList.svelte'
 import { guardAgainst } from './preview-keyboard.ts'
 import { openRecovery } from './recovery.ts'
@@ -70,11 +81,18 @@ import { bringTo, isIn, mayStop } from './talk/keyboard.ts'
 import Listed from './talk/Listed.svelte'
 import type { Making } from './talk/making.ts'
 import OpenFolder from './talk/OpenFolder.svelte'
+import OutwardButton from './talk/OutwardButton.svelte'
+import { outwardOf } from './talk/outward.svelte.ts'
 import Popped from './talk/Popped.svelte'
+import Queued from './talk/Queued.svelte'
+import { type Queue, reasonWords, titleOf } from './talk/queue.svelte.ts'
 import Strip from './talk/Strip.svelte'
 import type { TalkServices } from './talk/services.ts'
+import TerminalButton from './talk/TerminalButton.svelte'
+import TerminalPane from './talk/TerminalPane.svelte'
 import ThereStrip from './talk/ThereStrip.svelte'
 import type { TalkAbout } from './talk/talk-about.ts'
+import { terminalsOf } from './talk/terminals.svelte.ts'
 import { isThere } from './talk/there.ts'
 import { yourEditor } from './talk/your-editor.svelte.ts'
 import { type Asked, CommandRuns } from './tool-commands.svelte.ts'
@@ -108,8 +126,14 @@ interface Props {
   /** The user selected it. A tool can also select something by itself, such as when it opens. */
   onSelectByUser(name: string): void
   onTogglePin(name: string): void
-  /** The person wants to talk in this conversation, or in a new one. */
-  onTalk?: (conversation: Ref | null) => void
+  /** Shows what the conversation of this panel changed, beside it. */
+  onChange?: () => void
+  /** For a question on the side. Says what went wrong. */
+  onAside?: () => Promise<string | undefined>
+  /** A file in the change that the tool shows, once for each press that leads there. */
+  lead?: { path: string } | undefined
+  /** The person wants to talk in this conversation, or in a new one. `isBegun`: they just began it. */
+  onTalk?: (conversation: Ref | null, isBegun?: boolean) => void
   /** On a phone: to the list that this panel came from. */
   onList?: (() => void) | undefined
   /** What it shows says what it is, so its bar is only there for a screen reader. */
@@ -118,6 +142,12 @@ interface Props {
   hasList?: boolean
   /** Brings that list back, where it gave way to something else. */
   onOthers?: (() => void) | undefined
+  /** The queue of this workspace, in the panel where the person goes through it. */
+  queue?: Queue | undefined
+  /** Where the queue stands, for its own head where the workspace has none. */
+  stands?: string | undefined
+  /** This panel has the queue, or hasn't any more. */
+  onQueue?: ((queue: Queue | undefined) => void) | undefined
   /** What the panels here have selected, which a person can add to a message. */
   picked?: readonly Ref[]
   /** Opens what else there is to choose and do. */
@@ -140,6 +170,10 @@ interface Props {
    */
   preview?: 'mine' | 'made-up' | undefined
   tag?: string | undefined
+  /** What can be done with the whole workspace, where no row above its panels has it. */
+  acts?: Act[] | undefined
+  /** What stands beside the title of the workspace elsewhere. */
+  head?: Snippet | undefined
   /** More buttons on the bar. */
   extra?: Snippet | undefined
   /** The tool isn't one of yours yet, so it has nothing that it kept. */
@@ -170,10 +204,16 @@ const {
   onSelectByUser,
   onTogglePin,
   onTalk,
+  onChange,
+  onAside,
+  lead,
   onList,
   isBare = false,
   hasList = false,
   onOthers,
+  queue,
+  stands,
+  onQueue,
   picked = [],
   onMenu,
   onReload,
@@ -185,6 +225,8 @@ const {
   onPointed,
   preview,
   tag,
+  acts,
+  head,
   extra,
   isNew = false,
   onLarge,
@@ -270,7 +312,7 @@ const others = $derived(
 let about = $state.raw<TalkAbout>()
 const isTalk = $derived(!!tool.talks && onTalk !== undefined)
 /** Asks that part for one of its forms. */
-const ask = (what: 'next' | 'work-on' | 'find' | 'about' | 'rename', detail?: string) =>
+const ask = (what: 'next' | 'commit' | 'work-on' | 'find' | 'about' | 'rename' | 'aside', detail?: string) =>
   panel?.querySelector('.strip')?.dispatchEvent(new CustomEvent(`flab:${what}`, { detail }))
 /** There the shell shows it, and so do its panels. */
 const isHere = $derived(!conversation || !isThere(conversation))
@@ -282,6 +324,27 @@ $effect(() => {
   if (folder) untrack(() => void yours.read())
 })
 
+/** The same there: a shell is for no code that nobody has read. */
+const terminals = $derived(
+  isTalk && talked && !preview ? terminalsOf(services.api.talks, talked) : undefined,
+)
+/** And so is a press that commits or pushes. */
+const outward = $derived(
+  isTalk && talked && !preview && about?.changes !== undefined
+    ? outwardOf(services.api.talks, talked)
+    : undefined,
+)
+/** After the terminal, the person goes on with their message. */
+function toMessage() {
+  const field = panel?.querySelector<HTMLElement>('[data-draft]')
+  // On a phone that would open the keyboard, over what they want to see.
+  const isRoomy = !matchMedia('(width < 760px)').matches
+  const target =
+    isRoomy && field?.checkVisibility() ? field : panel?.querySelector<HTMLElement>('[data-terminal]')
+  target?.focus({ preventScroll: true })
+  target?.dispatchEvent(new Event('flab:chosen', { bubbles: true }))
+}
+
 const commands = untrack(() => new CommandRuns(services.api.commands, tool.name))
 const asked = $derived(commands.asked[0])
 /** The names of the commands that take a while. */
@@ -292,6 +355,10 @@ const slow = $derived([...new Set(commands.slow.map(({ command }) => command))].
  */
 let looking = $state.raw<Asked>()
 let page = $state<HTMLIFrameElement>()
+/** The tool finds words in what it shows. */
+let finds = $state(false)
+/** There is something to look through: a panel for a conversation can have none yet. */
+const searches = $derived(finds && !(isTalk && !conversation))
 let panel = $state<HTMLElement>()
 /** Whether the person set their own end of the day. Missing until Flab has looked. */
 let ownDay = $state<boolean>()
@@ -301,7 +368,7 @@ const dayEndForm = Symbol()
  * copy of the tool that somebody changed is a tool like any other.
  */
 const attention = $derived(
-  tool.name === 'flab/conversations' && tool.from === 'flab' && !preview
+  ['flab/conversations', 'flab/queue'].includes(tool.name) && tool.from === 'flab' && !preview
     ? services.api.attention
     : undefined,
 )
@@ -459,6 +526,7 @@ const known = untrack(() => ({ ...selections }))
 function connect(frame: HTMLIFrameElement) {
   return untrack(() => {
     let isHere = true
+    finds = false
     const connected = hostTool(frame, {
       manifest: tool,
       api: services.api,
@@ -489,14 +557,23 @@ function connect(frame: HTMLIFrameElement) {
       onChoose: (input, ref) => !services.isBusy() && (onChoose?.(input, ref) ?? false),
       onCommands: services.onCommands,
       onNewWork: services.onNewWork,
+      // One of somebody else could move what a person types into a shell.
+      onNewTalk: preview ? undefined : services.onNewTalk,
+      onTerminal: tool.from === 'flab' && !preview ? services.onTerminal : undefined,
       onShow: (ref) => services.onShow(ref, id),
       onConfirm: (...what) => services.onConfirm(tool, ...what),
       onAllow: services.onAllow,
       describe: services.describe,
       onRun: (...what) => commands.run(...what),
-      onOpen: (address, link) => services.onOpen(tool, address, link),
+      onOpen: (address, link) => services.onOpen(tool, address, link, id),
       onFailed,
       onPointed: pointed,
+      onFinds: () => {
+        finds = true
+      },
+      onFind: () => {
+        if (searches && !services.isBusy()) find()
+      },
     })
     host = connected
     return () => {
@@ -507,12 +584,40 @@ function connect(frame: HTMLIFrameElement) {
   })
 }
 
+/** What Flab's own part below the tool chose. A tool hears of one that a message just began. */
+function chose(to: Ref | null, isBegun?: boolean) {
+  if (to && isBegun) host?.sent(to.id)
+  onTalk?.(to, isBegun)
+}
+
+const isHereNow = () => status === 'ready' && page?.checkVisibility() === true
+function find() {
+  bringTo(page)
+  host?.find()
+}
+/**
+ * The keys for finding look through the conversation, also from the field. In a tool, Flab's script
+ * there takes them, and where no tool finds anything, they are the browser's.
+ */
+function findHere(event: KeyboardEvent) {
+  if (event.defaultPrevented || !searches || chosenKeys.actionFor(event) !== 'find') return
+  if (!isHereNow() || services.isBusy()) return
+  const at = event.target instanceof Element ? event.target.closest('section:has(> .framed)') : null
+  if (at ? at !== panel : !isTalk) return
+  event.preventDefault()
+  find()
+}
+
 // For who wants the keyboard in the tool: before now, its frame couldn't take it.
 $effect(() => {
-  if (status === 'ready') page?.dispatchEvent(new Event('flab:ready', { bubbles: true }))
+  if (status === 'ready') page?.dispatchEvent(new Event('flab:ready', { bubbles: true, composed: true }))
+})
+$effect(() => {
+  if (lead && status === 'ready') untrack(() => host?.goToFile(lead.path))
 })
 $effect(() => host?.setTheme(theme))
 $effect(() => host?.setSettings(settings))
+$effect(() => host?.setKeys(chosenKeys.inTools(searches)))
 $effect(() => {
   if (!onPointed || status !== 'ready') return
   host?.point(pointing)
@@ -523,6 +628,14 @@ $effect(() => {
 })
 $effect(() => {
   for (const { name, ref } of inputs) host?.setInput(name, ref)
+})
+/** What somebody wrote in this tool, and which waits at the field. A preview gets nobody's words. */
+$effect(() => {
+  if (preview || !tool.requests.includes('flab/conversation.comment')) return
+  for (const { name, ref } of inputs) {
+    if (ref !== null && ref.kind !== 'flab/conversation') continue
+    host?.setComments(name, ref ? services.talk.drafts.commentsOf(ref.id, tool.name) : [])
+  }
 })
 $effect(() => {
   for (const [name, ref] of Object.entries(selections)) {
@@ -546,8 +659,9 @@ function togglePins() {
 
 <Panel
   title={tool.title}
-  heading={isTalk && isHere ? (about?.title ?? '') : undefined}
-  {tag}
+  heading={isTalk && isHere ? ((queue?.current && titleOf(queue.current)) ?? about?.title ?? '') : undefined}
+  tag={tag ?? (isTalk && queue?.reason ? reasonWords[queue.reason] : undefined)}
+  tone={tag || !isTalk ? undefined : queue?.reason && (queue.reason === 'stopped' ? 'bad' : queue.reason === 'back' ? 'good' : 'waits')}
   {subject}
   {isBare}
   id="slot-{id}"
@@ -564,6 +678,7 @@ function togglePins() {
   {/snippet}
   {#snippet buttons()}
     {@render extra?.()}
+    {#if !isBare}{@render head?.()}{/if}
     {#if slow}
       <button
         class="small"
@@ -574,7 +689,7 @@ function togglePins() {
         Stop
       </button>
     {/if}
-    {#if isTalk && conversation && others && !onList && !hasList && !making}
+    {#if isTalk && conversation && others && !onList && !hasList && !queue && !making}
       <button class="others" onclick={() => (onOthers ? onOthers() : onTalk?.(null))}>
         {others} more {others === 1 ? 'needs' : 'need'} you
       </button>
@@ -590,9 +705,15 @@ function togglePins() {
         {isPinned ? 'Pinned' : isPartly ? 'Pin the rest' : 'Pin'}
       </button>
     {/if}
+    {#if outward && about?.changes !== undefined}
+      {#key outward}
+        <OutwardButton {outward} sign={about.changes} onPress={() => ask('commit')} />
+      {/key}
+    {/if}
     {#if folder && talked}
       <OpenFolder id="slot-{id}-editor" conversation={talked} {folder} {yours} />
     {/if}
+    {#if terminals}<TerminalButton {terminals} />{/if}
     <!-- Nothing of what it has is there before a conversation that makes something begins. -->
     {#if isTalk && (conversation || !making)}
       <div class="menu">
@@ -616,7 +737,11 @@ function togglePins() {
               >
             {/snippet}
             {#if conversation}
+              {#if outward && !outward.isNone}
+                {@render row('Commit, push, pull request…', () => ask('commit'))}
+              {/if}
               {#if about?.canGoOn}{@render row('Next step…', () => ask('next'))}{/if}
+              {#if about?.canGoAside}{@render row('Ask on the side', () => ask('aside'))}{/if}
               {#if about?.isOpen}
                 {@render row(
                   about.hasWork ? 'Another work item…' : 'Put it on a work item…',
@@ -625,6 +750,7 @@ function togglePins() {
               {/if}
               {#if isHere && about?.isThere}{@render row('Rename…', () => ask('rename'))}{/if}
               {#if about?.isThere}{@render row('About this conversation', () => ask('about'))}{/if}
+              {#if finds && isHereNow()}{@render row('Find in it', find)}{/if}
               {@render row('New conversation', () => onTalk?.(null))}
             {/if}
             {#if folder && yours.here?.problem && yours.here.editors.length === 0}
@@ -638,6 +764,15 @@ function togglePins() {
               {/if}
               {#if about?.isThere}{@render row('Delete…', () => ask('find', 'delete'))}{/if}
             {/if}
+            {#if acts?.length}
+              <hr>
+              {#each acts as act, at (act.words)}
+                {#if act.about && act.about !== acts[at - 1]?.about}
+                  <p class="no-editor">{act.about}</p>
+                {/if}
+                {@render row(act.words, act.does)}
+              {/each}
+            {/if}
             {#if onMenu || onClose}
               <hr>
               {#if onMenu}{@render row('This panel…', onMenu)}{/if}
@@ -646,7 +781,7 @@ function togglePins() {
           {/snippet}
         </Popped>
       </div>
-    {:else if !isTalk && onMenu && (isShown || Object.keys(selections).length > 0 || tool.settings?.length)}
+    {:else if !isTalk && onMenu && (isShown || Object.keys(selections).length > 0 || tool.settings?.length || acts?.length)}
       <button class="menu" aria-label="More about {tool.title}" aria-haspopup="dialog" onclick={onMenu}>
         <Icon path="M5 12h.01M12 12h.01M19 12h.01" />
       </button>
@@ -746,24 +881,27 @@ function togglePins() {
 
   {#if isBefore}<div class="before">{@render before?.()}</div>{/if}
   {#if working && status !== 'stopped'}
-    {#if src && !replaced}<iframe
-      bind:this={page}
-      {@attach connect}
-      {@attach (frame) => {
+    {#if src && !replaced}<Framed
+      bind:frame={page}
+      onFrame={(frame) => {
+        mayStop(frame, () => host?.close('It took the keyboard while you wrote.'))
+        const ends = [connect(frame), preview ? guardAgainst(frame, () => panel) : undefined]
+        return () => {
+          for (const end of ends) end?.()
+        }
+      }}
+      {@attach (place: HTMLElement) => {
         // A tool that nobody asked to see says nothing about what they have read.
         const id = preview ? undefined : talked
-        return id ? whileSeen(frame, (isOn) => services.api.sawConversation(id, isOn)) : undefined
+        return id ? whileSeen(place, (isOn) => services.api.sawConversation(id, isOn)) : undefined
       }}
-      {@attach (frame) =>
-        mayStop(frame, () => host?.close('It took the keyboard while you wrote.'))}
-      {@attach (frame) => (preview ? guardAgainst(frame, () => panel) : undefined)}
       {src}
       title={tool.title}
       sandbox="allow-scripts"
-      referrerpolicy="no-referrer"
-      class={{ starting: !started, flows, bare: isBare, later: isBefore }}
-      style:height={flows ? `${height}px` : undefined}
-    ></iframe>{/if}
+      isStarting={!started}
+      class={{ flows, bare: isBare, later: isBefore }}
+      style={flows ? `height: ${height}px` : undefined}
+    />{/if}
     {#if preview}
       <WouldLine
         what={line}
@@ -781,7 +919,25 @@ function togglePins() {
         asks={'asks' in tool ? (tool.asks as string[]) : []}
       />
     {/if}
-    {#if attention}
+    {#if attention && tool.name === 'flab/queue'}
+      <Queued
+        api={services.api}
+        {attention}
+        services={services.talk}
+        repository={inputs.find(({ name }) => name === 'repository')?.ref?.id}
+        selected={selections.conversation?.id}
+        {flows}
+        {head}
+        {stands}
+        onChoose={(ref) => {
+          onSelect('conversation', ref)
+          onSelectByUser('conversation')
+        }}
+        onShow={(ref) => void services.onShow(ref)}
+        onRead={() => (listRead = true)}
+        {onQueue}
+      />
+    {:else if attention}
       <Listed
         id="list-{id}"
         api={services.api}
@@ -791,6 +947,7 @@ function togglePins() {
         selected={selections.conversation?.id}
         {flows}
         {isBare}
+        {head}
         onChoose={(ref) => {
           onSelect('conversation', ref)
           onSelectByUser('conversation')
@@ -844,10 +1001,26 @@ function togglePins() {
       {conversation}
       selected={picked}
       asksBelowTool={idsAsked}
+      isAlone={settings?.list === 'beside'}
       {making}
-      onChoose={onTalk}
+      onChoose={chose}
+      {onChange}
+      {onAside}
+      onGo={(at) => host?.go(at)}
       bind:about
+      {queue}
     />
+  {/if}
+  {#if terminals}
+    {#key terminals}
+      <TerminalPane
+        id="slot-{id}-terminal"
+        {terminals}
+        talks={services.api.talks}
+        {theme}
+        onLeave={toMessage}
+      />
+    {/key}
   {/if}
 </Panel>
 
@@ -860,7 +1033,7 @@ function togglePins() {
   />
 {/if}
 
-<svelte:window onfocus={() => folder && void yours.read()} />
+<svelte:window onfocus={() => folder && void yours.read()} onkeydown={findHere} />
 
 <style>
   button {
@@ -1019,25 +1192,24 @@ function togglePins() {
   }
 
   /* A theme without padding gives the frame its room outside the panel's edge. */
-  iframe {
+  :global(section > .framed) {
     flex: 1;
     min-height: 0;
     margin: 0 calc(var(--flab-space-panel) - var(--flab-space-frame));
-    border: 0;
     border-radius: 0 0 var(--flab-shape-panel) var(--flab-shape-panel);
   }
 
   /* Nothing is above it. */
-  iframe.bare {
+  :global(section > .framed.bare) {
     border-radius: var(--flab-shape-panel);
   }
 
-  iframe.flows {
+  :global(section > .framed.flows) {
     flex: 1 0 auto;
   }
 
   /* It loads out of sight while something else is in its place. */
-  iframe.later {
+  :global(section > .framed.later) {
     flex: none;
     height: 0;
     visibility: hidden;
@@ -1048,10 +1220,5 @@ function togglePins() {
     flex: 1;
     flex-direction: column;
     min-height: 0;
-  }
-
-  /* Avoids a flash before the tool knows its theme. */
-  .starting {
-    opacity: 0;
   }
 </style>

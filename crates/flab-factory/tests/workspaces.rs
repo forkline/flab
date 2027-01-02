@@ -193,6 +193,19 @@ fn what_flows_has_no_columns_within_its_columns() {
 }
 
 #[test]
+fn what_flows_is_not_joined() {
+    let panels = with_panels("        - { id: a, tool: flab/run-list }\n");
+    let (workspace, problems) = read(&format!("joined: true\n{panels}"));
+    assert!(workspace.unwrap().joined);
+    assert_eq!(problems.len(), 0, "{problems:#?}");
+
+    let (workspace, problems) = read(&format!("joined: true\nflows: true\n{panels}"));
+    let workspace = workspace.unwrap();
+    assert!(workspace.flows && !workspace.joined);
+    assert!(problems[0].contains("can't be joined"), "{problems:?}");
+}
+
+#[test]
 fn only_some_tools_can_stay_out_while_empty() {
     let (workspace, problems) = read(&with_panels(
         "        - { id: a, tool: flab/notes, when_empty: hidden }

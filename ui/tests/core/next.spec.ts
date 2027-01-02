@@ -1,6 +1,6 @@
 /** “Next step”: from a conversation to a work item, a branch or a run, on the page. */
 import { readFileSync } from 'node:fs'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { command, slot } from '../flab.ts'
 import { fits, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
@@ -272,6 +272,31 @@ test.describe('on a phone', () => {
   })
 })
 
+test('the form shows the change before it asks, and proposes a short title', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    talk: [[{ run: "printf 'a\\nb\\n' > new.txt; seq 200 > long.txt" }, { say: 'Done.' }]],
+  })
+  await bench.serve()
+  await ready(page, bench, 'The total on a receipt is off by a cent. Find out why, and fix it.')
+  await open(page)
+  const change = form(page).getByRole('region', { name: '2 files changed' })
+  await expect(change).toBeInViewport({ ratio: 1 })
+  await expect(change).toContainText('long.txt')
+  // With a long change, the question and the title are still in view.
+  const question = form(page).getByRole('group', { name: 'What should this become?' })
+  await expect(question).toBeInViewport({ ratio: 1 })
+  await expect(title(page)).toBeInViewport({ ratio: 1 })
+  const top = async (one: Locator) => (await one.boundingBox())?.y ?? 0
+  expect(await top(change)).toBeLessThan(await top(question))
+  await expect(title(page)).toHaveValue('The total on a receipt is off by a cent')
+  // It is the same change for each thing that it can become.
+  await choose(page, 'A run of a factory')
+  await expect(change).toContainText('long.txt')
+})
+
 test('the line at the field counts all that nobody has kept, until it is kept', async ({
   page,
   create,
@@ -286,7 +311,7 @@ test('the line at the field counts all that nobody has kept, until it is kept', 
   await bench.serve()
   await ready(page, bench, 'Add a file')
   const line = kept(page)
-  const keep = line.getByRole('button', { name: 'Keep…' })
+  const keep = line.getByRole('button', { name: 'Commit…' })
   await expect(line).toContainText('1 file changed +2 −0, in no branch of your repository')
 
   // A turn that changes nothing leaves it, and so does a reload.
@@ -299,15 +324,18 @@ test('the line at the field counts all that nobody has kept, until it is kept', 
 
   await expect(keep).not.toHaveAttribute('aria-disabled', 'true')
   await keep.click()
-  await choose(page, 'Only a branch')
+  const commit = page.getByRole('dialog', { name: 'Commit and push' })
+  const go = commit.getByRole('button', { name: 'Commit', exact: true })
+  await expect(go).not.toHaveAttribute('aria-disabled', 'true')
   // Flab's next count is held back, so that the line is seen as it is until then.
   const { promise, resolve: release } = Promise.withResolvers<void>()
   await page.route(copyCount, async (route) => {
     await promise
     await route.continue()
   })
-  await push(page, 'Make the branch')
-  await expect(strip(page).getByText(/Made the branch/)).toBeVisible()
+  await go.click()
+  await expect(commit.getByText(/^Committed [0-9a-f]{7}\.$/)).toHaveCount(1)
+  await page.keyboard.press('Escape')
   // It says nothing of where the file is, which the press has just changed.
   await expect(line).not.toContainText('branch')
   await expect(line).toContainText('1 file changed +2 −0')
@@ -315,9 +343,9 @@ test('the line at the field counts all that nobody has kept, until it is kept', 
   release()
   await expect(line).toHaveCount(0)
 
-  // The next branch has all of the file, so all of it is counted.
+  // The next commit goes on top of this one, so only what is new since then is counted.
   await write(page, 'One more line')
-  await expect(line).toContainText('1 file changed +3 −0, changed since the branch was made')
+  await expect(line).toContainText('1 file changed +1 −0, changed since the branch was made')
 })
 
 test('while turns follow each other, the line says that its numbers are older', async ({
@@ -338,7 +366,8 @@ test('while turns follow each other, the line says that its numbers are older', 
 
   await write(page, 'Second')
   await expect(line).toContainText('1 file changed +1 −0 before this turn')
-  await expect(line.getByRole('button')).toHaveCount(0)
+  // It can be looked at, and not kept.
+  await expect(line.getByRole('button')).toHaveText(['1 file changed'])
   // This one waits, so no moment is between the two turns in which Flab could count.
   await write(page, 'Third')
   await expect(strip(page).getByText('Waits until it is done')).toBeVisible()
@@ -632,7 +661,8 @@ test('names of files can’t say something about themselves, and the text field 
   expect(most).toBeGreaterThan(grown)
   expect(most).toBeLessThan(12 * 30 + 30)
 
-  await choose(page, 'Only a branch')
+  await choose(page, 'A run of a factory')
+  await choose(page, 'From what is in the private copy, as a new branch')
   const copy = form(page).getByRole('region', { name: 'What the branch gets' })
   await expect(copy.getByRole('listitem').filter({ hasText: 'a⟨000A⟩b added' })).toHaveCount(2)
 })
@@ -690,7 +720,7 @@ test('the form doesn’t come back by itself in a conversation that was left', a
   await title(page).fill('Kept')
   // Something other than a press of the person shows a new one, and then this one again. That button
   // is behind the form, so only a script gets there.
-  const another = page.locator('header button', { hasText: /^New$/ })
+  const another = page.locator('button.new-talk')
   await another.evaluate((button: HTMLButtonElement) => button.click())
   await expect(form(page)).toHaveCount(0)
   await fromList(page, /Round once/)

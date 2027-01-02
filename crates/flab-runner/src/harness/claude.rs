@@ -5,14 +5,19 @@ use std::env;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use agent_client_protocol as acp;
 use agent_client_protocol::v1::schema::{InitializeResponse, Meta};
-use flab_claude::{CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION};
-use serde_json::Value;
+use flab_claude::{
+    CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION, LIMIT, STEER, STOP_AGENT as STOP_ONE,
+};
+use jiff::Timestamp;
+use serde_json::{Value, json};
 
 use super::{
-    BuiltIn, CANT_DELETE, CONTINUE_SESSION, Check, Checking, DELETE_SESSION, Description, Harness,
-    Holder, Installed, LONGEST_NAME, LONGEST_VERSION, RepositoryFiles, SAY_IF_WORKING, SHOW_AGENTS,
-    TAKE_PICTURES,
+    ADD_TO_TURN, BuiltIn, CANT_DELETE, CONTINUE_SESSION, Check, Checking, DELETE_SESSION,
+    Description, Harness, Holder, Installed, LONGEST_NAME, LONGEST_VERSION, Limit, ListSwitch,
+    RepositoryFiles, SAY_IF_WORKING, SHOW_AGENTS, STOP_AGENT, TAKE_BACK_ADDED, TAKE_PICTURES,
+    TELL_LIMITS, TELL_SUMMARIES, Theirs,
 };
 use crate::models::shown;
 use crate::talk::ContextUse;
@@ -28,6 +33,11 @@ const SAYS: &str = "flab/harness";
 const MOST_VERSIONS: usize = 20;
 /// Its own program.
 const PROGRAM: &str = "claude";
+/// With `1`, every model has the tools for a list of tasks. See
+/// `docs/decisions/0100-claude-code-through-an-adapter-of-flabs-own.md`.
+const LIST_TOOLS: &str = "CLAUDE_CODE_ENABLE_TODO_TOOLS";
+/// With `0`, those are `TodoWrite`, with the whole list each time, which the adapter reads.
+const SINGLE_TASKS: &str = "CLAUDE_CODE_ENABLE_TASKS";
 
 /// Claude Code on this computer. `FLAB_CLAUDE` names another one, and none if it is empty. From the
 /// `PATH`, never one that a repository brought along: a relative one, one inside `outside`, or one
@@ -81,7 +91,22 @@ impl Harness for Claude {
         known.set(SAY_IF_WORKING, Err(why));
         known.set(SHOW_AGENTS, Ok(()));
         known.set(TAKE_PICTURES, Ok(()));
+        known.set(TELL_SUMMARIES, Ok(()));
+        // It names a limit only for a subscription. With an API key there are only the words of the
+        // error.
+        known.set(TELL_LIMITS, Ok(()));
+        known.set(ADD_TO_TURN, Ok(()));
+        known.set(TAKE_BACK_ADDED, Ok(()));
+        known.set(STOP_AGENT, Ok(()));
         known
+    }
+
+    fn steering(&self) -> Option<&'static str> {
+        Some(STEER)
+    }
+
+    fn stopping_agent(&self, session: &str, agent: &str) -> Option<(&'static str, Value)> {
+        Some((STOP_ONE, json!({"sessionId": session, "agentId": agent})))
     }
 
     /// The name and version there are the adapter's. Those of Claude Code come with the session.
@@ -109,6 +134,43 @@ impl Harness for Claude {
         folder: &Path,
     ) -> Option<Result<(Vec<String>, PathBuf), String>> {
         matches!(command, [only] if only == CLAUDE).then(|| adapter(folder))
+    }
+
+    /// What the adapter says in the error of a prompt that ran into a limit.
+    fn limit_in(&self, error: &acp::Error) -> Option<Limit> {
+        let said = error.data.as_ref()?.get(LIMIT)?;
+        let seconds = said["resetsAt"].as_i64();
+        let until = seconds.and_then(|at| Timestamp::from_second(at).ok());
+        Some(Limit::until(until))
+    }
+
+    /// Two variables, which `claude` gets from the adapter. One that the person set stays, and so
+    /// does what the `env` of their settings says, which counts over both.
+    fn list_of_tasks(&self, theirs: Theirs) -> Option<ListSwitch> {
+        let set = |name| theirs(name).map(|value| value.to_string_lossy().to_ascii_lowercase());
+        let (tools, single) = (set(LIST_TOOLS), set(SINGLE_TASKS));
+        let is_one_of = |value: &Option<String>, all: [&str; 4]| {
+            value.as_deref().map(|value| all.contains(&value))
+        };
+        let gives = if is_one_of(&tools, ["1", "true", "yes", "on"]) == Some(false) {
+            Err("your CLAUDE_CODE_ENABLE_TODO_TOOLS keeps its list of tasks off")
+        } else if is_one_of(&single, ["0", "false", "no", "off"]) == Some(false) {
+            Err(
+                "your CLAUDE_CODE_ENABLE_TASKS has it change one task at a time, which Flab \
+                 doesn’t show",
+            )
+        } else {
+            Ok(())
+        };
+        let open = [(LIST_TOOLS, tools, "1"), (SINGLE_TASKS, single, "0")].into_iter();
+        let open = open.filter(|(_, theirs, _)| theirs.is_none());
+        Some(ListSwitch {
+            of: self.id(),
+            variables: open
+                .map(|(name, _, ours)| (name, ours.to_owned()))
+                .collect(),
+            gives,
+        })
     }
 
     /// Only what the adapter marks as said of the session counts. Without a mark, a record is from
@@ -245,6 +307,34 @@ mod tests {
         let program = scripted(folder.path(), "claude", body);
         let command = ["flab", "claude-acp", "--claude", &program].map(str::to_owned);
         Claude.check(&command, folder.path()).unwrap().await
+    }
+
+    #[test]
+    fn its_list_of_tasks_is_switched_on_where_the_person_left_it_open() {
+        type Variables<'a> = &'a [(&'a str, &'a str)];
+        let ours = [(LIST_TOOLS, "1"), (SINGLE_TASKS, "0")];
+        let all: [(Variables, Variables, bool); 6] = [
+            (&[], &ours, true),
+            (&[(LIST_TOOLS, "1")], &ours[1..], true),
+            (&[(SINGLE_TASKS, "false")], &ours[..1], true),
+            (&[(LIST_TOOLS, "0")], &ours[1..], false),
+            (&[(SINGLE_TASKS, "1")], &ours[..1], false),
+            (&[(LIST_TOOLS, ""), (SINGLE_TASKS, "0")], &[], false),
+        ];
+        for (theirs, added, gives) in all {
+            let read = |name: &str| {
+                let one = theirs.iter().find(|(one, _)| *one == name);
+                one.map(|(_, value)| std::ffi::OsString::from(value))
+            };
+            let switch = Claude.list_of_tasks(&read).unwrap();
+            let variables = switch.variables.iter();
+            let variables: Vec<_> = variables.map(|(name, value)| (*name, &**value)).collect();
+            assert_eq!(
+                (&*variables, switch.gives.is_ok()),
+                (added, gives),
+                "{theirs:?}"
+            );
+        }
     }
 
     #[tokio::test]

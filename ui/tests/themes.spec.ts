@@ -4,7 +4,7 @@ import { expectReadable, frameOf } from './look.ts'
 import { test } from './pressing.ts'
 
 const themes = ['paper', 'night', 'ink', 'blueprint']
-const names = ['Today', 'Work', 'Runs', 'Factories', 'Tools']
+const names = ['Today', 'Queue', 'Work', 'Runs', 'Factories', 'Tools']
 
 const look = (target: Page | Frame) =>
   target.evaluate(() => {
@@ -158,7 +158,12 @@ for (const theme of themes) {
     await expectReadable(await frameOf(page, 'Run'))
     for (const name of names) {
       await command(page, `Go to ${name}`)
-      await expect(page.getByRole('heading', { name, level: 1, exact: true })).toBeVisible()
+      const heading = page.getByRole('heading', { name, level: 1, exact: true })
+      // Queue and Work are one page, so their name is there for a screen reader only.
+      if (name === 'Queue' || name === 'Work') {
+        await expect(heading).toHaveCount(1)
+        await expect(page.getByRole('region', { name: 'Conversation', exact: true })).toBeVisible()
+      } else await expect(heading).toBeVisible()
       await expectReadable(page)
     }
     await command(page, 'Settings')

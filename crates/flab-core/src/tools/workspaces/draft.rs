@@ -1400,6 +1400,7 @@ impl Tools {
             "icon": workspace.icon,
             "note": workspace.note,
             "flows": workspace.flows,
+            "joined": workspace.joined,
             "phone": workspace.phone,
             "columns": shown_columns,
             "taken_out": taken_out,

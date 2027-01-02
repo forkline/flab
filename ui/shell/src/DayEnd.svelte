@@ -10,7 +10,7 @@ import type { EndOfDay, FlabApi, OwnTime } from './api.ts'
 import DayEndForm from './DayEndForm.svelte'
 import DayEndState from './DayEndState.svelte'
 import { eodChanges } from './eod.svelte.ts'
-import { lastModeOf } from './talk/words.ts'
+import { lastModeOf } from './talk/mode.ts'
 import { visibly } from './visibly.ts'
 
 interface Props {

@@ -54,7 +54,7 @@ fn talk(server: &Server, key: &str, more: Value) -> Value {
     settled(server, &conversation)
 }
 
-fn settled(server: &Server, conversation: &str) -> Value {
+pub fn settled(server: &Server, conversation: &str) -> Value {
     let mut last = Value::Null;
     wait_until("an answer or a reason", || {
         last = server.get(&format!("/api/conversations/{conversation}"));
@@ -302,6 +302,114 @@ fn a_model_that_is_gone_holds_the_message_until_another_is_chosen() {
     // Without one, the engine goes on with what it has.
     let now = server.post(&change, &json!({"model": null}));
     assert_eq!(now["chosen_model"], Value::Null, "{now}");
+}
+
+/// The same with levels of effort for one of the models, which the engine only says while it uses it.
+fn with_levels() -> Value {
+    let mut models = grouped();
+    models["efforts"] = json!({"maker/large": ["low", "medium", "high"]});
+    models
+}
+
+#[test]
+fn a_level_of_effort_counts_from_the_next_message_and_another_model_takes_it_back() {
+    let bench = Bench::simple();
+    add(&bench, "many", &with_levels());
+    let server = bench.serve();
+    let large = |server: &Server| models_of(server, "many")["models"][1].clone();
+
+    let new = json!({"engine": "many", "model": "maker/large", "effort": "high"});
+    let now = talk(&server, "k1", new);
+    assert_eq!(
+        (&now["effort"], &now["chosen_effort"]),
+        (&json!("high"), &json!("high")),
+        "{now}"
+    );
+    // Until then nobody knew them, and the usual one is that from before the choice.
+    let levels = json!([
+        {"value": "low", "name": "low"},
+        {"value": "medium", "name": "medium"},
+        {"value": "high", "name": "high"},
+    ]);
+    assert_eq!(large(&server)["efforts"], levels);
+    assert_eq!(large(&server)["usual_effort"], "medium");
+    assert_eq!(
+        models_of(&server, "many")["models"][0]["efforts"],
+        Value::Null
+    );
+
+    let conversation = id(&now);
+    let change = format!("/api/conversations/{conversation}/change");
+    let now = server.post(&change, &json!({"effort": "low"}));
+    assert_eq!(
+        (&now["effort"], &now["chosen_effort"]),
+        (&json!("high"), &json!("low")),
+        "{now}"
+    );
+    let path = format!("/api/conversations/{conversation}");
+    let say = |turn: u32| {
+        let message = json!({"text": "Again", "key": turn.to_string()});
+        server.post(&format!("{path}/messages"), &message);
+        let mut now = Value::Null;
+        wait_until("the answer", || {
+            now = server.get(&path);
+            !now["held"].is_null() || now["turns"] == turn && now["state"] == "ready"
+        });
+        now
+    };
+    assert_eq!(say(2)["effort"], "low");
+    // A new process has its own again, and gets the chosen one before the next message.
+    wait_until("the engine to end", || server.get(&path)["runner"] == false);
+    assert_eq!(say(3)["effort"], "low");
+    assert_eq!(large(&server)["usual_effort"], "medium");
+
+    // A level is one of a model, so the next model begins with its own.
+    let now = server.post(&change, &json!({"model": "maker/small"}));
+    assert_eq!(now["chosen_effort"], Value::Null, "{now}");
+    let now = say(4);
+    assert_eq!(
+        (&now["model"], &now["effort"], &now["held"]),
+        (&json!("maker/small"), &Value::Null, &Value::Null),
+        "{now}"
+    );
+    // Both at once: the level is for the model that comes with it.
+    let now = server.post(&change, &json!({"model": "maker/large", "effort": "high"}));
+    assert_eq!(now["chosen_effort"], "high", "{now}");
+    assert_eq!(say(5)["effort"], "high");
+}
+
+#[test]
+fn a_level_that_the_model_does_not_have_holds_the_message() {
+    let bench = Bench::simple();
+    add(&bench, "many", &with_levels());
+    let server = bench.serve();
+    let new = json!({"engine": "many", "model": "maker/large", "effort": "extreme"});
+    let held = talk(&server, "k1", new);
+    // The engine would say yes and change nothing.
+    assert_eq!(
+        held["held"],
+        "the engine doesn't take the effort “extreme” (it has low, medium, high with this model)",
+        "{held}"
+    );
+    assert_eq!(held["waiting"][0]["text"], "Hello", "{held}");
+    let change = format!("/api/conversations/{}/change", id(&held));
+    let (status, answer) = server.request("POST", &change, Some(&json!({"effort": "a\nb"})));
+    assert_eq!(status, 400, "{answer}");
+    server.post(&change, &json!({"effort": "high"}));
+    let now = settled(&server, &id(&held));
+    assert_eq!(
+        (&now["effort"], &now["held"]),
+        (&json!("high"), &Value::Null)
+    );
+
+    // A model without levels has nothing to set, and the message goes.
+    let new = json!({"engine": "many", "model": "maker/small", "effort": "high"});
+    let now = talk(&server, "k2", new);
+    assert_eq!(
+        (&now["held"], &now["effort"]),
+        (&Value::Null, &Value::Null),
+        "{now}"
+    );
 }
 
 #[test]

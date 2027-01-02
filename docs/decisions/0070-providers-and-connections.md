@@ -75,6 +75,8 @@ The sign-in stays where it is, such as in `gh`. Where a tracker's command line g
 
 **GitHub and Forgejo come with Flab,** written in TypeScript, and need no folder. GitHub needs `gh`. A folder with the same name in your Flab repository goes before the one inside, and a new version of Flab asks only if one of them can get at more than you allowed. **Others, such as GitLab, are for the community,** so [how to write one](../connectors.md) is explained with an example, and `flab check` says what one gives.
 
+**A pull request of a conversation is no connection.** To open one, and to read its checks and comments, Flab starts your `gh` itself, only at your press ([0055](0055-where-a-conversation-works.md#out-of-your-computer)). A connector only reads, and needs a connection that you set up and allow first. The repository is the one of the remote, so there is nothing to set up.
+
 **The Forgejo provider asks Forgejo's own API,** and not its command line `fj`. Looked at on 24 December 2026, version 0.7.0:
 
 - `fj` prints text for people, without an option for JSON. That text can change with every version.

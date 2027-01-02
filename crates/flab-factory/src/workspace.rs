@@ -25,7 +25,7 @@ use crate::{
 pub const WORKSPACES: &str = "workspaces";
 /// Flab's own workspaces. A file with one of these names takes the place of Flab's only after the
 /// person said so on this computer.
-pub const OWN_WORKSPACES: [&str; 4] = ["today", "work", "runs", "factories"];
+pub const OWN_WORKSPACES: [&str; 5] = ["today", "queue", "work", "runs", "factories"];
 /// Pages of Flab that aren't made of panels, or not from a file.
 const TAKEN: [&str; 5] = ["tools", "repository", "setup", "settings", "ready"];
 /// The tools whose panel can stay out while there is nothing to show. The page has to know how to
@@ -66,6 +66,9 @@ pub struct Workspace {
     /// Like a page: each column fills up on its own, and the page scrolls.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub flows: bool,
+    /// Like one page: a line between the panels, and no heading above them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub joined: bool,
     /// The ids of panels in the order on a phone. Those that aren't named come after.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub phone: Vec<String>,
@@ -323,7 +326,9 @@ pub fn read_workspace(content: &str, file: &Path) -> (Option<Workspace>, Vec<Pro
 
 fn read_top(content: &str, name: &str, report: &mut Reporter) -> Option<Workspace> {
     let node = yaml::parse(content, 1, report)?;
-    let known = ["title", "note", "icon", "layout", "flows", "phone"];
+    let known = [
+        "title", "note", "icon", "layout", "flows", "joined", "phone",
+    ];
     let mut fields = Fields::read(node, 1, "a workspace", &known, report)?;
     let title = fields.require("title", "title: Requests", report);
     let title = title.and_then(|node| line(node, "`title`", LONGEST_TITLE, report));
@@ -344,20 +349,18 @@ fn read_top(content: &str, name: &str, report: &mut Reporter) -> Option<Workspac
         is_known.then_some(icon)
     });
     let flows = fields.take("flows");
-    let flows = flows.is_some_and(|node| {
+    let flows = flows.is_some_and(|node| yes(node, "flows", report));
+    let joined = fields.take("joined").is_some_and(|node| {
         let line = node.line;
-        match text(node, "`flows`", report).as_deref() {
-            Some("true") => true,
-            Some("false") | None => false,
-            Some(_) => {
-                report.add(
-                    line,
-                    "`flows` is `true` or `false`.",
-                    "Write `flows: true`.",
-                );
-                false
-            }
+        let joined = yes(node, "joined", report);
+        if joined && flows {
+            report.add(
+                line,
+                "A workspace that flows can't be joined.",
+                "Remove `joined`, or `flows`.",
+            );
         }
+        joined && !flows
     });
     let phone = fields.take("phone");
     let layout = fields.require("layout", "layout: { columns: [] }", report)?;
@@ -388,11 +391,29 @@ fn read_top(content: &str, name: &str, report: &mut Reporter) -> Option<Workspac
         note,
         icon,
         flows,
+        joined,
         phone: phone.unwrap_or_default(),
         columns,
     };
     check_follows(&mut workspace, &panels.follows, report);
     Some(workspace)
+}
+
+/// Whether this field of the workspace is `true`.
+fn yes(node: Node, field: &str, report: &mut Reporter) -> bool {
+    let line = node.line;
+    match text(node, &format!("`{field}`"), report).as_deref() {
+        Some("true") => true,
+        Some("false") | None => false,
+        Some(_) => {
+            report.add(
+                line,
+                format!("`{field}` is `true` or `false`."),
+                format!("Write `{field}: true`."),
+            );
+            false
+        }
+    }
 }
 
 /// The order on a phone, which names panels by their ids.

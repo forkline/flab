@@ -6,13 +6,17 @@ use anyhow::{Context, bail};
 use flab_core::Core;
 use flab_core::http::{self, Listeners};
 use flab_core::interface::{BuiltIn, Interface};
+use flab_core::terminals::Terminals;
 use flab_core::tools::Tools;
 use flab_extension::Host;
 use serde_json::json;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
 
-use crate::{eod, start, tools};
+use crate::{eod, notify, start, tools};
+
+/// For taking the notifications away at the end.
+const TO_CLEAN_UP: Duration = Duration::from_secs(1);
 
 /// The page and the tools, in release builds. See `build.rs`.
 const BUILT_IN: &[BuiltIn] = include!(concat!(env!("OUT_DIR"), "/interface.rs"));
@@ -168,30 +172,60 @@ pub async fn run(core: &Core, args: &Args, front: Front) -> anyhow::Result<()> {
         }
     });
 
-    let served = http::serve(core.clone(), listeners, token, interface, tools);
-    tokio::pin!(served);
-    let asks = !args.json && !args.until_stdin_closes;
-    tokio::select! {
-        served = &mut served => served?,
-        _ = terminate.recv() => {}
-        () = stdin_closed(), if args.until_stdin_closes => {}
-        _ = interrupt.recv() => {
-            if asks && eod::should_ask(core) {
-                // It goes on serving meanwhile, so that what it asks can be answered.
-                tokio::select! {
-                    served = &mut served => served?,
-                    _ = terminate.recv() => {}
-                    _ = interrupt.recv() => {}
-                    left = eod::before_leaving(core) => {
-                        if let Err(error) = left {
-                            eprintln!("flab: {error:#}");
+    let (end, ended) = oneshot::channel::<()>();
+    let telling = tokio::spawn(notify::run(core.clone(), port, ended));
+
+    let terminals = Terminals::new(
+        core.clone(),
+        vec![std::env::current_exe()?.into(), "terminal-shell".into()],
+    );
+    let served = http::serve(
+        core.clone(),
+        listeners,
+        token,
+        interface,
+        tools,
+        terminals.clone(),
+    );
+    let stopped: anyhow::Result<()> = async {
+        tokio::pin!(served);
+        let asks = !args.json && !args.until_stdin_closes;
+        tokio::select! {
+            served = &mut served => served?,
+            _ = terminate.recv() => {}
+            () = stdin_closed(), if args.until_stdin_closes => {}
+            _ = interrupt.recv() => {
+                if asks && eod::should_ask(core) {
+                    // It goes on serving meanwhile, so that what it asks can be answered.
+                    tokio::select! {
+                        served = &mut served => served?,
+                        _ = terminate.recv() => {}
+                        _ = interrupt.recv() => {}
+                        left = eod::before_leaving(core) => {
+                            if let Err(error) = left {
+                                eprintln!("flab: {error:#}");
+                            }
                         }
                     }
                 }
             }
         }
+        Ok(())
     }
-    Ok(())
+    .await;
+    // The shells that Flab started end with it. What they leave running is named and left alone.
+    // Without its arguments, which can hold a secret, because this may go into a log.
+    for left in terminals.close_all().await {
+        let program = left.command.split(' ').next().unwrap_or_default();
+        eprintln!(
+            "flab: process {} ({program}) still runs from a terminal that was closed",
+            left.pid
+        );
+    }
+    drop(end);
+    // A desktop that doesn't answer doesn't hold up the end.
+    let _ = tokio::time::timeout(TO_CLEAN_UP, telling).await;
+    stopped
 }
 
 /// What `flab serve` says once it listens.

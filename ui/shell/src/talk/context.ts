@@ -11,11 +11,15 @@ const tokens = (count: number) =>
   `${count.toLocaleString('en')} ${count === 1 ? 'token' : 'tokens'}`
 
 /**
- * Whether what the engine last said of it can be from before the latest turn: one works, or was cut
- * off or failed before the engine said it again.
+ * Whether what the engine last said of it can be from before the latest turn: one works, was cut off
+ * or failed, or ended without the engine saying it again.
  */
-export const isOldIn = ({ state, failed }: Pick<ConversationSummary, 'state' | 'failed'>) =>
-  state !== 'ready' || failed !== undefined
+export const isOldIn = ({
+  state,
+  failed,
+  usage,
+}: Pick<ConversationSummary, 'state' | 'failed'> & Partial<Pick<ConversationSummary, 'usage'>>) =>
+  state !== 'ready' || failed !== undefined || usage?.context?.earlier === true
 
 /** In percent, rounded down. Nothing if nobody knows it for sure. */
 export function shareOf(context: ContextUse | undefined): number | undefined {

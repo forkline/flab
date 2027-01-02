@@ -1,5 +1,6 @@
 # Flab's own Work. The page reads this file when it is built.
 title: Work
+joined: true
 phone: [talk, talks, list, item, notes]
 layout:
   columns:

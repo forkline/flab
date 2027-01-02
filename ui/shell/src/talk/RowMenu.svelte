@@ -19,30 +19,35 @@ export interface Items {
  * that opened it. It closes with `Escape`, `Tab`, a press elsewhere, and when the list moves.
  */
 import { onMount } from 'svelte'
+import { withKeyboard } from '../frames.ts'
 
 interface Props {
   id: string
   label: string
   /** The button that opened it. */
   opener: HTMLElement
+  /** Where the other button of the pointer was pressed. Without it, it stands at its button. */
+  point?: { x: number; y: number } | undefined
   groups: Items[]
   onClose(): void
 }
 
-const { id, label, opener, groups, onClose }: Props = $props()
+const { id, label, opener, point, groups, onClose }: Props = $props()
 
 let menu: HTMLElement
 const width = 268
 
 function place() {
-  const { top, bottom, right } = opener.getBoundingClientRect()
+  const { top, bottom, right } = point
+    ? { top: point.y, bottom: point.y, right: point.x }
+    : opener.getBoundingClientRect()
   const above = top - 14
   const below = innerHeight - bottom - 14
   const isBelow = below >= Math.min(menu.scrollHeight, above)
   const wide = Math.min(width, innerWidth - 16)
   menu.style.width = `${wide}px`
   // Beside a narrow list there is room to the right of the button.
-  const left = right - wide < 8 ? Math.min(right - 36, innerWidth - wide - 8) : right - wide
+  const left = point ? Math.min(point.x, innerWidth - wide - 8) : right - wide < 8 ? Math.min(right - 36, innerWidth - wide - 8) : right - wide
   menu.style.left = `${Math.max(8, left)}px`
   menu.style.maxHeight = `${Math.max(120, isBelow ? below : above)}px`
   menu.style.top = isBelow ? `${bottom + 4}px` : 'auto'
@@ -86,11 +91,11 @@ onMount(() => {
   onresize={onClose}
   onscrollcapture={(event) => !menu?.contains(event.target as Node) && onClose()}
   onpointerdowncapture={(event) => {
-    const at = event.target as Node
+    const pressed = event.target as Node
     // The button closes it itself.
-    if (!menu.contains(at) && !opener.contains(at)) onClose()
+    if (!menu.contains(pressed) && !opener.contains(pressed)) onClose()
   }}
-  onblur={() => document.activeElement instanceof HTMLIFrameElement && onClose()}
+  onblur={() => withKeyboard() instanceof HTMLIFrameElement && onClose()}
 />
 
 <div

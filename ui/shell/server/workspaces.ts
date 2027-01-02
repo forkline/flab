@@ -33,7 +33,7 @@ function known(value: object, ...fields: string[]) {
 }
 
 function read(name: string, file: Record<string, unknown>): FileWorkspace {
-  known(file, 'title', 'flows', 'phone', 'layout')
+  known(file, 'title', 'flows', 'joined', 'phone', 'layout')
   const { columns } = file.layout as { columns: FileColumn[] }
   const all = columns.map((column) => {
     known(column, 'width', 'panels')
@@ -55,6 +55,7 @@ function read(name: string, file: Record<string, unknown>): FileWorkspace {
     name,
     title: file.title as string,
     ...(file.flows === true && { flows: true }),
+    ...(file.joined === true && { joined: true }),
     ...(Array.isArray(file.phone) && { phone: file.phone as string[] }),
     columns: all,
     problems: [],

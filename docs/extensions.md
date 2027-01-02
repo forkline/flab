@@ -65,7 +65,7 @@ Press Ctrl+K and choose "Open Run title". It follows the run that you select in 
 | `talks` | The input with the conversation that it shows, such as `talks: conversation`. Then Flab puts the field, the questions of the agents and "Stop" below it. A panel can't have it. Another tool's input for a `flab/conversation` can follow the conversation that a person talks in there, as **Agents** does. See [0057](decisions/0057-the-field-is-flabs.md). |
 | `reads` | The kinds it may read, besides those in `inputs` and `writes`: `flab/run`, `flab/evidence`, `flab/product`, `flab/work`, `flab/conversation`, `flab/ticket`, `flab/day` ([the daily file](#the-daily-file)), `flab/factory`, `flab/note` ([notes of products](#notes-of-products)), `flab/stage` (only to point at, not to read), and those that tools add. Evidence of a conversation needs both `flab/evidence` and `flab/conversation`. |
 | `writes` | The kinds it may create, change and remove. Never Flab's own. |
-| `requests` | What it may ask for: `flab/run.answer`, `flab/run.cancel`, `flab/run.resume`, `flab/run.start`, `flab/branch.check` (opens Flab’s form to [check a pull request here](decisions/0032-work-items-in-files.md#a-check-of-a-branch-has-no-work-item); only you can start it there), `flab/work.create`, `flab/work.change`, `flab/work.close`, `flab/work.reopen`, `flab/work.link`, `flab/work.attach` (which [notes of products](#notes-of-products) are put on it), `flab/work.notes` and `flab/conversation.start` (each opens a form of Flab’s for a work item), `flab/factory.draft`, `flab/factory.save`, `flab/note.edit` (opens Flab's form for a [note of a product](#notes-of-products), with the id `+<product>` for a new one, which `values` can begin with a `title`, `text`, `question`, `options`, `answer` and `from`; only you can commit there), `flab/note.confirm` (says that a note is still right, and commits that), `flab/panel.make` (opens the form for a new panel with a `query` and a `show` in JSON, of runs, work items or products), `flab/conversation.draft`, and the actions that tools add. The last of Flab’s own puts a text into the empty field of an open conversation, or takes the place of the text that the tool put there before, if nobody changed it. Flab says which tool it is from until it is sent or emptied, and nothing sends it: only you can. |
+| `requests` | What it may ask for: `flab/run.answer`, `flab/run.cancel`, `flab/run.resume`, `flab/run.start`, `flab/branch.check` (opens Flab’s form to [check a pull request here](decisions/0032-work-items-in-files.md#a-check-of-a-branch-has-no-work-item); only you can start it there), `flab/work.create`, `flab/work.change`, `flab/work.close`, `flab/work.reopen`, `flab/work.link`, `flab/work.attach` (which [notes of products](#notes-of-products) are put on it), `flab/work.notes` and `flab/conversation.start` (each opens a form of Flab’s for a work item), `flab/factory.draft`, `flab/factory.save`, `flab/note.edit` (opens Flab's form for a [note of a product](#notes-of-products), with the id `+<product>` for a new one, which `values` can begin with a `title`, `text`, `question`, `options`, `answer` and `from`; only you can commit there), `flab/note.confirm` (says that a note is still right, and commits that), `flab/panel.make` (opens the form for a new panel with a `query` and a `show` in JSON, of runs, work items or products), `flab/conversation.comment` (puts a comment that the person wrote in your tool at the field, [see below](#comments-at-the-field)), `flab/conversation.back` and `flab/conversation.aside` ([going back and going on aside](#going-back-and-going-on-aside)), `flab/conversation.stop_agent` (stops one agent of a conversation and those that it started, named in `values` as `agent`; Flab asks you first unless it is sure of your press), `flab/conversation.draft`, and the actions that tools add. The last of Flab’s own puts a text into the empty field of an open conversation, or takes the place of the text that the tool put there before, if nobody changed it. Flab says which tool it is from until it is sent or emptied, and nothing sends it: only you can. |
 | `kinds`, `actions` | What it adds to Flab. See [New kinds](#new-kinds). |
 | `events`, `listens` | What it may publish, and what it wants to hear |
 | `commands` | What it may run on your computer. See [below](#a-tool-that-runs-commands). |
@@ -80,12 +80,28 @@ Press Ctrl+K and choose "Open Run title". It follows the run that you select in 
 ### What Flab reads
 
 - **Your files as they are now**, committed or not. A factory is different: a run uses it from a commit. See [0035](decisions/0035-one-file-for-a-tool.md#flab-reads-tools-as-you-save-them).
-- **Only the tool's own folder.** `main.ts` can import other files in it (`.ts`, `.js`, `.css`, `.json`, images and fonts) and `@forkline/flab-tool`. Anything outside, hidden files, and links that lead out are refused.
+- **Only the tool's own folder.** `main.ts` can import other files in it (`.ts`, `.js`, `.css`, `.json`, images and fonts) and [`@forkline/flab-tool`](#what-the-library-has). Anything outside, hidden files, and links that lead out are refused.
 - **Flab doesn't check types.** It removes them. An editor knows the types of `@forkline/flab-tool` only if you tell it where the library is.
 - **A package, such as `svelte`, is a mistake** that explains [`dist/`](#a-tool-with-a-framework). A `.css` file becomes a style of the page, and an image, `.json` or `.md` becomes part of it.
 - **A build has limits:** 10 seconds, 1 GB of memory, 500 files, 5 MB of source and 10 MB of result. A `dist/` that you built may have 1,000 files and 50 MB. `node_modules` and hidden files aren't looked at, and a tool with more than 2,000 other files isn't loaded.
 
 See [0035](decisions/0035-one-file-for-a-tool.md) for why Flab builds this way.
+
+### What the library has
+
+`@forkline/flab-tool` has `connect`, the blocks and `format`. Flab's own tools use these parts of it too, and yours can:
+
+| `@forkline/flab-tool/…` | What it has |
+| --- | --- |
+| `base.css` | The look of text, buttons, labels and the focus ring |
+| `answer` | `answerCode`, which draws the [blocks in an answer](blocks-in-answers.md) |
+| `syntax` | `languageOf` a name, `languageOfFile` a path, and the `pieces` of code that have a colour. `colours` is for the lines of a change |
+| `code` | `addCodeStyle`, with the colours of the theme for them, `kindClass` for one piece, and `colouredLine` |
+| `parse-diff` | `parseDiff`, the files and lines of a patch |
+| `writing` | `writing`, which keeps [what somebody writes](#comments-at-the-field) until it is sent |
+| `visibly` | `visibly`, which shows characters that would hide or reorder a text, and `untitled` |
+| `panel` | `panel`, a whole panel from what its `extension.yaml` would say |
+| `theme`, `protocol` | What `connect` does by itself: the theme on the page, and the messages between a tool and Flab |
 
 ### From a save to the page
 
@@ -411,7 +427,7 @@ See [0015](decisions/0015-three-ways-to-make-a-tool.md#the-agent-that-you-talk-t
 - **What you asked for is in Tools,** so you can leave and go on later.
 - **Requests from before this was a conversation** were runs. They are in the same list, and can still be kept or changed.
 
-Flab uses OpenCode, or Claude Code if that is the one that you have, with the model that it uses anyway. To change that, open Settings, or write `settings.json` in Flab’s data folder. `tool_maker` says who makes tools, `conversation` is the same for the conversations that you begin, and `models` has the usual model of each engine, as that engine calls it. An installed `claude` is an engine without any setting. Each of these can be left out:
+Flab uses OpenCode, or Claude Code if that is the one that you have, with the model that it uses anyway. A new conversation begins with the engine, the model and the effort of the one that you began last. To change that, open Settings, or write `settings.json` in Flab’s data folder. `tool_maker` says who makes tools, `conversation` is the same for the conversations that you begin, and `models` has the usual model of each engine, as that engine calls it. An installed `claude` is an engine without any setting. `keys` has [the keys of Flab's actions](decisions/0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change) that you changed. `"task_lists": false` keeps Flab from switching on the [lists of tasks](decisions/0007-acp-for-engines.md#a-harness-describes-itself) of engines. Each of these can be left out:
 
 ```json
 { "tool_maker": { "engine": "opencode" },
@@ -419,7 +435,7 @@ Flab uses OpenCode, or Claude Code if that is the one that you have, with the mo
   "models": { "opencode": "provider/model", "claude": "opus" } }
 ```
 
-You can choose another engine and [model](decisions/0101-shared-and-yours.md#the-model-of-each-engine) in the field. Older files with a `model` in `tool_maker` or `conversation` work as before: it is for the engine beside it, or for OpenCode without one, while `models` says nothing of that engine.
+What these settings name goes first. You can choose another engine and [model](decisions/0101-shared-and-yours.md#the-model-of-each-engine) in the field. Older files with a `model` in `tool_maker` or `conversation` work as before: it is for the engine beside it, or for OpenCode without one, while `models` says nothing of that engine.
 
 See [0015](decisions/0015-three-ways-to-make-a-tool.md#making-by-talking-live) and [0015](decisions/0015-three-ways-to-make-a-tool.md#you-see-what-an-agents-tool-may-do-and-what-changes-before-you-keep-it).
 
@@ -1064,6 +1080,7 @@ The name of the file is the name of the workspace and its address: `#requests`. 
 | `icon` | One of `board`, `chart`, `chat`, `check`, `flag`, `list`, `people`, `star`. Without it, the first letter of the title. |
 | `layout: { columns: [ … ] }` | Needed. From left to right, each with `panels` from top to bottom. |
 | `flows: true` | The page scrolls, each column fills up on its own, and panels are [as high as what they show](#how-high-a-panel-is). Its columns can have no `columns` within them. |
+| `joined: true` | For a workspace that one works in all day: the panels reach the edges and have a line between them in place of a frame each, and there is no row with the title above them. What that row has is then in the menus of the panels, under "This workspace", and in the commands. Not with `flows`. A phone shows it as every other one. |
 | `phone` | The order on a phone. Panels that it leaves out come after it. Without it, the order of the file. |
 | `width`, `height` | A share of the room, from 1 to 100. If no column has a `width`, the tools say how much they need (`wide` and `selects`, [above](#extensionyaml)). Without a `height`, it counts as 1. |
 
@@ -1194,7 +1211,7 @@ See [0017](decisions/0017-tools-communicate-through-flab.md#when-something-a-too
 
 - **An entry is what a person sees as one thing:** your message, an answer, a tool call, a request, or a note from Flab. Its number is unique in the conversation, and it says which agent it belongs to. The core makes the entries from the record and keeps them in a database of their own. It can be made again from the files, with the same numbers.
 - **Long content isn't in an entry.** The entry of a changed file has its path and the number of lines. The change itself is `flab/evidence`, as in a run, and is read when somebody opens it. A tool needs both `flab/evidence` and `flab/conversation` for that.
-- **So is the change of a whole turn and of the conversation,** from [the trees that the runner keeps](decisions/0061-a-conversation.md#the-change-of-each-turn). A tool can't list these changes yet.
+- **So is the change of a whole turn and of the conversation,** from [the trees that the runner keeps](decisions/0061-a-conversation.md#the-change-of-each-turn). A tool lists them with `view.changes(conversation, { turn })`: the files of one turn, or of all without `turn`, and in `patch` the reference of their lines. `missing` says why there is nothing, such as for a turn that still works. It needs both kinds too.
 - **A picture in a message is only named there,** with its kind, size and name. Flab's own tool gets the picture itself with `view.picture`. For any other tool that is refused ([0057](decisions/0057-the-field-is-flabs.md#pictures)).
 - **`entries` gives the newest first,** and its `end` says how far the record went at that moment. `follow` goes on from there, until the input points at something else or the tool closes.
 - **There is no connection for each conversation.** While a conversation is working and a page follows it, the core looks at the size of that one file every 25 ms. If it grew, the page's stream says `conversation.grew` with the id, and the page asks for the parts after the last one that it has: `GET /api/conversations/{id}/entries?since=…`.
@@ -1223,11 +1240,66 @@ This is all that a tool that isn't Flab's own gets, also in a list. A field that
 - **What a message says is in `entries`** as soon as it is sent.
 - **In the types, `text` of a message that waits and `request` and `only_skip` of an open request can be missing,** because only Flab's own tools get them. So a strict type check wants you to handle that.
 - **To point at a conversation elsewhere, a tool needs `flab/connection` in `reads`,** and a look at that connection has to have listed it, or you opened it. That counts for `flab.show`, `flab.select`, `flab.choose` and every request about it. For what it shows as one of its inputs, a tool needs no `flab/connection`, for as long as it shows it. It still has to be listed, or opened lately. `flab/work.create` on a ticket needs `flab/ticket` in the same way. Whether the right or the look is missing, the answer is the same: `show` and `choose` give `false`, and the others one sentence that names both. If Flab needs a press for it and there was none, it says that first.
-- **`flab/conversation.draft` needs `flab/conversation` in `reads`,** which an input of that kind puts there. Without it, the request is refused for every conversation in the same words.
+- **`flab/conversation.draft`, `.comment`, `.back`, `.aside` and `.stop_agent` need `flab/conversation` in `reads`,** which an input of that kind puts there. Without it, the request is refused for every conversation in the same words.
 - **`flab/branch.check` needs `flab/ticket` in `reads`.** Without it, the answer is the same as for something that isn't an open pull request.
 - `there` is only in a conversation elsewhere, and has `service`, `container`, `seen`, `word` and `can`.
 - **`folder` and `place` have whole paths** on this computer. Neither names a file: which ones went along into the copy or weren't committed is only for Flab's own tools, and `files` is how many there are.
 - **Who did something** (`started_by`, and `by` of a message that waits) has `who`, `through`, `claimed_name`, `run`, `stage`, `visit`, `attempt` and `conversation`, as far as they are known.
+
+### Going back and going on aside
+
+A tool can offer to go back to before a message of the person, or to go on from there in a second conversation ([0061](decisions/0061-a-conversation.md#going-back-and-going-on-aside)):
+
+```ts
+// Before this message, in the same conversation. Flab puts `text` into the field.
+await flab.request('flab/conversation.back', conversation, { before: entry.id, text: entry.text })
+// Until the next message: takes the latest one back.
+await flab.request('flab/conversation.back', conversation, { undo: back.id })
+// A second conversation from before this message, in the same panel.
+await flab.request('flab/conversation.aside', conversation, { before: entry.id, text: entry.text })
+// Without `before`: from now, in a panel beside this one, as for a question on the side.
+await flab.request('flab/conversation.aside', conversation, {})
+```
+
+- It needs a press, and the conversation has to be open. For a tool that isn't Flab's own, Flab then asks the person.
+- `harness.operations.go_back` and `go_aside` of the conversation say whether the engine can do it, and why not.
+- `done` of going back means that it began. `backs` has each one, with `state` (`going`, `done` or `failed`), `left` (files that stayed, and why), `also` (files that had changed outside of the turns) and `can_undo`. `aside_of` says where a conversation came from, and `limits` what neither of them does.
+- The entries that were left stay there. The note `went_back` has in `since` the number of the first of them, and `undone` names in `undoes` what counts again.
+
+### Comments at the field
+
+A tool that shows something which an agent made can let the person comment on it. The comment waits as a card at the field of the conversation, and goes with the next message:
+
+```ts
+await flab.request('flab/conversation.comment', conversation, {
+  key: 'notes.md 12',
+  title: 'notes.md, line 12',
+  text: '+Round each line',
+  comment: 'Only the total',
+})
+flab.watchComments('conversation', (comments) => draw(comments))
+```
+
+- **`key` is yours,** of at most 500 signs. The same key again changes that comment, and an empty `comment` removes it.
+- **`title` says what it is on, `text` is exactly that,** and the agent gets all three. A `title` has at most 200 signs, and `text` and `comment` at most 20 KB each.
+- **It needs a press in the tool,** such as on a button or `Enter`, and the conversation has to be open at the field. Otherwise it is `refused`, with a `reason`.
+- **Words that nobody added yet are yours to keep.** `writing(flab.store, 'writes')` from `@forkline/flab-tool/writing` does it, for each conversation.
+- **`watchComments` has those of your tool that still wait,** each with its `key` and `comment`. Not those of other tools, and nothing else of the field. Once the message is sent, they are gone.
+- At most 50 wait at one field. Nothing sends them but the person.
+- **Without `comment`, it is a passage that the person chose,** such as from an answer, and one of the 10 cards of a message.
+- **`at` is a number that means a place to your tool.** A press on the card calls what you gave to `flab.onGo`, with that number, if your tool still shows the conversation above its field.
+
+### Showing the change at a file
+
+`flab.show({ ...conversation, file: 'src/receipt.ts' })` opens the change of the conversation that your tool shows, beside it, at this file. It needs a press in the tool, as every `show`. A tool that shows a change itself hears of it with `flab.onFile((path) => …)`. That can come before its inputs, and the path is only a wish: look it up in what changed.
+
+### Finding words in your tool
+
+```ts
+flab.onFind(() => openMyBar())
+```
+
+Then the menu of the panel has "Find in it", and Flab's keys for finding call this: in your tool, in its panel and in its field. They are `Ctrl+F` unless the person [chose others](decisions/0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change). Flab takes them in your page, so you don't watch for any key. Without `onFind`, the browser's search opens.
 
 ## Themes
 
@@ -1300,7 +1372,7 @@ The other panels follow the same way, and nothing is in two of them:
 
 Your own takes the draft's place in that panel once you set it: a message that you run when you finish for the day, with `eod` in Commands or `flab eod` ([0021](decisions/0021-triggers-in-products.md#one-of-your-own)). Flab draws it, and no tool can read it.
 
-**In your own tool,** the rules are functions of `@forkline/flab-tool`: `readFacts`, `needsYou`, `sinceYouLooked`, `asksOf`, `comesBack`, `isDue`, `isForgotten`, `waitsFor` and `asTimePasses`. What you chose, the last look and the draft are in the small storage of each tool, so all your browsers share them.
+**In your own tool,** the rules are functions of `@forkline/flab-tool`: `readFacts`, `needsYou`, `sinceYouLooked`, `asksOf`, `comesBack`, `isDue`, `isForgotten`, `waitsFor` and `asTimePasses`. `queue` puts conversations in the order of the workspace "Queue", with the reason of each, from what you give it. Leave out what the person did with them (`done`, `later`, `pinned`), which no tool learns, and the order is still right. What you chose, the last look and the draft are in the small storage of each tool, so all your browsers share them.
 
 `readFacts` with `flab/connection` in the kinds has Flab ask the connections that give agents, at most every five minutes, and only while your tool is on the screen. `view.list('flab/connection', { connection: 'local', kind: 'flab/within', id: '300' })` is the same without the rest: every connection with its agents, where an answer that isn't older than so many seconds is good enough. Less than 60 counts as 60. With a conversation in its place, it is the agents that this conversation started there, and your tool needs `flab/conversation` in `reads` too. A tool that isn't Flab's own gets no addresses and no reports of those agents, so it can't join them to pull requests.
 

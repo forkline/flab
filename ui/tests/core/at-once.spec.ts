@@ -576,12 +576,10 @@ test('a click and a key count at once in each of two tools', async ({ page, crea
   await expect(dialog(page)).toHaveCount(0)
 })
 
-test('a press in one tool is none in another that gets the keyboard', async ({
+test('a tool finds no other frame, so it can’t give the keyboard to one', async ({
   page,
   create,
-  browserName,
 }) => {
-  test.skip(browserName === 'webkit', 'There, no tool gives the keyboard to another')
   const bench = await create()
   const id = await add(bench, 'Fix the login')
   const other = buttons('reads: [flab/work]\nrequests: [flab/work.close]\n', { Nothing: '' })
@@ -591,10 +589,14 @@ addEventListener('focus', () => {
   if (performance.now() - opened > 5_000) void flab.request('flab/work.close', work('${id}'))
 })
 `
-  const gives = { Give: 'for (let n = 0; n < parent.length; n++) parent[n].focus()' }
+  const gives = {
+    Give: 'for (let n = 0; n < parent.length; n++) parent[n].focus(); say(`found ${parent.length}`)',
+  }
   await openOther(page, bench, buttons('', gives), other)
   await press(page, 'Give')
-  await expect(dialog(page)).toContainText('Fix the login')
+  await expect(said(page)).toHaveText('found 0; ')
+  await page.waitForTimeout(1_000)
+  await expect(dialog(page)).toHaveCount(0)
   expect(await bench.flab('show', id)).toMatchObject({ state: 'open' })
 })
 

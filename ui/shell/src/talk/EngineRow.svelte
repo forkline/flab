@@ -1,5 +1,8 @@
 <script lang="ts">
-/** An engine in the popup: why it can't be used, and one press further what it can't do. */
+/**
+ * An engine in the popup, in one line: its name, and what is wrong with it. One press further are the
+ * whole reason, its version and what it can't do.
+ */
 import type { Snippet } from 'svelte'
 import { visibly } from '../visibly.ts'
 import EngineSays from './EngineSays.svelte'
@@ -18,69 +21,84 @@ interface Props {
 const { id, engine, isChosen = false, children }: Props = $props()
 
 let open = $state(false)
+/** The one thing about it that a line has room for. The whole of it is a press away. */
+const problem = $derived(
+  engine.missing !== undefined
+    ? 'Not installed'
+    : engine.signIn !== undefined
+      ? 'Not signed in'
+      : undefined,
+)
+const more = $derived(
+  engine.denied.length > 0
+    ? `What ${visibly(engine.title)} can’t do`
+    : engine.says || problem
+      ? `More about ${visibly(engine.title)}`
+      : undefined,
+)
 </script>
 
 <div class={['engine', isChosen && 'on']}>
   <div class="line">
     {@render children()}
-    {#if engine.denied.length > 0}
+    {#if more}
       <button
         type="button"
-        class="small"
-        aria-label="What {visibly(engine.title)} can’t do"
+        class={['small', problem && 'wrong']}
+        title={more}
+        aria-label={[problem, more].filter(Boolean).join(': ')}
         aria-expanded={open}
-        aria-controls={open ? `${id}-denied` : undefined}
+        aria-controls={open ? `${id}-more` : undefined}
         onclick={() => {
           open = !open
         }}
       >
-        What it can’t do <span class="arrow" aria-hidden="true"></span>
+        {problem ?? ''}<span class="arrow" aria-hidden="true"></span>
       </button>
     {/if}
   </div>
+  <!-- A screen reader hears it with the name of the engine, also while it isn’t shown. -->
   {#if engine.missing !== undefined}
-    <p id="{id}-why" class="small">
+    <p id="{id}-why" class={['small', !open && 'words']}>
       Flab can’t find its program <code>{visibly(engine.missing)}</code> on this computer.
     </p>
   {:else if engine.signIn !== undefined}
-    <p id="{id}-why" class="small">
+    <p id="{id}-why" class={['small', !open && 'words']}>
       {typeof engine.says === 'object' ? signInOf(engine.says) : 'Nobody is signed in.'} Run <code>{visibly(engine.signIn)}</code> in a terminal, and sign in there.
     </p>
   {/if}
-  {#if engine.says}<div class="says"><EngineSays says={engine.says} /></div>{/if}
-  {#if open && engine.denied.length > 0}
-    <ul id="{id}-denied" class="small">
-      {#each engine.denied as { what, why } (what)}
-        <li>{what}{#if why}<span class="quiet">: {visibly(why)}</span>{/if}</li>
-      {/each}
-    </ul>
+  {#if open}
+    <div id="{id}-more">
+      {#if engine.says}<div class="says"><EngineSays says={engine.says} /></div>{/if}
+      {#if engine.denied.length > 0}
+        <p class="small">What it can’t do:</p>
+        <ul class="small">
+          {#each engine.denied as { what, why } (what)}
+            <li>{what}{#if why}<span class="quiet">: {visibly(why)}</span>{/if}</li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
   {/if}
 </div>
 
 <style>
   .engine {
+    /* What is hidden from the eye in it is placed within it. */
+    position: relative;
     min-width: 0;
-    border: 1px solid var(--flab-line);
     border-radius: var(--flab-shape-item);
     overflow-wrap: anywhere;
   }
 
   .on {
-    border-color: var(--flab-selected-text);
     background: var(--flab-selected-fill);
   }
 
   .line {
     display: flex;
     align-items: center;
-    min-height: 40px;
-  }
-
-  @media (pointer: coarse) {
-    .line,
-    button {
-      min-height: 44px;
-    }
+    min-height: 34px;
   }
 
   button {
@@ -88,10 +106,18 @@ let open = $state(false)
     flex: none;
     align-items: center;
     gap: 6px;
+    min-height: 32px;
     padding: 0 12px;
     background: none;
     color: var(--flab-text-quiet);
     font-weight: 500;
+  }
+
+  @media (pointer: coarse), (width < 760px) {
+    .line,
+    button {
+      min-height: 44px;
+    }
   }
 
   button:hover {
@@ -99,6 +125,10 @@ let open = $state(false)
     box-shadow: none;
     color: var(--flab-text);
     text-decoration: underline;
+  }
+
+  .wrong {
+    color: var(--flab-attention-text);
   }
 
   .arrow {
@@ -127,6 +157,15 @@ let open = $state(false)
     gap: 4px;
     padding-left: 28px;
     list-style: disc;
+  }
+
+  .words {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    clip-path: inset(50%);
   }
 
   .on .quiet {

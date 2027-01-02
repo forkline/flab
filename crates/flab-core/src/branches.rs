@@ -467,6 +467,8 @@ impl Core {
         };
         let (notes_then, notes) = notes.map(|(then, text, _)| (then, text)).unzip();
         let request = Request {
+            // These are others' branches too, so nothing prepares them.
+            prepare: None,
             factory,
             checks: product.checks.clone(),
             repository: checkout.to_owned(),

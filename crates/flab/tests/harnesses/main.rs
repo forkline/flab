@@ -6,8 +6,10 @@
 //! A new harness needs its entry in `ALL`, beside its adapter and its file in `harness/`.
 
 mod approval;
+mod back;
 mod bench;
 mod checks;
+mod engines;
 mod itself;
 
 use std::fs;
@@ -21,114 +23,7 @@ use serde_json::{Value, json};
 
 use bench::{Chat, Harness, StartMode};
 use checks::{attempt, verdict};
-
-const FLAB: &str = env!("CARGO_BIN_EXE_flab");
-
-const ALL: [Harness; 2] = [OPENCODE, CLAUDE];
-
-const OPENCODE: Harness = Harness {
-    id: Some("opencode"),
-    command: |_| vec!["opencode".into(), "acp".into()],
-    program: || "opencode".into(),
-    settings: |dir, model| {
-        let mut settings = model.opencode_config();
-        // By default it asks about almost nothing.
-        settings["permission"] = json!({"bash": "ask", "shell": "ask", "edit": "ask"});
-        settings["agent"] = json!({"free": {
-            "mode": "primary",
-            "permission": {"bash": "allow", "shell": "allow", "edit": "allow"},
-        }});
-        let models = &mut settings["provider"]["mock"]["models"];
-        let mut other = models["m"].clone();
-        other["name"] = "other-model".into();
-        models["other-model"] = other;
-        let folder = dir.join("home/config/opencode");
-        fs::create_dir_all(&folder).expect("a folder for its settings");
-        fs::write(folder.join("opencode.json"), settings.to_string()).expect("its settings");
-        Vec::new()
-    },
-    model: Some("mock/m"),
-    other_model: ("mock/other-model", "other-model"),
-    window: Some(100_000),
-    free_mode: "free",
-    only_from_the_start: None,
-    shell: |command| Reply::Tool {
-        name: "shell".into(),
-        arguments: json!({"command": command, "description": "test"}),
-    },
-    subagent: |title, task| Reply::Tool {
-        name: "subagent".into(),
-        arguments: json!({"agent": "general", "description": title, "prompt": task}),
-    },
-    denies: &[],
-    tried_in: "TRIED in crates/flab-runner/src/harness/opencode.rs",
-    quiet: |_| Vec::new(),
-    // It has models that need no sign-in, so it can't say that nobody is signed in.
-    signed_out: None,
-    key: "OPENAI_API_KEY",
-    // Its server says it, which would run what its settings name.
-    on_press: Some("data/opencode/opencode.db"),
-};
-
-const CLAUDE: Harness = Harness {
-    id: Some("claude"),
-    command: |_| {
-        [FLAB, "claude-acp", "--claude", "claude"]
-            .map(str::to_owned)
-            .to_vec()
-    },
-    program: || "claude".into(),
-    settings: |dir, model| {
-        let path = |name: &str| dir.join(name).display().to_string();
-        vec![
-            ("CLAUDE_CONFIG_DIR", path("home/claude")),
-            ("CLAUDE_CODE_TMPDIR", path("tmp")),
-            ("ANTHROPIC_BASE_URL", model.anthropic_url()),
-            ("ANTHROPIC_API_KEY", "made-up".into()),
-            ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),
-        ]
-    },
-    model: None,
-    other_model: ("haiku", "haiku"),
-    window: None,
-    free_mode: "acceptEdits",
-    // Claude Code refuses it in any other session, unless it is started with an option that Flab
-    // doesn't use.
-    only_from_the_start: Some(StartMode {
-        mode: "bypassPermissions",
-        refusal: "Claude Code asks nothing only in a session that began that way",
-        begin: |dir| begin_in(&dir.join("home/claude"), "bypassPermissions"),
-        begin_by_project: |files, mode| begin_in(&files.join(".claude"), mode),
-    }),
-    shell: |command| Reply::Tool {
-        name: "Bash".into(),
-        arguments: json!({"command": command, "description": "test"}),
-    },
-    subagent: |title, task| Reply::Tool {
-        name: "Agent".into(),
-        arguments: json!({
-            "description": title, "prompt": task, "subagent_type": "general-purpose",
-        }),
-    },
-    denies: &["delete_session", "say_if_working"],
-    tried_in: "TRIED in crates/flab-claude/src/adapter.rs",
-    quiet: |home| {
-        vec![
-            ("CLAUDE_CODE_TMPDIR", home.join("tmp").display().to_string()),
-            ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),
-        ]
-    },
-    signed_out: Some(false),
-    key: "ANTHROPIC_API_KEY",
-    on_press: None,
-};
-
-/// Settings of Claude Code in this folder, which have a session begin in this mode.
-fn begin_in(folder: &Path, mode: &str) {
-    let settings = json!({"permissions": {"defaultMode": mode}});
-    fs::create_dir_all(folder).expect("a folder for its settings");
-    fs::write(folder.join("settings.json"), settings.to_string()).expect("its settings");
-}
+use engines::{ALL, FLAB};
 
 /// What a session of this harness says of itself, after one turn.
 fn describe(harness: &Harness) -> Result<Description, String> {
@@ -266,11 +161,14 @@ const SCRIPTED: Harness = Harness {
     only_from_the_start: None,
     shell: |_| Reply::Text(String::new()),
     subagent: |_, _| Reply::Text(String::new()),
+    background: |_, _| Reply::Text(String::new()),
+    tasks: |_| Reply::Text(String::new()),
     denies: &[],
     tried_in: "",
     quiet: |_| Vec::new(),
     signed_out: None,
     key: "",
+    with_limits: |_| {},
     on_press: None,
 };
 

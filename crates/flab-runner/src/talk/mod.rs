@@ -12,12 +12,16 @@
 //! engine/<n>.log      what the engine wrote to stderr after its nth start
 //! repo.git/, worktree/  the private copy, or files/ if it works in an empty folder
 //! trees.git/          what that folder held before and after each turn
+//! outward.jsonl       what the person pressed to commit and push, one line when it begins and one
+//!                     when it ends, and checks.json what was read of the checks. The core writes
+//!                     them.
 //! ```
 //!
 //! Both `.jsonl` files only grow. Whoever has something to say calls [`say`], and starts a runner
 //! with [`work`] if [`has_runner`] says that there is none. In that order, no message can fall in
 //! between.
 
+mod aside;
 mod choices;
 mod compare;
 mod copy;
@@ -31,13 +35,15 @@ mod same;
 mod shows;
 mod started;
 mod state;
+mod tasks;
 mod title;
 mod turns;
 mod wide;
 
 pub use crate::access::is_note;
 pub use crate::git::Unkept;
-pub use crate::git::trees::{LeftOut, TREES};
+pub use crate::git::trees::{Left, LeftOut, TREES};
+pub use aside::{WentAside, go_aside};
 pub use choices::Choices;
 pub use copy::{
     CopyFile, CopyLook, Elsewhere, Held, KEPT_DIFF, elsewhere, held as copy_held,
@@ -54,17 +60,18 @@ pub use pictures::{
 };
 pub use runner::{Context, LOOK, work};
 pub use said::{
-    Automation, Card, Choice, Conversation, ELSEWHERE, Engine, Makes, NOTES, Place, Prompt,
-    READ_NOTES, Said, What, create, load as said, mark, prompt, say, say_unchanged,
-    say_with_pictures,
+    Aside, Automation, Card, Choice, Conversation, ELSEWHERE, Engine, Fork, Makes, NOTES, Place,
+    Prompt, READ_NOTES, STEP_LOCK, Said, ShownMode, What, create, load as said, mark, prompt, say,
+    say_unchanged, say_with_pictures,
 };
 pub use same::Covers;
 pub use shows::{Named, Shows};
 pub use started::Started;
 pub use state::{
-    Allowed, Allows, Asks, Became, Closing, ContextUse, Kind, Look, MAIN, Open, Report, RunsOn,
-    State, Usage, Watch, has_runner,
+    Allowed, Allows, AsideOf, Asks, Became, Closing, ContextUse, Kind, LIMITS, Limited, Look, MAIN,
+    Open, Report, RunsOn, State, Unprepared, Usage, Watch, Went, WentState, has_runner,
 };
+pub use tasks::{Task, Tasks};
 pub use turns::{ChangedFile, Changes, changes, repository_of};
 pub use wide::Wide;
 
@@ -81,8 +88,8 @@ pub fn card(dir: &Path, message: &str, number: usize) -> Result<Option<Card>> {
     Ok(talk.sent_card(message, number).cloned())
 }
 
-/// What to propose as the name of something that is made of this conversation: its title, but no
-/// more than the first line of the first message where it has no other.
+/// What to propose as the name of something that is made of this conversation: its title, or a
+/// short name from the first line of the first message where it has no other.
 pub fn proposal(dir: &Path) -> Result<String> {
     let (talk, _) = Talk::look(dir)?;
     Ok(talk.proposal())

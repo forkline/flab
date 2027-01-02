@@ -101,7 +101,7 @@ const one = (tool: string): FileWorkspace => ({
 
 function layoutNow(): FileWorkspace | undefined {
   if (!drafting || !draft || panels.length === 0) return name ? one(name) : undefined
-  const { turn, columns, phone = [], flows } = draft
+  const { turn, columns, phone = [], flows, joined } = draft
   const server = { name: key, turn, base: 'draft', columns, phone, before: draft.can_undo }
   const yours = drafting.arranger.yoursFor(key, server) ?? server
   const revision = `draft ${yours.turn}`
@@ -110,6 +110,7 @@ function layoutNow(): FileWorkspace | undefined {
     columns: yours.columns ?? columns,
     phone: yours.phone ?? phone,
     ...(flows && { flows }),
+    ...(joined && { joined }),
     problems: [],
     revision,
     wiring: revision,
@@ -256,7 +257,12 @@ const isMade = (slot: Opened) =>
 
 {#snippet bar()}
   {#if drafting && draft && !alone}
-    <DraftBar {drafting} onKeep={keep} />
+    <!-- “Kept” can be here before the list of workspaces, and a link would lead to Today then. -->
+    <DraftBar
+      {drafting}
+      isListed={places.some(({ id }) => id === draft.kept?.name)}
+      onKeep={keep}
+    />
   {/if}
 {/snippet}
 

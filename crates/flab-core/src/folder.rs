@@ -198,11 +198,35 @@ pub fn talk_stamp(dir: &Path) -> Stamp {
 /// engine said something. That is by far the most frequent event, and changes nothing here, unless
 /// it's about the agents that others started, or about what the summary itself says.
 pub fn only_talk(dir: &Path, before: &Stamp, now: &Stamp, heard: u64) -> bool {
+    let of_a_conversation = dir.join("conversation.json").exists();
     before.others == now.others
         && now.length > before.length
         && run::events(dir, heard).is_ok_and(|new| {
-            new.unreadable == 0 && new.events.iter().all(|(_, event)| is_talk(event))
+            new.unreadable == 0
+                && new.events.iter().all(|(_, event)| {
+                    is_talk(event) && !(of_a_conversation && may_set_tasks(event))
+                })
         })
+}
+
+/// Whether a conversation's list of tasks can be another one after this: ACP's `plan`, or the end
+/// of a tool call, which is how OpenCode sets its list. That end doesn't name the tool. A run shows
+/// no list, and reading one is dearer than reading what is new in a conversation.
+fn may_set_tasks(event: &Event) -> bool {
+    let Event::EngineNotified {
+        params,
+        replay: false,
+        ..
+    } = event
+    else {
+        return false;
+    };
+    let update = &params["update"];
+    match update["sessionUpdate"].as_str() {
+        Some("plan") => true,
+        Some("tool_call_update") => update["status"] == "completed",
+        _ => false,
+    }
 }
 
 fn is_talk(event: &Event) -> bool {
@@ -1383,6 +1407,31 @@ mod tests {
         fs::write(dir.join("run.json"), "").unwrap();
         let more = add(r#""engine.notified","method":"session/update","params":{}"#);
         assert!(!only_talk(dir, &step, &more, step.length));
+        // What can set a list of tasks is talk in a run, and not in a conversation.
+        for (update, sets) in [
+            (r#"{"sessionUpdate":"plan","entries":[]}"#, true),
+            (
+                r#"{"sessionUpdate":"tool_call_update","status":"completed"}"#,
+                true,
+            ),
+            (
+                r#"{"sessionUpdate":"tool_call_update","status":"in_progress"}"#,
+                false,
+            ),
+        ] {
+            let before = stamp(dir);
+            let now = add(&format!(
+                r#""engine.notified","method":"session/update","params":{{"update":{update}}}"#
+            ));
+            assert!(only_talk(dir, &before, &now, before.length), "{update}");
+            fs::write(dir.join("conversation.json"), "").unwrap();
+            assert_eq!(
+                only_talk(dir, &before, &now, before.length),
+                !sets,
+                "{update}"
+            );
+            fs::remove_file(dir.join("conversation.json")).unwrap();
+        }
         // What a conversation says outside of its entries.
         let mut before = stamp(dir);
         for update in [

@@ -10,6 +10,11 @@ export interface Ref<K extends string = string> {
   revision?: string
   /** The entry of a conversation to show, by its number, such as where a search found words. */
   at?: number
+  /**
+   * With `flab.show` and the conversation that your panel shows: opens its change beside it, at this
+   * file.
+   */
+  file?: string
 }
 
 /** What reading a reference of each of Flab's own kinds returns. See `SharedRecord` for all others. */
@@ -170,6 +175,29 @@ export type WriteResult =
 /** Actions of Flab that a tool can request: what each one acts on, and what else it needs. */
 export interface Actions {
   /**
+   * Goes on from here in a second conversation, which has the history up to the message `before` and
+   * its own copy of the files as they were then. Without `before`, it goes on from now, or while a
+   * turn runs, from before that turn: then it opens beside this one, for a question on the side.
+   * `text` is put into its field, and nothing is sent. This one isn't changed. Ask for it only if
+   * `harness.operations.go_aside` says `can`. Needs `flab/conversation` in `reads`, or an input of that
+   * kind.
+   */
+  'flab/conversation.aside': {
+    target: 'flab/conversation'
+    values: { before?: string; text?: string }
+  }
+  /**
+   * Goes back to before this message of the person: the engine forgets it and what came after, and the
+   * files that its turns changed are as they were. `text` is put into the field if that is empty.
+   * With `undo` in the place of `before`, the id of one in `backs`, that is undone. Ask for it only if
+   * `harness.operations.go_back` says `can`. Needs `flab/conversation` in `reads`, or an input of that
+   * kind.
+   */
+  'flab/conversation.back': {
+    target: 'flab/conversation'
+    values: { before: string; text?: string } | { undo: string }
+  }
+  /**
    * Puts a text into the field where the person writes, if this conversation is open and the field is
    * empty, or still has exactly the text that your tool put there before and that you name in
    * `instead`. Nothing is sent. Flab says next to it which tool it is from. Needs
@@ -178,6 +206,31 @@ export interface Actions {
   'flab/conversation.draft': {
     target: 'flab/conversation'
     values: { text: string; instead?: string }
+  }
+  /**
+   * Puts what the person wrote about something at the field of this conversation, such as on some
+   * lines of a change. They see it there, and it goes with their next message. Nothing is sent. Call it
+   * right after they pressed something for it. Another one with the same `key` takes its place, and an
+   * empty `comment` takes it away. Without a `comment`, only `text` goes along, such as a passage that
+   * they chose. `title` is one line that says what it is about, such as a file and its line, and `text`
+   * has what it is on. `at` is the number of the entry of the conversation that it is from, and a press
+   * there leads to it. `flab.watchComments` says which comments are still there.
+   * Needs `flab/conversation` in `reads`, or an input of that kind.
+   */
+  'flab/conversation.comment': {
+    target: 'flab/conversation'
+    values: { key: string; title: string; text: string; comment?: string; at?: number }
+  }
+  /**
+   * Stops one agent that the main agent of this conversation, or one below it, started. The others go
+   * on. Only an agent whose `can` has `stop`, and not the main one. Call it right after the person
+   * pressed something for it. Flab asks them first, unless the tool is its own. `stop` of the agent
+   * says how far it is.
+   * Needs `flab/conversation` in `reads`, or an input of that kind.
+   */
+  'flab/conversation.stop_agent': {
+    target: 'flab/conversation'
+    values: { agent: string }
   }
   /**
    * Opens Flab's form for a new panel, with this `query` and `show` as JSON. Only runs, work items and
@@ -918,15 +971,64 @@ export interface Agent {
   /** When Flab last heard of it. */
   seen?: string
   /** What can be done with it now, and why the rest can't. */
+  /** Only of a conversation of this computer. */
+  stop?: AgentStop
   can: AgentAbility[]
   cannot: Partial<Record<AgentAbility, string>>
 }
 
 export type AgentAbility = 'message' | 'answer' | 'stop' | 'wake'
 
+/** A file that stays as it is, and why. */
+export interface LeftFile {
+  path: string
+  why: string
+}
+
+/** The conversation that another one went on from. */
+export interface AsideOf {
+  /** Its id, on this computer. */
+  conversation: string
+  /** The message before which it left off. Missing if it went on from where that one was. */
+  before?: string
+  /** How many turns it has from there. */
+  turns?: number
+  /** The history and the files are there. */
+  ready?: boolean
+  failed?: string
+  /** What its copy doesn't have as it was. */
+  left?: LeftFile[]
+}
+
+/** One time that the person went back to before a message, or undid that. */
+export interface WentBack {
+  id: string
+  before?: string
+  /** The one that this undoes. */
+  undoes?: string
+  state: 'going' | 'done' | 'failed'
+  failed?: string
+  left?: LeftFile[]
+  /** Files that had also changed outside of the turns. */
+  also?: string[]
+  undone?: boolean
+  /** Until the next message. */
+  can_undo?: boolean
+}
+
+/** A person asked to stop this one agent, and how far that is. */
+export interface AgentStop {
+  /** `stopped` only once its engine has said so. */
+  state: 'stopping' | 'stopped' | 'ended' | 'refused' | 'no_answer' | 'lost'
+  /** The engine's words, where it said no. */
+  why?: string
+}
+
 /** A conversation with an engine, as in a list. */
 export interface ConversationSummary {
   ref: Ref<'flab/conversation'>
+  /** The one that it went on from. */
+  aside_of?: AsideOf
   /** The addresses of the repositories that it is in, such as `github.com/acme/shop`. */
   repository?: string[]
   /** The one that the person gave, else the engine's, else the beginning of their first message. */
@@ -943,6 +1045,8 @@ export interface ConversationSummary {
     /** The engine's own word for it. */
     mode: string
     name?: string
+    /** What the engine says that it does, in one line. */
+    description?: string
     /** How much it asks, if the engine says it in Flab's words. */
     asks?: string
     /** It uses an API key, so the person pays for what is used. */
@@ -971,6 +1075,8 @@ export interface ConversationSummary {
    * Flab’s own gets `yes`.
    */
   failed?: string
+  /** A limit of the engine is why it failed, until this time if the engine named one. */
+  limit?: { until?: string }
   /**
    * A message of yours waits and can’t be sent, and why. In a list and a query, a tool that isn’t
    * Flab’s own gets `yes`.
@@ -1001,13 +1107,17 @@ export interface ConversationSummary {
     without_agents: number
     /**
      * How many tokens of the main agent's context are used, and how many there is room for, as the
-     * engine said it last. During a turn that can be from before it. Missing if nobody knows.
+     * engine said it last. During a turn, and after one that was cut off, failed or brought no new
+     * number, that can be from before it. Missing if nobody knows, and always for a tool that isn't
+     * Flab's own.
      */
     context?: {
       used: number
       size: number
       /** The engine may have made the size up, so nothing should be warned from it. */
       size_unsure?: true
+      /** It is from before the latest turn: the engine said nothing new since. */
+      earlier?: true
     }
   }
   /** The addresses of the tickets that a person sent to it on a card. */
@@ -1046,11 +1156,46 @@ export interface ConversationSummary {
 
 /**
  * Everything about a conversation but what was said and done: see `view.entries`. If its folder
- * can't be read, only what is in the summary is there. A tool that isn't Flab's own gets no
- * `chosen_model`, `chosen_mode`, `allowed`, `runs_on`, `commands`, `elsewhere`, `kept_diff` and
- * `lost`, and less of `opened`, `waiting`, `open` and `place`.
+ * can't be read, only what is in the summary is there. A tool that isn't Flab's own gets only some
+ * of these fields, and of some only a part: `docs/extensions.md` lists what it gets, and a new one
+ * isn't given until it is named there.
  */
 export interface Conversation extends ConversationSummary, Partial<ConversationDetails> {}
+
+/**
+ * What a turn changed in the files, or the whole conversation. A change that isn't kept has no files
+ * and says why in `missing`.
+ */
+export interface Changes {
+  files: ChangedFile[]
+  /** How many more there are, if Flab lists not all. */
+  more_files: number
+  /** Whether the patch ends before the change does. */
+  cut?: boolean
+  /** What the folder has that Flab leaves out, such as large files. */
+  left_out?: { path: string }[]
+  /** Why Flab can't tell, such as `the turn isn't over`. */
+  missing?: string
+  /** What one has to know to read it right, in Flab's words. */
+  notes?: string[]
+  /** The change as Git writes it. It can be large, and `view.read` gives it in parts. */
+  patch?: Ref<'flab/evidence'>
+}
+
+export interface ChangedFile {
+  path: string
+  change: 'added' | 'changed' | 'removed'
+  added?: number
+  removed?: number
+  /** Each of these has no lines in the patch. */
+  binary?: boolean
+  /** Its content wasn't kept, such as of a large file. */
+  not_shown?: boolean
+  /** A content of it was kept once, and isn't there any more. */
+  gone?: boolean
+  /** It changed also while no turn ran. */
+  between_turns?: boolean
+}
 
 /** What goes along with a message, as the person saw it. */
 export interface Card {
@@ -1064,6 +1209,15 @@ export interface Card {
   whole?: string
   /** How many bytes of the thing are in neither, because it is too long. */
   lost?: number
+  /** What the person says about it. It is a part of their message. */
+  comment?: string
+}
+
+/** What the person wrote on something in a tool, and hasn't sent yet. */
+export interface WaitingComment {
+  /** The one that the tool gave it. */
+  key: string
+  comment: string
 }
 
 /** A picture that a person sent with a message. `view.picture` gives it to Flab's own tool. */
@@ -1077,7 +1231,21 @@ export interface Picture {
   name?: string
 }
 
+/** One task of the list that an agent keeps, in its words. */
+export interface Task {
+  text: string
+  /**
+   * `pending`, `in_progress`, `completed`, `cancelled`, or what else the engine calls it. Empty if it
+   * says nothing.
+   */
+  status: string
+}
+
 export interface ConversationDetails {
+  /** Each time that the person went back or undid that, in order. */
+  backs?: WentBack[]
+  /** What going back and going on in a second one didn't do, if one of them happened. */
+  limits?: string[]
   /** The work that its agents started at a service, as far as its record has it. */
   started_elsewhere?: { agent: string; server: string; task?: string }[]
   /** Why it was interrupted. */
@@ -1089,13 +1257,26 @@ export interface ConversationDetails {
    * says it uses, which can still be the one before.
    */
   chosen_model?: string
+  /** How much effort that model takes, as the engine calls the level. Nothing if it has no levels. */
+  effort?: string
+  /** The level that was chosen for it, from the next message on. */
+  chosen_effort?: string
   /** The mode that was chosen for it, if its engine only gets it with the next message. */
   chosen_mode?: string
+  /** What the person read about its mode before the first message, if they chose none. */
+  shown_mode?:
+    | { type: 'unknown' }
+    | { type: 'none' }
+    | { type: 'mode'; mode: string; asks?: string; words: string }
   /**
    * The mode that its latest session was opened with, and what it can be changed to. `modes` is only
    * for Flab's own tools.
    */
-  opened?: { at: string; mode: string; modes?: { mode: string; name?: string }[] }
+  opened?: {
+    at: string
+    mode: string
+    modes?: { mode: string; name?: string; description?: string }[]
+  }
   /**
    * The messages that weren't sent yet. They become entries when they are. Their cards by name only:
    * who takes a message back gets all of them. `text` and `along` are only for Flab's own tools.
@@ -1105,8 +1286,12 @@ export interface ConversationDetails {
     at: string
     by?: Asker
     text?: string
-    along?: Pick<Card, 'about' | 'title'>[]
+    along?: Pick<Card, 'about' | 'title' | 'comment'>[]
     pictures?: Picture[]
+    /** It is to go into the turn that works. */
+    add?: boolean
+    /** Why it waits although it is to be added. Without this, it goes in soon. */
+    why?: string
   }[]
   /**
    * What an agent asks for. Only the person can answer, in Flab's own part of the page. A tool that
@@ -1134,6 +1319,11 @@ export interface ConversationDetails {
   commands?: string[]
   /** What they do, by name, in the words of the engine or of the repository. Not each one says it. */
   command_descriptions?: Record<string, string>
+  /**
+   * The main agent’s list of tasks, the latest one. Missing while there is none. `left_out` counts
+   * those of it that aren’t in `entries`. Only for Flab’s own tools.
+   */
+  tasks?: { entries: Task[]; left_out?: number }
   /** Working copies that the engine made beside Flab’s own, and a command that brings their commits. */
   elsewhere?: { folder: string; get?: string }[]
   /** Since when the private copy is gone. What couldn't be removed is in `left`. */
@@ -1146,6 +1336,12 @@ export interface ConversationDetails {
   }
   /** The changes that the copy had, as a patch. */
   kept_diff?: Ref<'flab/evidence'>
+  /**
+   * The private copy isn't prepared, and no agent begins in it before a person says how to go on.
+   * `command` is the one that failed, with the end of what it printed, and `commands` what another
+   * try would run.
+   */
+  unprepared?: { command?: string; reason: string; output?: string; commands?: string[] }
   /** Made out of the copy, when somebody asked for it. */
   branches: { id: string; name?: string; commit?: string; failed?: string }[]
   /** Messages that may have arrived. Nobody knows. */
@@ -1320,7 +1516,21 @@ export type Entry = {
       said?: string
       by?: Asker
       text: string
-      along?: { title: string; about: Ref | null; evidence: Ref<'flab/evidence'> }[]
+      /**
+       * How long its turn took. Not there while the turn goes on, and never elsewhere or in one that
+       * was added to a turn.
+       */
+      seconds?: number
+      /** Somebody added it to a turn that worked, and this is what became of it. */
+      added?: 'added' | 'read' | 'next' | 'taken_back' | 'kept' | 'unsure'
+      along?: {
+        title: string
+        about: Ref | null
+        /** What it is, word for word. */
+        evidence: Ref<'flab/evidence'>
+        /** What the person says about it. */
+        comment?: string
+      }[]
       pictures?: Picture[]
       /**
        * Only elsewhere: the service lists no turn of it yet, or nobody knows whether it arrived.
@@ -1370,6 +1580,7 @@ export type Entry = {
       type: 'permission'
       id: string
       title: string
+      command?: string
       kind?: string
       state: 'open' | 'allowed' | 'refused' | 'cancelled' | 'lost'
       changes?: FileChange[]
@@ -1381,6 +1592,7 @@ export type Entry = {
       type: 'form'
       id: string
       title: string
+      questions?: FormQuestion[]
       state: 'open' | 'answered' | 'skipped' | 'cancelled' | 'lost'
       by?: Asker
       values?: Record<string, unknown> | null
@@ -1399,12 +1611,45 @@ export type Entry = {
         | 'model'
         | 'branch'
         | 'branch_failed'
+        /** The engine shortened what it remembers. */
+        | 'summary'
+        /** The turn ran into a limit of the engine. */
+        | 'limit'
+        /** A person chose to go on without the commands that prepare the private copy. */
+        | 'unprepared'
         /** Only elsewhere: what it was given to do. */
         | 'task'
+        /** The entries from `since` on are left behind: the engine doesn't know them any more. */
+        | 'went_back'
+        /** The entries from `since` on count again. `undoes` is the id of that going back. */
+        | 'undone'
+        | 'back_failed'
+        /** The history and the files of the conversation that it went on from are there. */
+        | 'aside'
+        | 'aside_failed'
       text?: string
+      /** The id of one in `backs`. */
+      back?: string
+      undoes?: string
+      /** The number of an entry. */
+      since?: number
+      /** How many files couldn't be put back. */
+      files_left?: number
       by?: Asker
+      /** When the limit counts until, if the engine named a time. */
+      until?: string
     }
 )
+
+/** What a form asked. Its answer is in the `values` of the form, under `name`. */
+export interface FormQuestion {
+  name: string
+  question: string
+  /** The value with the answer in the person’s own words, for a question with choices. */
+  own?: string
+  /** What a choice was called, if that isn’t its value. */
+  choices?: { value: string; title: string }[]
+}
 
 export interface FileChange {
   path: string

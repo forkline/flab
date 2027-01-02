@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
@@ -34,10 +34,35 @@ pub const CONTEXT_MARK: &str = "flab/context";
 pub const CONTEXT_OF_SESSION: &str = "session";
 /// They are none: what Claude Code says comes after this, and until then what it said last holds.
 pub const CONTEXT_FOLLOWS: &str = "follows";
+/// Under this in the data of the error of a prompt, the adapter says that a limit was reached, with
+/// `resetsAt` in seconds if `claude` named it.
+pub const LIMIT: &str = "flab/limit";
+
+/// Adds a message to the turn that runs. It isn't part of ACP. It takes what `session/prompt` takes,
+/// with Flab's id of the message in `flab/message`, and answers at once with `outcome`: `injected`,
+/// or `promptRequired` if there is no turn that could take it, and then nothing was passed on.
+pub const STEER: &str = "_flab/steer";
+/// Stops one subagent, and not the turn. It isn't part of ACP. It takes the session and `agentId`,
+/// and is answered when `claude` answers. That isn't yet the end of the agent: a
+/// `subagent_update` says that, as for every end.
+pub const STOP_AGENT: &str = "_flab/stop_agent";
+/// Under this in `_meta`, the adapter says what became of such a message: its id as `message`, and
+/// `state`, which is `read` if the model got it in the turn that ran, `next` if Claude Code began a
+/// turn of its own with it, and `taken_back` if it never read it. All come before the answer to the
+/// prompt.
+pub const STEERED: &str = "flab/steered";
+
+/// How long `claude` may take to say that it has such a message once nothing of it works. Only a
+/// version that never says it takes that long.
+const SAYS_IT: Duration = Duration::from_secs(5);
 
 /// The code of the answer to a prompt when `claude` can't be used any more. The runner sends
 /// nothing more to an adapter that says so.
 const ENDED: i32 = -32050;
+/// A title that takes longer than this to come is left unsaid.
+const TITLE_WITHIN: Duration = Duration::from_secs(20);
+/// As many characters of the first message say what a title is asked for.
+const ABOUT: usize = 2000;
 
 /// `/clear` moves `claude` on to another session, and the next start would resume the one before,
 /// with all that was cleared. So Flab doesn't pass it on, under any of its names.
@@ -54,7 +79,22 @@ pub struct Start {
     pub folder: PathBuf,
     pub session: String,
     pub resume: bool,
+    /// The new session begins as a copy of this one.
+    pub copy: Option<CopyOf>,
 }
+
+/// A session to copy, and the last message of it that the copy has. Without one, it has all.
+#[derive(Debug, PartialEq)]
+pub struct CopyOf {
+    pub session: String,
+    pub at: Option<String>,
+}
+
+/// Under this in `_meta`, a new session names the [`CopyOf`] to begin as.
+pub const FORK: &str = "flab/fork";
+/// Under this in `_meta` of an update, the adapter names the last message of the session, up to
+/// which a copy can be taken later.
+pub const POINT: &str = "flab/point";
 
 /// What became of a line.
 #[derive(Default)]
@@ -79,8 +119,29 @@ struct Session {
 
 /// The end of a turn that waits until `claude` says that nothing works.
 struct Held {
-    reason: &'static str,
+    /// Or what went wrong.
+    reason: Result<&'static str, Failure>,
     tokens: Tokens,
+}
+
+struct Failure {
+    why: String,
+    /// A limit is why, with the time in seconds until which it counts, if `claude` named it.
+    limit: Option<Option<u64>>,
+}
+
+/// A message that was added to the turn, as long as `claude` may still say something about it.
+struct Added {
+    /// The one that `claude` knows it by.
+    uuid: String,
+    /// Flab's id of it.
+    message: String,
+    /// `claude` said that it has it.
+    known: bool,
+    /// The model got it.
+    started: bool,
+    /// An answer ended since, so what it starts is a turn of its own.
+    answered: bool,
 }
 
 /// What the runner wants said to `claude`.
@@ -117,6 +178,18 @@ struct Setting {
     asked_context: bool,
 }
 
+/// The title of a new session, which `claude` is asked for once. It asks a model, without tools. See
+/// `docs/experiments/0168-a-title-from-claude-code.md`.
+#[derive(Default)]
+enum Naming {
+    /// None is asked for: the session was resumed, there is no person who reads it, or it was asked.
+    #[default]
+    Nothing,
+    /// With the beginning of what was said first, once there are words.
+    Waits(Option<String>),
+    Asked(Instant),
+}
+
 #[derive(Default)]
 pub struct Adapter {
     pub to_client: Vec<Value>,
@@ -127,8 +200,8 @@ pub struct Adapter {
     cancelled: bool,
     /// The message whose words arrive in pieces, and whether any did.
     message: Option<(String, bool)>,
-    /// Tool calls that didn't end, with the tool of each.
-    calls: VecDeque<(String, String)>,
+    /// Tool calls that didn't end, with the tool of each, and the list of tasks that it sets.
+    calls: VecDeque<(String, String, Option<Value>)>,
     /// The client can show forms.
     forms: bool,
     /// The client can show subagents.
@@ -142,6 +215,11 @@ pub struct Adapter {
     idle: bool,
     /// How the turn ended, while agents in the background still work.
     held: Option<Held>,
+    added: Vec<Added>,
+    /// `claude` answered the "Stop" of this turn.
+    interrupted: bool,
+    /// When to wait no longer for what `claude` says of a message that was added.
+    gives_up: Option<Instant>,
     /// What a message can begin with after a `/`, as `claude` listed it.
     names: Vec<Value>,
     /// The same names, all of them and in small letters.
@@ -157,8 +235,17 @@ pub struct Adapter {
     /// How often it was asked.
     asked: u64,
     setting: Option<Setting>,
+    /// What the client waits for an answer to, by the id of the `stop_task` that `claude` got.
+    stopping: BTreeMap<String, Value>,
+    stops: u64,
+    naming: Naming,
+    /// When the limit that `claude` said is reached counts until, if it said a time. `None` while
+    /// it said of none that it is reached.
+    limit: Option<Option<u64>>,
     /// The model of the latest answer. Plan mode can use another than the one that was set.
     answering: String,
+    /// The latest message of the main agent, until a turn's end says it.
+    point: Option<String>,
     /// What the session cost so far, as of the latest turn.
     cost: f64,
     /// The question about the context whose answer still counts.
@@ -201,11 +288,14 @@ const HELLO: &str = "flab-initialize";
 const SETTINGS: &str = "flab-settings";
 /// The id of the request that sets something.
 const SET: &str = "flab-set";
+/// Of `stop_task`, with a number after it.
+const STOP_TASK: &str = "flab-stop";
 /// What the ids of the requests that ask how full the context is begin with.
 const CONTEXT: &str = "flab-context";
 /// The ids of the requests about MCP servers.
 const SERVERS: &str = "flab-servers";
 const STATUS: &str = "flab-status";
+const TITLE: &str = "flab-title";
 
 impl Adapter {
     pub fn new(writing: Writing) -> Self {
@@ -255,6 +345,8 @@ impl Adapter {
                 }
             }
             Some("session/prompt") => self.prompt(id, params),
+            Some(STEER) => self.steer(&id, params),
+            Some(STOP_AGENT) => self.stop_agent(id, params),
             Some("session/set_config_option") => self.set(id, params),
             Some("session/cancel") => self.cancel(),
             Some(_) if !id.is_null() => self.refuse(&id, -32601, "this adapter doesn't do that"),
@@ -271,24 +363,46 @@ impl Adapter {
         let folder = params["cwd"].as_str().map(PathBuf::from);
         let folder = folder.filter(|folder| folder.is_absolute());
         let folder = folder.ok_or("the folder is missing")?;
+        // Each becomes an argument of `claude`, and a session's id also the name of a file.
+        let uuid = |value: &Value| {
+            let id = value.as_str().filter(|id| is_uuid(id));
+            id.map(str::to_owned)
+                .ok_or("Claude Code has no session or message with such an id")
+        };
         let session = if resume {
-            // It becomes an argument of `claude` and the name of a file.
-            let id = params["sessionId"].as_str().filter(|id| is_uuid(id));
-            id.ok_or("Claude Code has no session with such an id")?
-                .to_owned()
+            uuid(&params["sessionId"])?
         } else {
             new_uuid()?
         };
+        let wanted = &params["_meta"][FORK];
+        let copy = if resume || wanted.is_null() {
+            None
+        } else {
+            let at = &wanted["at"];
+            Some(CopyOf {
+                session: uuid(&wanted["from"])?,
+                at: (!at.is_null()).then(|| uuid(at)).transpose()?,
+            })
+        };
+        let resumed = resume || copy.is_some();
         // Flab's own folder of the run or conversation.
         let kept = std::env::var_os("FLAB_RUN_DIR").map(PathBuf::from);
-        let kept = kept.map(|dir| dir.join(tally::file_of(&session)));
+        let file = |session: &str| kept.as_ref().map(|dir| dir.join(tally::file_of(session)));
+        let tally = match &copy {
+            Some(copy) => Tally::of_copy(file(&session), file(&copy.session)),
+            None => Tally::new(file(&session), resume),
+        };
+        // Only a client that shows forms has a person before it. A run has none.
+        if !resumed && self.forms {
+            self.naming = Naming::Waits(None);
+        }
         self.session = Some(Session {
             id: session.clone(),
-            tally: Tally::new(kept, resume),
+            tally,
             opening: None,
             place: folder.clone(),
             folder: None,
-            options: Options::of(resume || params["_meta"]["flab/hadMode"] == true),
+            options: Options::of(resumed || params["_meta"]["flab/hadMode"] == true),
             // The same for each process of a session, or its history would name other tools and
             // none of it would still be cached.
             servers: Servers::given(&params["mcpServers"], &session[..8], self.writing),
@@ -297,34 +411,43 @@ impl Adapter {
             folder,
             session,
             resume,
+            copy,
         })
     }
 
-    fn prompt(&mut self, id: Value, params: &Value) {
+    /// What the runner wants said, or why it can't be.
+    fn read_prompt(&self, params: &Value) -> Result<Option<Prompt>, &'static str> {
         let parts = params["prompt"].as_array();
         let text = parts.map(|parts| {
             let texts = parts.iter().filter_map(|part| part["text"].as_str());
             texts.collect::<Vec<_>>().join("\n")
         });
-        let Some(pictures) = pictures(parts.map_or(&[], Vec::as_slice)) else {
-            return self.refuse(&id, -32602, "Claude Code takes no such picture");
-        };
+        let pictures = pictures(parts.map_or(&[], Vec::as_slice));
+        let pictures = pictures.ok_or("Claude Code takes no such picture")?;
         let is_ours = self
             .session
             .as_ref()
             .is_some_and(|session| params["sessionId"] == *session.id);
-        match text {
-            Some(text) if is_ours && self.prompt.is_none() => {
+        Ok(text.filter(|_| is_ours).map(|text| Prompt {
+            text,
+            typed: params["_meta"]["flab/typed"] == true,
+            pictures,
+        }))
+    }
+
+    fn prompt(&mut self, id: Value, params: &Value) {
+        let prompt = match self.read_prompt(params) {
+            Ok(prompt) => prompt,
+            Err(why) => return self.refuse(&id, -32602, why),
+        };
+        match prompt {
+            Some(prompt) if self.prompt.is_none() => {
                 self.prompt = Some(id);
                 self.cancelled = false;
+                self.interrupted = false;
                 self.held = None;
-                let typed = params["_meta"]["flab/typed"] == true;
-                let prompt = Prompt {
-                    text,
-                    typed,
-                    pictures,
-                };
-                if typed && clears(&prompt.text) {
+                self.keep_for_title(&prompt);
+                if prompt.typed && clears(&prompt.text) {
                     self.words("agent_message_chunk", None, NO_CLEAR);
                     self.end_turn(Ok(json!({"stopReason": "end_turn"})));
                 // A message into a turn that Claude Code began would share its result.
@@ -340,15 +463,128 @@ impl Adapter {
         }
     }
 
+    /// See [`STOP_AGENT`]. `claude` says yes also to a task that it doesn't have, so only one that
+    /// is known to work is passed on.
+    fn stop_agent(&mut self, id: Value, params: &Value) {
+        let session = self.session.as_ref();
+        if session.is_none_or(|session| params["sessionId"] != session.id.as_str()) {
+            return self.refuse(&id, -32602, "there is no such session");
+        }
+        let agent = params["agentId"].as_str().unwrap_or_default();
+        if !self.agents.works(agent) {
+            return self.refuse(&id, -32602, "no agent with this id is at work");
+        }
+        self.stops += 1;
+        let ours = format!("{STOP_TASK}-{}", self.stops);
+        self.stopping.insert(ours.clone(), id);
+        self.control(&ours, json!({"subtype": "stop_task", "task_id": agent}));
+    }
+
+    /// See [`STEER`]. Claude Code passes it on between two steps of the model. One that comes while
+    /// the model writes its answer begins a turn of its own after that, with a `result` of its own,
+    /// and the prompt stays open for both. See
+    /// `docs/experiments/0097-what-claude-code-can-do-beyond-a-turn.md`.
+    fn steer(&mut self, id: &Value, params: &Value) {
+        let prompt = match self.read_prompt(params) {
+            Ok(Some(prompt)) => prompt,
+            Ok(None) => return self.refuse(id, -32602, "there is no such session"),
+            Err(why) => return self.refuse(id, -32602, why),
+        };
+        // Without its states, nobody would know when the turn with this message is over. And what
+        // begins with a `/` can be a command, which Claude Code doesn't run inside a turn.
+        let runs = self.prompt.is_some() && self.queued.is_none() && !self.cancelled;
+        let is_command = prompt.typed && prompt.text.starts_with('/');
+        let uuid = new_uuid().ok();
+        let uuid = uuid.filter(|_| runs && self.says_state && !is_command);
+        let Some(uuid) = uuid else {
+            return self.reply(id, json!({"outcome": "promptRequired"}));
+        };
+        let mut message = self.words_of(prompt);
+        message["uuid"] = uuid.as_str().into();
+        self.to_claude.push(message);
+        self.added.push(Added {
+            uuid,
+            message: tools::cut(
+                params["_meta"]["flab/message"].as_str().unwrap_or_default(),
+                200,
+            ),
+            known: false,
+            started: false,
+            answered: self.held.is_some(),
+        });
+        // Nothing of it worked already, so it may not have seen this one before it said so.
+        if self.idle {
+            self.gives_up = Some(Instant::now() + SAYS_IT);
+        }
+        self.reply(id, json!({"outcome": "injected"}));
+    }
+
+    /// What `claude` says of a message that came with a `uuid`.
+    fn lifecycle(&mut self, message: &Value) {
+        let known = self
+            .added
+            .iter()
+            .position(|one| message["command_uuid"] == *one.uuid);
+        let Some(at) = known else { return };
+        self.added[at].known = true;
+        match message["state"].as_str() {
+            Some("started") if !self.added[at].started => {
+                self.added[at].started = true;
+                let state = if self.added[at].answered {
+                    "next"
+                } else {
+                    "read"
+                };
+                let message = self.added[at].message.clone();
+                self.tell_added(&message, state);
+            }
+            Some("cancelled") => {
+                let one = self.added.remove(at);
+                if !one.started {
+                    self.tell_added(&one.message, "taken_back");
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// After "Stop", with the messages that `claude` keeps all the same.
+    fn took_back(&mut self, still: &Value) {
+        let still = still.as_array().map_or(&[][..], Vec::as_slice);
+        let stays = |one: &Added| one.started || still.iter().any(|id| *id == *one.uuid);
+        let (stay, back) = self.added.drain(..).partition(stays);
+        self.added = stay;
+        for one in back {
+            self.tell_added(&one.message, "taken_back");
+        }
+    }
+
+    fn tell_added(&mut self, message: &str, state: &str) {
+        let speaker = self.speaker.take();
+        let said = json!({"message": message, "state": state});
+        self.update(json!({"sessionUpdate": "session_info_update", "_meta": {STEERED: said}}));
+        self.speaker = speaker;
+    }
+
+    /// Whether a message that was added is still to come to the model.
+    fn adds(&self) -> bool {
+        self.added.iter().any(|one| !one.started)
+    }
+
+    fn send(&mut self, prompt: Prompt) {
+        self.idle = false;
+        let message = self.words_of(prompt);
+        self.to_claude.push(message);
+    }
+
     /// Only in what the person typed, a `/name` at the start is a command, and an `@path` puts a
     /// file into the message. Claude Code leaves both alone with `client_composed`.
-    fn send(&mut self, prompt: Prompt) {
+    fn words_of(&self, prompt: Prompt) -> Value {
         let Prompt {
             text,
             typed,
             pictures,
         } = prompt;
-        self.idle = false;
         let text = if typed {
             text
         } else {
@@ -366,7 +602,7 @@ impl Adapter {
         if !typed {
             message["client_composed"] = true.into();
         }
-        self.to_claude.push(message);
+        message
     }
 
     fn set(&mut self, id: Value, params: &Value) {
@@ -410,7 +646,9 @@ impl Adapter {
         }
         if self.prompt.is_some() && !self.cancelled {
             self.cancelled = true;
-            self.control("flab-interrupt", json!({"subtype": "interrupt"}));
+            // Otherwise a message that was added would still begin a turn.
+            let interrupt = json!({"subtype": "interrupt", "cancel_queued": true});
+            self.control("flab-interrupt", interrupt);
         }
     }
 
@@ -475,17 +713,32 @@ impl Adapter {
             "stream_event" if message["parent_tool_use_id"].is_null() => {
                 self.stream(&message["event"]);
             }
-            "assistant" => self.assistant(&message["message"]),
-            "user" => self.tool_results(&message),
+            "assistant" => {
+                self.is_at(&message);
+                self.assistant(&message["message"]);
+            }
+            "user" => {
+                self.is_at(&message);
+                self.tool_results(&message);
+            }
             "result" => self.result(&message, &mut outcome),
             "control_request" => self.asked(&message),
             "control_response" => self.response(&message["response"], &mut outcome),
             "control_cancel_request" => self.cancelled_by_claude(&message),
             "system" => self.system(&message),
-            "stream_event" | "rate_limit_event" | "command_lifecycle" | "keep_alive" => {}
+            "rate_limit_event" => self.limit_said(&message["rate_limit_info"]),
+            "command_lifecycle" => self.lifecycle(&message),
+            "stream_event" | "keep_alive" => {}
             other => self.skip(&format!("a message of the kind {other:?}")),
         }
         outcome
+    }
+
+    /// Keeps the name of the latest message of the main agent.
+    fn is_at(&mut self, message: &Value) {
+        if let Some(id) = message["uuid"].as_str().filter(|id| is_uuid(id)) {
+            self.point = Some(id.to_owned());
+        }
     }
 
     /// What a subagent says and does, under its own session.
@@ -582,6 +835,11 @@ impl Adapter {
             Some("compact_boundary") if message["parent_tool_use_id"].is_null() => {
                 self.context_asked = None;
                 self.speaker = None;
+                // ACP's way to say that what is remembered was shortened.
+                let id = tools::cut(message["uuid"].as_str().unwrap_or("summary"), 100);
+                self.update(json!({
+                    "sessionUpdate": "compaction_update", "compactionId": id, "status": "completed",
+                }));
                 return self.usage(0, 0, CONTEXT_OF_SESSION);
             }
             _ => {}
@@ -605,6 +863,12 @@ impl Adapter {
         self.mode_now(&message["permissionMode"]);
     }
 
+    /// What `claude` says of the limits of a subscription. Only the latest counts: one that is
+    /// reached ends the turn, and that turn says it.
+    fn limit_said(&mut self, info: &Value) {
+        self.limit = (info["status"] == "rejected").then(|| info["resetsAt"].as_u64());
+    }
+
     fn state_now(&mut self, state: &Value) {
         self.says_state = true;
         self.idle = state == "idle";
@@ -619,10 +883,22 @@ impl Adapter {
         for update in self.agents.lose() {
             self.tell(Some(update));
         }
+        self.added.retain(|one| !one.started);
+        if !self.adds() {
+            self.release();
+        } else if self.added.iter().all(|one| !one.known) {
+            // It says this before it has read the message, and goes on then.
+            self.gives_up = Some(Instant::now() + SAYS_IT);
+        }
+        self.tell_running();
+    }
+
+    /// Nothing works any more.
+    fn release(&mut self) {
+        self.gives_up = None;
         if let Some(held) = self.held.take() {
             self.finish(held);
         }
-        self.tell_running();
     }
 
     /// From `background_tasks_changed`, which has all of them each time. Agents are on the map.
@@ -669,6 +945,10 @@ impl Adapter {
     /// Answers the prompt with how the turn ended.
     fn finish(&mut self, held: Held) {
         let Held { reason, tokens } = held;
+        let reason = match reason {
+            Ok(reason) => reason,
+            Err(failure) => return self.end_failed(failure),
+        };
         let usage = json!({
             "inputTokens": tokens.input, "outputTokens": tokens.output, "totalTokens": tokens.total,
         });
@@ -746,7 +1026,6 @@ impl Adapter {
         if self.calls.len() >= CALLS {
             self.calls.pop_front();
         }
-        self.calls.push_back((id.to_owned(), tool.to_owned()));
         // Where these go to isn't in any message that was recorded, so only the next turn says.
         if let ("EnterWorktree" | "ExitWorktree", None, Some(session)) =
             (tool, &self.speaker, &mut self.session)
@@ -758,6 +1037,8 @@ impl Adapter {
         } else {
             tools::shortened(&block["input"])
         };
+        let list = (tool == "TodoWrite").then(|| tools::plan(&input)).flatten();
+        self.calls.push_back((id.to_owned(), tool.to_owned(), list));
         let mut update = tools::call(id, tool, &input);
         update.insert("sessionUpdate".into(), "tool_call".into());
         update.insert("status".into(), "in_progress".into());
@@ -771,11 +1052,14 @@ impl Adapter {
                 continue;
             }
             let id = block["tool_use_id"].as_str().unwrap_or_default();
-            let Some(known) = self.calls.iter().position(|(call, _)| call == id) else {
+            let Some(known) = self.calls.iter().position(|(call, ..)| call == id) else {
                 self.skip("a result of a tool call that isn't open");
                 continue;
             };
-            let tool = self.calls.remove(known).map(|(_, tool)| tool);
+            let (tool, list) = match self.calls.remove(known) {
+                Some((_, tool, list)) => (Some(tool), list),
+                None => (None, None),
+            };
             let failed = block["is_error"] == true;
             let status = if failed { "failed" } else { "completed" };
             let output = tools::output(&block["content"]);
@@ -790,6 +1074,10 @@ impl Adapter {
                 update.insert("content".into(), json!([change]));
             }
             self.update(Value::Object(update));
+            // One that failed or was refused changed nothing.
+            if let Some(entries) = list.filter(|_| !failed) {
+                self.update(json!({"sessionUpdate": "plan", "entries": entries}));
+            }
         }
     }
 
@@ -888,13 +1176,30 @@ impl Adapter {
         match response["request_id"].as_str() {
             // While only agents in the background work, no result of the turn follows.
             Some("flab-interrupt") => {
+                // Not of a turn that began since.
+                if self.cancelled && response["subtype"] == "success" {
+                    self.interrupted = true;
+                    self.took_back(&response["response"]["still_queued"]);
+                }
                 if let Some(mut held) = self.held.take() {
-                    held.reason = "cancelled";
+                    held.reason = Ok("cancelled");
                     self.finish(held);
                 }
             }
             Some(SET) if self.setting.is_some() => self.was_set(response),
+            Some(id) if id.starts_with(STOP_TASK) => {
+                let Some(request) = self.stopping.remove(id) else {
+                    return self.skip("an answer to a question that nobody asked");
+                };
+                if response["subtype"] == "success" {
+                    self.reply(&request, json!({}));
+                } else {
+                    let why = response["error"].as_str().unwrap_or("no reason");
+                    self.refuse(&request, -32603, &tools::cut(why, 500));
+                }
+            }
             Some(id) if id.starts_with(CONTEXT) => self.said_context(id, response),
+            Some(TITLE) => self.said_title(response),
             Some(HELLO) if self.is_opening() => self.said_hello(response, outcome),
             Some(SETTINGS) if self.is_opening() => self.said_settings(response),
             Some(SERVERS) if self.is_opening() => self.servers_added(response),
@@ -970,10 +1275,20 @@ impl Adapter {
 
     /// When [`Self::woke`] has something to do.
     pub fn wake_at(&self) -> Option<Instant> {
-        self.session.as_ref()?.servers.wake_at()
+        let servers = self.session.as_ref()?.servers.wake_at();
+        servers.into_iter().chain(self.gives_up).min()
     }
 
     pub fn woke(&mut self) {
+        if self.gives_up.is_some_and(|at| at <= Instant::now()) {
+            self.gives_up = None;
+            // It works after all, and says so once it is done.
+            if self.idle {
+                self.added.clear();
+                self.release();
+            }
+            return;
+        }
         let Some(session) = &mut self.session else {
             return;
         };
@@ -1045,6 +1360,11 @@ impl Adapter {
             outcome.broken = Some(format!("Claude Code didn't start: {}", why()));
             return;
         }
+        if self.session.is_some()
+            && let Some(point) = self.point.take()
+        {
+            self.update(json!({"sessionUpdate": "session_info_update", "_meta": {POINT: point}}));
+        }
         let Some(session) = &mut self.session else {
             return;
         };
@@ -1066,22 +1386,49 @@ impl Adapter {
             }
             return;
         }
+        for one in &mut self.added {
+            one.answered = true;
+        }
         let aborted = result["terminal_reason"].as_str();
         let aborted = aborted.is_some_and(|reason| reason.starts_with("aborted"));
+        // It goes on with that one next, unless a "Stop" has settled that.
+        let adds = self.adds() && !self.interrupted;
         let reason = if self.cancelled || aborted {
-            "cancelled"
+            Ok("cancelled")
         } else if result["subtype"] == "error_max_turns" {
-            "max_turn_requests"
+            Ok("max_turn_requests")
         } else if failed {
-            self.held = None;
-            return self.end_turn(Err(why()));
+            // A limit that was said is why, also of the turn of a message that was added.
+            let earlier = match &self.held {
+                Some(Held {
+                    reason: Err(failure),
+                    ..
+                }) => failure.limit,
+                _ => None,
+            };
+            let failure = Failure {
+                why: why(),
+                limit: self.limit.take().or(earlier),
+            };
+            if !adds {
+                self.held = None;
+                return self.end_failed(failure);
+            }
+            Err(failure)
         } else {
-            match result["stop_reason"].as_str() {
+            Ok(match result["stop_reason"].as_str() {
                 Some("max_tokens") => "max_tokens",
                 Some("refusal") => "refusal",
                 _ => "end_turn",
-            }
+            })
         };
+        if !failed {
+            self.limit = None;
+        }
+        if matches!(reason, Ok(reason) if reason != "cancelled") {
+            self.ask_title();
+        }
+        let ends_now = matches!(reason, Ok("cancelled")) && !adds;
         let mut held = Held { reason, tokens };
         if let Some(earlier) = self.held.take() {
             held.tokens.input = held.tokens.input.saturating_add(earlier.tokens.input);
@@ -1089,10 +1436,50 @@ impl Adapter {
             held.tokens.total = held.tokens.total.saturating_add(earlier.tokens.total);
         }
         // Agents in the background may work on, and then this isn't the end yet.
-        if self.says_state && !self.idle && reason != "cancelled" {
+        if self.says_state && !self.idle && !ends_now {
             self.held = Some(held);
         } else {
             self.finish(held);
+        }
+    }
+
+    /// What the title is asked for is what was said first. A command says nothing of that.
+    fn keep_for_title(&mut self, prompt: &Prompt) {
+        let words = prompt.text.trim();
+        let command = prompt.typed && words.starts_with('/');
+        if let Naming::Waits(about @ None) = &mut self.naming
+            && !words.is_empty()
+            && !command
+        {
+            *about = Some(beginning(words, ABOUT));
+        }
+    }
+
+    /// Once for a session, after its first answer. Nothing waits for it, and `claude` keeps it in
+    /// its own record of the session too.
+    fn ask_title(&mut self) {
+        let Naming::Waits(Some(about)) = &self.naming else {
+            return;
+        };
+        let request = json!({
+            "subtype": "generate_session_title", "description": about, "persist": true,
+        });
+        self.control(TITLE, request);
+        self.naming = Naming::Asked(Instant::now());
+    }
+
+    /// The answer to `generate_session_title`. It has no title if the model failed or a limit of the
+    /// account is reached, and then nothing is said. A title that the person gave wins in the runner.
+    fn said_title(&mut self, response: &Value) {
+        let Naming::Asked(at) = std::mem::take(&mut self.naming) else {
+            return;
+        };
+        let title = response["response"]["title"].as_str().map(str::trim);
+        let title = title.filter(|title| !title.is_empty());
+        let in_time = at.elapsed() <= TITLE_WITHIN;
+        if let Some(title) = title.filter(|_| in_time && response["subtype"] == "success") {
+            self.speaker = None;
+            self.update(json!({"sessionUpdate": "session_info_update", "title": title}));
         }
     }
 
@@ -1140,6 +1527,24 @@ impl Adapter {
             Ok(result) => self.reply(&id, result),
             Err(why) => self.refuse(&id, -32603, &why),
         }
+    }
+
+    /// Answers the prompt with what went wrong. That a limit is why is in the data of the error,
+    /// where the runner reads it.
+    fn end_failed(&mut self, failure: Failure) {
+        let Failure { why, limit } = failure;
+        let Some(resets) = limit else {
+            return self.end_turn(Err(why));
+        };
+        let Some(id) = self.prompt.take() else { return };
+        self.cancelled = false;
+        let limit = match resets {
+            Some(resets) => json!({"resetsAt": resets}),
+            None => json!({}),
+        };
+        let error = json!({"code": -32603, "message": why, "data": {LIMIT: limit}});
+        self.to_client
+            .push(json!({"jsonrpc": "2.0", "id": id, "error": error}));
     }
 
     /// `claude` can't be used any more: whoever waits hears why.
@@ -1307,6 +1712,40 @@ mod tests {
         send(&mut adapter, 2, &parts("image/svg+xml"));
         assert!(adapter.to_claude.is_empty());
         assert_eq!(adapter.to_client[0]["error"]["code"], -32602);
+    }
+
+    #[test]
+    fn a_list_of_tasks_is_sent_as_a_plan_once_the_call_that_set_it_succeeded() {
+        let mut adapter = open();
+        let a = &mut adapter;
+        prompt(a, 2);
+        a.to_client.clear();
+        let mut set = |id: &str, input: Value, failed: bool| {
+            claude(
+                a,
+                &json!({"type": "assistant", "message": {"id": id, "content":
+                    [{"type": "tool_use", "id": id, "name": "TodoWrite", "input": input}]}}),
+            );
+            claude(
+                a,
+                &json!({"type": "user", "message": {"content":
+                    [{"type": "tool_result", "tool_use_id": id, "content": "ok",
+                        "is_error": failed}]}}),
+            );
+            let told = a.to_client.drain(..);
+            let updates = told.map(|message| message["params"]["update"].clone());
+            let plans = updates.filter(|update| update["sessionUpdate"] == "plan");
+            plans
+                .map(|plan| plan["entries"].clone())
+                .collect::<Vec<_>>()
+        };
+        let todos = json!({"todos":
+            [{"content": "Read", "status": "in_progress", "activeForm": "Reading"}]});
+        let entries = json!([{"content": "Read", "priority": "medium", "status": "in_progress"}]);
+        assert_eq!(set("t1", todos.clone(), false), [entries]);
+        assert_eq!(set("t2", todos, true), [] as [Value; 0]);
+        assert_eq!(set("t3", json!({"todos": []}), false), [json!([])]);
+        assert_eq!(set("t4", json!({"todos": "none"}), false), [] as [Value; 0]);
     }
 
     /// The usage that the client was told, as `used`, `size`, cost and what the numbers are.
@@ -1498,10 +1937,188 @@ mod tests {
         let asked = ends(a);
         let metadata = json!({"compact_metadata": {"trigger": "auto", "pre_tokens": 1}});
         system(a, "compact_boundary", metadata);
+        // In ACP's words, and before the context is taken back.
+        let told: Vec<_> = a
+            .to_client
+            .iter()
+            .map(|one| &one["params"]["update"])
+            .collect();
+        let summary = told
+            .iter()
+            .find(|one| one["sessionUpdate"] == "compaction_update");
+        assert_eq!(summary.expect("a summary")["status"], "completed");
         assert_eq!(usages(a), [(0, 0, 0.0, CONTEXT_OF_SESSION.to_owned())]);
         let said = json!({"totalTokens": 1, "maxTokens": 2});
         answers(a, &asked, "success", said);
         assert!(usages(a).is_empty());
+    }
+
+    #[test]
+    fn a_limit_that_claude_names_is_in_the_error_of_the_turn() {
+        let limit = |a: &mut Adapter, status: &str, more: Value| {
+            let mut info = json!({"status": status});
+            let all = info.as_object_mut().expect("an object");
+            all.extend(more.as_object().expect("an object").clone());
+            claude(
+                a,
+                &json!({"type": "rate_limit_event", "rate_limit_info": info}),
+            );
+        };
+        let fails = |a: &mut Adapter, id: u32| {
+            claude(
+                a,
+                &json!({"type": "result", "subtype": "success", "is_error": true,
+                    "result": "You've hit your limit"}),
+            );
+            let reply = a.to_client.iter().find(|one| one["id"] == id);
+            reply.expect("an answer")["error"]["data"].clone()
+        };
+        let mut adapter = open();
+        let a = &mut adapter;
+        prompt(a, 7);
+        limit(a, "rejected", json!({"resetsAt": 1_798_650_960_u64}));
+        assert_eq!(fails(a, 7), json!({LIMIT: {"resetsAt": 1_798_650_960_u64}}));
+
+        // Said once, and not again for a turn that fails for another reason.
+        prompt(a, 8);
+        assert_eq!(fails(a, 8), Value::Null);
+
+        // Without a time, and only while it is reached.
+        prompt(a, 9);
+        limit(a, "rejected", json!({}));
+        assert_eq!(fails(a, 9), json!({LIMIT: {}}));
+        prompt(a, 10);
+        limit(a, "rejected", json!({}));
+        limit(a, "allowed_warning", json!({}));
+        assert_eq!(fails(a, 10), Value::Null);
+    }
+
+    /// A new session of a client that shows forms, as a conversation of Flab is.
+    fn conversation() -> Adapter {
+        let mut adapter = Adapter::default();
+        let forms = json!({"elicitation": {"form": {}}});
+        client(
+            &mut adapter,
+            &json!({"id": 0, "method": "initialize", "params": {"clientCapabilities": forms}}),
+        );
+        client(
+            &mut adapter,
+            &json!({"id": 1, "method": "session/new", "params": {"cwd": "/"}}),
+        );
+        for id in [HELLO, SETTINGS] {
+            answers(&mut adapter, id, "success", json!({}));
+        }
+        adapter.to_client.clear();
+        adapter.to_claude.clear();
+        adapter
+    }
+
+    fn asked_for_a_title(adapter: &Adapter) -> Vec<Value> {
+        let requests = adapter.to_claude.iter().map(|one| one["request"].clone());
+        requests
+            .filter(|one| one["subtype"] == "generate_session_title")
+            .collect()
+    }
+
+    fn titles(adapter: &Adapter) -> Vec<Value> {
+        let updates = adapter.to_client.iter().map(|one| &one["params"]["update"]);
+        let titles = updates.filter(|one| one["sessionUpdate"] == "session_info_update");
+        titles.filter_map(|one| one.get("title").cloned()).collect()
+    }
+
+    fn says(adapter: &mut Adapter, id: u32, text: &str, typed: bool) {
+        let session = adapter.session.as_ref().expect("open").id.clone();
+        client(
+            adapter,
+            &json!({"id": id, "method": "session/prompt", "params": {"sessionId": session,
+                "prompt": [{"type": "text", "text": text}], "_meta": {"flab/typed": typed}}}),
+        );
+    }
+
+    #[test]
+    fn a_title_is_asked_for_once_after_the_first_answer() {
+        let mut adapter = conversation();
+        let a = &mut adapter;
+        // A command says nothing of what the session is about, and neither does a failed turn.
+        says(a, 2, "/init", true);
+        result(a);
+        assert!(asked_for_a_title(a).is_empty());
+        says(a, 3, "  The total is off by a cent. ", true);
+        claude(
+            a,
+            &json!({"type": "result", "subtype": "success", "is_error": true, "result": "No"}),
+        );
+        assert!(asked_for_a_title(a).is_empty());
+        says(a, 4, "Again", true);
+        result(a);
+        let asked = asked_for_a_title(a);
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0]["description"], "The total is off by a cent.");
+        assert_eq!(asked[0]["persist"], true);
+        // The turn didn't wait for it, and the next one begins meanwhile.
+        assert!(a.to_client.iter().any(|one| one["id"] == 4));
+        says(a, 5, "More", true);
+        result(a);
+        assert_eq!(asked_for_a_title(a).len(), 1);
+        a.to_client.clear();
+        answers(a, TITLE, "success", json!({"title": " Receipt rounding "}));
+        assert_eq!(titles(a), [json!("Receipt rounding")]);
+        let session = a.session.as_ref().expect("open").id.clone();
+        assert_eq!(a.to_client[0]["params"]["sessionId"], session.as_str());
+    }
+
+    #[test]
+    fn a_title_that_fails_or_comes_late_is_not_said() {
+        let asked = || {
+            let mut adapter = conversation();
+            says(&mut adapter, 2, "Round the total", true);
+            result(&mut adapter);
+            assert_eq!(asked_for_a_title(&adapter).len(), 1);
+            adapter.to_client.clear();
+            adapter
+        };
+        // A failed model or a reached limit gives no title.
+        for (subtype, response) in [
+            ("success", json!({"title": null})),
+            ("success", json!({"title": " "})),
+            ("error", json!({"title": "Rounding"})),
+        ] {
+            let mut adapter = asked();
+            answers(&mut adapter, TITLE, subtype, response);
+            assert!(adapter.to_client.is_empty(), "{:?}", adapter.to_client);
+        }
+        let mut adapter = asked();
+        let long_ago = Instant::now().checked_sub(TITLE_WITHIN + Duration::from_secs(1));
+        adapter.naming = Naming::Asked(long_ago.expect("the machine is up that long"));
+        answers(&mut adapter, TITLE, "success", json!({"title": "Rounding"}));
+        assert!(adapter.to_client.is_empty(), "{:?}", adapter.to_client);
+    }
+
+    #[test]
+    fn a_run_and_a_resumed_session_ask_for_no_title() {
+        let mut run = open();
+        says(&mut run, 2, "Round the total", true);
+        result(&mut run);
+        assert!(asked_for_a_title(&run).is_empty());
+
+        let mut resumed = Adapter::default();
+        let forms = json!({"elicitation": {"form": {}}});
+        client(
+            &mut resumed,
+            &json!({"id": 0, "method": "initialize", "params": {"clientCapabilities": forms}}),
+        );
+        let session = "00000000-0000-4000-8000-000000000001";
+        client(
+            &mut resumed,
+            &json!({"id": 1, "method": "session/load",
+                "params": {"cwd": "/", "sessionId": session}}),
+        );
+        for id in [HELLO, SETTINGS] {
+            answers(&mut resumed, id, "success", json!({}));
+        }
+        says(&mut resumed, 2, "Round the total", true);
+        result(&mut resumed);
+        assert!(asked_for_a_title(&resumed).is_empty());
     }
 
     /// The longest description of Claude Code 2.1.358 had 1,436 characters. See
@@ -1548,7 +2165,14 @@ mod tests {
         "waits, by itself",
         "waits, both",
     ];
-    const EVENTS: [&str; 5] = ["prompt", "stop", "turn ends", "command ends", "engine dies"];
+    const EVENTS: [&str; 6] = [
+        "prompt",
+        "add",
+        "stop",
+        "turn ends",
+        "command ends",
+        "engine dies",
+    ];
 
     fn client(adapter: &mut Adapter, message: &Value) {
         adapter.client_line(&Line::Whole(message.to_string().into_bytes()));
@@ -1591,6 +2215,233 @@ mod tests {
             &json!({"id": id, "method": "session/prompt",
                 "params": {"sessionId": session, "prompt": [{"type": "text", "text": "Hi"}]}}),
         );
+    }
+
+    fn add(adapter: &mut Adapter, id: u32, message: &str) {
+        adds(adapter, id, message, "And this", true);
+    }
+
+    fn adds(adapter: &mut Adapter, id: u32, message: &str, text: &str, typed: bool) {
+        let session = adapter.session.as_ref().expect("open").id.clone();
+        client(
+            adapter,
+            &json!({"id": id, "method": STEER, "params": {
+                "sessionId": session, "prompt": [{"type": "text", "text": text}],
+                "_meta": {"flab/message": message, "flab/typed": typed}}}),
+        );
+    }
+
+    /// What `claude` says of the message that was added as this one, counted from 0.
+    fn says_of(adapter: &mut Adapter, number: usize, state: &str) {
+        let uuid = adapter.added[number].uuid.clone();
+        claude(
+            adapter,
+            &json!({"type": "command_lifecycle", "command_uuid": uuid, "state": state}),
+        );
+    }
+
+    fn stop(adapter: &mut Adapter) {
+        client(adapter, &json!({"method": "session/cancel", "params": {}}));
+    }
+
+    /// Claude Code's answer to "Stop", with the messages that it keeps.
+    fn stopped(adapter: &mut Adapter, still: &[&str]) {
+        claude(
+            adapter,
+            &json!({"type": "control_response", "response": {
+                "subtype": "success", "request_id": "flab-interrupt",
+                "response": {"still_queued": still}}}),
+        );
+    }
+
+    #[test]
+    fn a_message_that_the_model_gets_with_a_result_is_read_in_the_turn() {
+        let mut adapter = reach("own turn", false);
+        let a = &mut adapter;
+        add(a, 3, "m2");
+        let sent = a.to_claude[0].clone();
+        assert!(is_uuid(sent["uuid"].as_str().unwrap()), "{sent}");
+        assert_eq!(sent["message"]["content"][0]["text"], "And this");
+        assert_eq!(after(a), "send; injected");
+        says_of(a, 0, "queued");
+        says_of(a, 0, "started");
+        assert_eq!(after(a), "m2 read");
+        says_of(a, 0, "completed");
+        result(a);
+        assert_eq!(after(a), "get_context_usage");
+        state(a, "idle");
+        assert_eq!(after(a), "2 end_turn");
+        assert!(a.added.is_empty() && a.wake_at().is_none());
+    }
+
+    #[test]
+    fn a_message_while_the_model_writes_is_its_next_turn_and_the_prompt_ends_after_both() {
+        let mut adapter = reach("own turn", false);
+        let a = &mut adapter;
+        add(a, 3, "m2");
+        add(a, 4, "m3");
+        for number in [0, 1] {
+            says_of(a, number, "queued");
+        }
+        result(a);
+        says_of(a, 0, "started");
+        says_of(a, 1, "started");
+        let sent = "send; send; injected; injected";
+        assert_eq!(
+            after(a).replace("get_context_usage; ", ""),
+            format!("{}; m2 next; m3 next", sent)
+        );
+        result(a);
+        state(a, "idle");
+        assert_eq!(after(a), "get_context_usage; 2 end_turn");
+    }
+
+    #[test]
+    fn a_message_that_crosses_the_end_of_all_work_still_belongs_to_the_prompt() {
+        let mut adapter = reach("own turn", false);
+        let a = &mut adapter;
+        result(a);
+        // It is on its way while Claude Code says that nothing works.
+        add(a, 3, "m2");
+        state(a, "idle");
+        assert_eq!(after(a), "get_context_usage; send; injected");
+        assert!(a.wake_at().is_some());
+        state(a, "running");
+        says_of(a, 0, "queued");
+        says_of(a, 0, "started");
+        result(a);
+        state(a, "idle");
+        assert_eq!(after(a), "get_context_usage; m2 next; 2 end_turn");
+        assert!(a.wake_at().is_none());
+    }
+
+    #[test]
+    fn a_claude_that_says_nothing_of_the_message_still_ends_the_turn() {
+        let mut adapter = reach("own turn", false);
+        let a = &mut adapter;
+        add(a, 3, "m2");
+        result(a);
+        state(a, "idle");
+        assert_eq!(after(a), "send; get_context_usage; injected");
+        let wake = a.gives_up.expect("it waits");
+        assert!(wake <= Instant::now() + SAYS_IT);
+        a.gives_up = Some(Instant::now());
+        a.woke();
+        assert_eq!(after(a), "2 end_turn");
+    }
+
+    #[test]
+    fn stop_takes_back_what_the_model_did_not_get() {
+        // Claude Code says it with its answer, with the message itself, or with both, and the
+        // result of the turn comes before or after.
+        for order in [
+            "answer, result",
+            "result, answer",
+            "message, answer, result",
+        ] {
+            let mut adapter = reach("own turn", false);
+            let a = &mut adapter;
+            add(a, 3, "m2");
+            add(a, 4, "m3");
+            says_of(a, 0, "queued");
+            says_of(a, 0, "started");
+            says_of(a, 1, "queued");
+            after(a);
+            stop(a);
+            assert_eq!(a.to_claude[0]["request"]["cancel_queued"], true);
+            for one in order.split(", ") {
+                match one {
+                    "answer" => stopped(a, &[]),
+                    "message" => says_of(a, 1, "cancelled"),
+                    _ => result(a),
+                }
+            }
+            state(a, "idle");
+            let came = after(a);
+            let back = came.find("m3 taken_back").expect(&came);
+            assert!(back < came.find("2 cancelled").expect(&came), "{came}");
+            assert_eq!(came.matches("taken_back").count(), 1, "{came}");
+        }
+    }
+
+    #[test]
+    fn after_a_stop_nothing_is_added() {
+        let mut adapter = reach("own turn", false);
+        let a = &mut adapter;
+        stop(a);
+        add(a, 3, "m2");
+        assert_eq!(after(a), "interrupt; promptRequired");
+    }
+
+    #[test]
+    fn a_failed_answer_ends_the_prompt_only_after_the_message_that_was_added() {
+        let failed = json!({"type": "result", "subtype": "error_during_execution",
+            "is_error": true, "errors": ["the service is down"]});
+        let mut adapter = reach("own turn", false);
+        let a = &mut adapter;
+        add(a, 3, "m2");
+        says_of(a, 0, "queued");
+        after(a);
+        claude(a, &failed);
+        assert_eq!(after(a), "get_context_usage");
+        says_of(a, 0, "started");
+        claude(a, &failed);
+        assert_eq!(after(a), "get_context_usage; m2 next; 2 refused");
+    }
+
+    #[test]
+    fn a_limit_ends_the_prompt_after_an_added_message_which_is_not_said_to_be_read() {
+        let info = json!({"status": "rejected", "resetsAt": 1_798_650_960_u64});
+        let limit = json!({"type": "rate_limit_event", "rate_limit_info": info});
+        let failed = json!({"type": "result", "subtype": "success", "is_error": true,
+            "result": "You've hit your limit"});
+        let named = json!({LIMIT: {"resetsAt": 1_798_650_960_u64}});
+        let data = |a: &Adapter| {
+            let answer = a.to_client.iter().find(|one| one["id"] == 2);
+            answer.map(|one| one["error"]["data"].clone())
+        };
+        // The limit is met while the model didn't get the added message yet.
+        let met = || {
+            let mut adapter = reach("own turn", false);
+            let a = &mut adapter;
+            add(a, 3, "m2");
+            says_of(a, 0, "queued");
+            after(a);
+            claude(a, &limit);
+            claude(a, &failed);
+            assert_eq!(after(a), "get_context_usage");
+            adapter
+        };
+
+        // Claude Code never reads it, and gives it back.
+        let mut adapter = met();
+        let a = &mut adapter;
+        says_of(a, 0, "cancelled");
+        assert_eq!(after(a), "m2 taken_back");
+        state(a, "idle");
+        assert_eq!(data(a), Some(named.clone()));
+        assert_eq!(after(a), "2 refused");
+
+        // Or it begins a turn of its own with it, which fails too and doesn't name the limit again.
+        let mut adapter = met();
+        let a = &mut adapter;
+        says_of(a, 0, "started");
+        claude(a, &failed);
+        assert_eq!(data(a), Some(named));
+        assert_eq!(after(a), "get_context_usage; m2 next; 2 refused");
+    }
+
+    #[test]
+    fn a_command_is_not_added_and_words_of_others_give_no_leave() {
+        let mut adapter = reach("own turn", false);
+        let a = &mut adapter;
+        a.commands_known = HashSet::from(["deploy".to_owned()]);
+        adds(a, 3, "m2", "/deploy now", true);
+        assert_eq!(after(a), "promptRequired");
+        adds(a, 4, "m3", "see /deploy", false);
+        let sent = a.to_claude[0].clone();
+        assert_eq!(sent["message"]["content"][0]["text"], "see `/deploy`");
+        assert_eq!(sent["client_composed"], true);
     }
 
     fn open() -> Adapter {
@@ -1690,6 +2541,11 @@ mod tests {
                 all.push(format!("{which} {how}"));
             } else if let Some(reason) = message["result"]["stopReason"].as_str() {
                 all.push(format!("{} {reason}", message["id"]));
+            } else if let Some(outcome) = message["result"]["outcome"].as_str() {
+                all.push(outcome.to_owned());
+            } else if let Some(state) = message["params"]["update"]["_meta"][STEERED].as_object() {
+                let text = |name: &str| state[name].as_str().unwrap_or_default().to_owned();
+                all.push(format!("{} {}", text("message"), text("state")));
             }
         }
         all.join("; ")
@@ -1711,6 +2567,7 @@ mod tests {
                     let a = &mut adapter;
                     match event {
                         "prompt" => prompt(a, 4),
+                        "add" => add(a, 4, "m2"),
                         "stop" => client(a, &json!({"method": "session/cancel", "params": {}})),
                         "turn ends" => {
                             result(a);
@@ -1730,86 +2587,103 @@ mod tests {
 
     const TABLE: &str = "\
 nothing | prompt | send
+nothing | add | promptRequired
 nothing | stop | 
 nothing | turn ends | get_context_usage
 nothing | command ends | 
 nothing | engine dies | 
 own turn | prompt | 4 refused
+own turn | add | send; injected
 own turn | stop | interrupt
 own turn | turn ends | get_context_usage; 2 end_turn
 own turn | command ends | 
 own turn | engine dies | 2 refused
 own turn, asks | prompt | 4 refused
+own turn, asks | add | send; injected
 own turn, asks | stop | interrupt
 own turn, asks | turn ends | get_context_usage; 2 end_turn
 own turn, asks | command ends | 
 own turn, asks | engine dies | 2 refused
 own turn, waits for a yes | prompt | 4 refused
+own turn, waits for a yes | add | send; injected
 own turn, waits for a yes | stop | interrupt
 own turn, waits for a yes | turn ends | get_context_usage; 2 end_turn
 own turn, waits for a yes | command ends | 
 own turn, waits for a yes | engine dies | 2 refused
 own turn, interrupt sent | prompt | 4 refused
+own turn, interrupt sent | add | promptRequired
 own turn, interrupt sent | stop | 
 own turn, interrupt sent | turn ends | get_context_usage; 2 cancelled
 own turn, interrupt sent | command ends | 
 own turn, interrupt sent | engine dies | 2 refused
 own turn, interrupt sent, asks | prompt | 4 refused
+own turn, interrupt sent, asks | add | promptRequired
 own turn, interrupt sent, asks | stop | 
 own turn, interrupt sent, asks | turn ends | get_context_usage; 2 cancelled
 own turn, interrupt sent, asks | command ends | 
 own turn, interrupt sent, asks | engine dies | 2 refused
 own turn, held by agents | prompt | 4 refused
+own turn, held by agents | add | send; injected
 own turn, held by agents | stop | interrupt
 own turn, held by agents | turn ends | get_context_usage; 2 end_turn
 own turn, held by agents | command ends | 
 own turn, held by agents | engine dies | 2 refused
 own turn, held by agents, asks | prompt | 4 refused
+own turn, held by agents, asks | add | send; injected
 own turn, held by agents, asks | stop | interrupt
 own turn, held by agents, asks | turn ends | get_context_usage; 2 end_turn
 own turn, held by agents, asks | command ends | 
 own turn, held by agents, asks | engine dies | 2 refused
 command | prompt | send
+command | add | promptRequired
 command | stop | 
 command | turn ends | get_context_usage
 command | command ends | runs: 0
 command | engine dies | 
 by itself | prompt | waits here; runs: 0
+by itself | add | promptRequired
 by itself | stop | 
 by itself | turn ends | get_context_usage; runs: 0
 by itself | command ends | 
 by itself | engine dies | 
 by itself, asks | prompt | waits here; runs: 0
+by itself, asks | add | promptRequired
 by itself, asks | stop | 
 by itself, asks | turn ends | get_context_usage; runs: 0
 by itself, asks | command ends | 
 by itself, asks | engine dies | 
 both | prompt | waits here; runs: 1
+both | add | promptRequired
 both | stop | 
 both | turn ends | get_context_usage; runs: 1
 both | command ends | runs: by itself, 0
 both | engine dies | 
 both, asks | prompt | waits here; runs: 1
+both, asks | add | promptRequired
 both, asks | stop | 
 both, asks | turn ends | get_context_usage; runs: 1
 both, asks | command ends | runs: by itself, 0
 both, asks | engine dies | 
 waits, by itself | prompt | 4 refused
+waits, by itself | add | promptRequired
 waits, by itself | stop | runs: by itself, 0; 3 not sent
 waits, by itself | turn ends | get_context_usage; send; waits no more
 waits, by itself | command ends | 
 waits, by itself | engine dies | 3 not sent
 waits, by itself, asks | prompt | 4 refused
+waits, by itself, asks | add | promptRequired
 waits, by itself, asks | stop | runs: by itself, 0; 3 not sent
 waits, by itself, asks | turn ends | get_context_usage; send; waits no more
 waits, by itself, asks | command ends | 
 waits, by itself, asks | engine dies | 3 not sent
 waits, both | prompt | 4 refused
+waits, both | add | promptRequired
 waits, both | stop | runs: by itself, 1; 3 not sent
 waits, both | turn ends | get_context_usage; send; waits no more
 waits, both | command ends | runs: 0
 waits, both | engine dies | 3 not sent
 waits, both, asks | prompt | 4 refused
+waits, both, asks | add | promptRequired
 waits, both, asks | stop | runs: by itself, 1; 3 not sent
 waits, both, asks | turn ends | get_context_usage; send; waits no more
 waits, both, asks | command ends | runs: 0

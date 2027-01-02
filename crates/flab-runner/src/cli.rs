@@ -98,6 +98,7 @@ pub async fn talk(talk: &Talk, shutdown: CancellationToken) -> anyhow::Result<ta
         shutdown,
         idle: talk.idle.0,
         server: None,
+        lists: true,
     };
     talk::work(&talk.dir, &context).await?;
     Ok(talk::inspect(&talk.dir)?)
@@ -154,6 +155,8 @@ impl Start {
             allowed_commands: Vec::new(),
             continue_counts_all_stages: true,
             is_fetched: false,
+            // The yes of a person is kept by the server, so a run from here prepares nothing.
+            prepare: None,
         })
     }
 }

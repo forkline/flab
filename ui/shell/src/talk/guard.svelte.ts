@@ -3,6 +3,7 @@
  * `docs/decisions/0057-the-field-is-flabs.md#no-button-counts-right-after-it-appeared`.
  */
 import { on } from 'svelte/events'
+import { withKeyboard } from '../frames.ts'
 import { createKeyboardGuard, onIn, rightOfClick } from './keyboard.ts'
 import { Steady } from './steady.svelte.ts'
 
@@ -16,7 +17,7 @@ export function createGuard(
    * meant for what the tool draws, such as a form, however slowly they come. So none of them does
    * anything. A mouse or a finger can't be meant for something else.
    */
-  let fromTool = $state(document.activeElement instanceof HTMLIFrameElement)
+  let fromTool = $state(withKeyboard() instanceof HTMLIFrameElement)
   const isKey = (event: Event) => !(event instanceof MouseEvent && event.detail > 0)
   /** For a screen reader, when a key did nothing: the buttons don’t look or sound switched off. */
   let refusal = $state('')
@@ -30,6 +31,8 @@ export function createGuard(
     return true
   }
   const all: Steady[] = []
+  /** Those that `Enter` in the field presses too. */
+  const ofField: Steady[] = []
   const waitAgain = () => {
     for (const steady of all) steady.touch()
   }
@@ -74,13 +77,13 @@ export function createGuard(
     }),
   )
 
-  /** The person says that they are here. */
-  function here() {
+  /** The person says that they are here. `inField`: by going into the field with a mouse or a finger. */
+  function here(inField = false) {
     if (!fromTool) return
     fromTool = false
     refusal = ''
     movedAt = undefined
-    waitAgain()
+    for (const steady of all) steady.touch(inField && ofField.includes(steady))
   }
 
   /** When something was last pressed here with a mouse or a finger. */
@@ -99,15 +102,16 @@ export function createGuard(
     keyboard,
     refuses,
     here,
-    /** A thing that waits. `placeNow` says where it is on the screen. */
-    steady(placeNow: () => string) {
+    /** A thing that waits. `placeNow` says where it is, and `inField` that `Enter` in the field is it. */
+    steady(placeNow: () => string, inField = false) {
       const steady = new Steady(placeNow, refuses)
       all.push(steady)
+      if (inField) ofField.push(steady)
       return steady
     },
     /** For `blur` of the window. */
     onblur(event: FocusEvent) {
-      const toTool = document.activeElement instanceof HTMLIFrameElement
+      const toTool = withKeyboard() instanceof HTMLIFrameElement
       const taken = keyboard.takeBack(event)
       // Taken back at once, it never was there for the person.
       if (!toTool || taken === 'back') return
@@ -120,7 +124,13 @@ export function createGuard(
       // that.
       const offs = [
         on(section, 'click', (event) => {
-          if (!isKey(event)) here()
+          if (!isKey(event)) here(event.target instanceof HTMLTextAreaElement)
+        }),
+        // Who went into the field and has written or pasted there since means it, however fast that was.
+        // What a tool puts there isn't written, and comes with no such event.
+        on(section, 'input', ({ target }) => {
+          if (!fromTool && target instanceof HTMLTextAreaElement)
+            for (const steady of ofField) steady.goOn()
         }),
         on(section, 'flab:chosen' as 'change', (event) => {
           // The page has put the keyboard where the person chose to go.

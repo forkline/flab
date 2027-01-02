@@ -9,7 +9,9 @@ use std::thread::{panicking, sleep};
 use std::time::{Duration, Instant};
 
 use flab_runner::asker::Asker;
-use flab_runner::talk::{self, Card, Choice, Conversation, Engine, Place, Report, State, What};
+use flab_runner::talk::{
+    self, Card, Choice, Conversation, Engine, Place, Report, ShownMode, State, What,
+};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -53,6 +55,15 @@ impl Chat {
         self
     }
 
+    /// The same conversation, and the person read this about its mode.
+    pub fn shown(self, shown: ShownMode) -> Self {
+        let file = self.run_dir().join("conversation.json");
+        let mut about: Conversation = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        about.engine.shown_mode = Some(shown);
+        fs::write(file, serde_json::to_string(&about).unwrap()).unwrap();
+        self
+    }
+
     fn build(script: &Value, claude: PathBuf, model: Option<&str>) -> Self {
         let chat = Self {
             dir: tempfile::tempdir().unwrap(),
@@ -72,6 +83,7 @@ impl Chat {
             chat.claude.to_str().unwrap(),
         ];
         let about = Conversation {
+            prepare: None,
             id: "c1".into(),
             at: "2026-12-24T10:00:00Z".parse().unwrap(),
             by: Some(Asker::page(None)),
@@ -80,11 +92,14 @@ impl Chat {
             automation: None,
             makes: None,
             asked: None,
+            from: None,
             engine: Engine {
                 name: "claude".into(),
                 command: command.map(str::to_owned).to_vec(),
                 model: model.map(str::to_owned),
+                effort: None,
                 mode: None,
+                shown_mode: None,
             },
         };
         talk::create(&chat.run_dir(), &about).unwrap();
@@ -111,6 +126,7 @@ impl Chat {
             text,
             along,
             pictures: Vec::new(),
+            add: false,
         });
     }
 
@@ -133,12 +149,14 @@ impl Chat {
             text: "Its beginning, not a /greet of yours.".into(),
             whole: Some(whole.into()),
             lost: None,
+            comment: None,
         };
         let text = text.to_owned();
         self.say_it(What::Message {
             text,
             along: vec![card],
             pictures: Vec::new(),
+            add: false,
         });
     }
 

@@ -41,6 +41,8 @@ pub(super) struct Made {
     pub(super) icon: Option<String>,
     #[serde(default)]
     pub(super) flows: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) joined: bool,
     #[serde(default)]
     pub(super) removed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -61,6 +63,7 @@ impl Made {
             title,
             icon,
             flows,
+            joined: false,
             removed: false,
             note,
             moved_from: None,
@@ -78,6 +81,9 @@ impl Made {
         }
         if self.flows {
             draft["flows"] = json!("true");
+        }
+        if self.joined {
+            draft["joined"] = json!("true");
         }
         draft["layout"] = json!({"columns": []});
         Some(write_yaml(None, &draft)?.text)
@@ -99,6 +105,8 @@ pub struct NewWorkspace {
     pub from: Option<String>,
     #[serde(default)]
     pub flows: bool,
+    #[serde(default)]
+    pub joined: bool,
     /// What the copy has, which is what the person sees there.
     #[serde(default)]
     pub to: Option<Arrangement>,
@@ -335,6 +343,7 @@ impl Tools {
         let mut files = self.workspace_texts()?;
         let mut note = None;
         let mut flows = wanted.flows;
+        let mut joined = wanted.joined;
         // An example is copied as a workspace of the same file would be, but it has no file here.
         if let Some(example) = example {
             if wanted.from.is_some() || wanted.to.is_some() {
@@ -345,6 +354,7 @@ impl Tools {
             let read = read.ok_or_else(|| Error::Failed("the example can't be read".to_owned()))?;
             note = read.note;
             flows = read.flows;
+            joined = read.joined;
             wanted.to = Some(Arrangement {
                 base: String::new(),
                 columns: read.columns,
@@ -389,6 +399,7 @@ impl Tools {
                     title,
                     icon: wanted.icon,
                     flows,
+                    joined: joined && !flows,
                     note,
                     removed: false,
                     moved_from: None,
@@ -584,6 +595,7 @@ impl Tools {
                 made: true,
                 moved_from: made.moved_from,
                 flows: made.flows,
+                joined: made.joined,
                 phone: Vec::new(),
                 columns: Vec::new(),
                 problems: Vec::new(),
@@ -664,7 +676,8 @@ mod tests {
         let made = Made {
             title: "Requests".to_owned(),
             icon: Some("list".to_owned()),
-            flows: true,
+            flows: false,
+            joined: true,
             removed: false,
             note: Some("What is new.".to_owned()),
             moved_from: None,
@@ -674,7 +687,7 @@ mod tests {
         assert!(problems.is_empty(), "{problems:?}\n{text}");
         let read = read.unwrap();
         assert_eq!(read.icon.as_deref(), Some("list"));
-        assert!(read.flows);
+        assert!(read.joined && !read.flows);
     }
 
     #[test]

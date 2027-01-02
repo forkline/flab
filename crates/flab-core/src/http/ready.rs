@@ -16,7 +16,8 @@
 //! The names of the settings are those of [`crate::ready::Name`]: `conversation.engine`,
 //! `conversation.model`, `tool_maker.engine`, `tool_maker.model`, `idle_minutes` (`null` is never),
 //! `daily_file`, `editor` (one of the ids of `GET /api/editors`, `null` is the first that is there),
-//! and `models.<engine>` for the usual model of each engine. A wish of `change` can also be `{"what": "change_product", "product",
+//! `task_lists` (`false` keeps Flab from switching on the list of tasks of an engine),
+//! `notifications` (`true` or `false`) and `models.<engine>` for the usual model of each engine. A wish of `change` can also be `{"what": "change_product", "product",
 //! "checks"?, "factory"?}`: all the checks as they should be, and the name of the default factory,
 //! or `null` for none. What is left out stays.
 

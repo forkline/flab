@@ -16,11 +16,22 @@ import {
   visibly,
 } from '@forkline/flab-tool'
 import { type Lives, lives, oldAfter } from '@forkline/flab-tool/answer'
+import { agoOf } from '@forkline/flab-tool/when'
+import { writing } from '@forkline/flab-tool/writing'
 import { arrivals } from './arriving.ts'
+import { begunFrom } from './begun.ts'
 import { inTheMiddle, neighbour, showAgent, showAll } from './entries.ts'
+import { fileLinks } from './files.ts'
+import { finder } from './find.ts'
+import { foldings, type Reading } from './folding.ts'
 import { gathered } from './gather.ts'
+import { withLeftBehind } from './left.ts'
 import { make, setText } from './make.ts'
+import { turnMarks } from './marks.ts'
+import { quotes, type Written } from './passage.ts'
+import { rememberBreaks } from './piece.ts'
 import { isPerson, replies } from './replies.ts'
+import { openRun } from './runs.ts'
 import { aboutThere, noticesOf } from './words.ts'
 
 const flab = await connect<{
@@ -28,6 +39,8 @@ const flab = await connect<{
 }>()
 /** Where a list of them is beside it, there is none in here. */
 const hasList = flab.settings.list !== 'beside'
+/** Each one begins with what was wanted last, and what came of it. */
+const isShort = flab.settings.shows === 'last'
 
 // Without a conversation: the last ones
 
@@ -52,6 +65,8 @@ head.append(title, about, notices)
 const keep = make('button', '', 'Keep the text of all messages')
 keep.type = 'button'
 keep.id = 'keep'
+const quoteHint = make('span')
+quoteHint.append(make('kbd', '', 'q'), ' quote')
 const hint = make('p', 'small quiet')
 hint.id = 'keys'
 hint.append(
@@ -59,7 +74,8 @@ hint.append(
   make('kbd', '', 'n'),
   ' next one, ',
   make('kbd', '', 'p'),
-  ' previous one',
+  ' previous one, ',
+  quoteHint,
 )
 const main = make('main')
 main.tabIndex = 0
@@ -105,6 +121,9 @@ const readRuns = gathered(
 const timeOf = (at: string) =>
   new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
+/** Where it came from, if it went on from another one. */
+let begun: ReturnType<typeof begunFrom> | undefined
+
 /** What its agents started elsewhere. It is only asked for if its record has a start call. */
 let there: { id?: string; rows: AgentRow[]; behind?: string } = { rows: [] }
 
@@ -145,7 +164,21 @@ function showAgents(rows: readonly AgentRow[], behind?: string) {
   folded.hidden = words === ''
   setText(folded, words)
 }
-talk.append(keep, head, main, folded, hint, toEnd)
+/** What the page begins with, where it isn't all of it. */
+const pastLine = make('p')
+pastLine.id = 'past'
+pastLine.hidden = true
+const wantedAgo = make('span', 'quiet')
+const whole = make('button', '', 'Show all of it')
+whole.type = 'button'
+pastLine.append(wantedAgo, ' ', whole)
+whole.onclick = () => {
+  const place = [...inView()][0]
+  reading.hold(() => folding?.showAll(), place ? { place } : {})
+  // The button is gone.
+  main.focus({ preventScroll: true })
+}
+talk.append(keep, head, pastLine, main, folded, hint, toEnd)
 document.body.append(lastOnes, talk)
 
 /** A screen reader has no text of what the browser skips. */
@@ -154,6 +187,7 @@ function keepText(isOn: boolean) {
   keep.setAttribute('aria-pressed', String(isOn))
 }
 keepText(false)
+rememberBreaks(flab.store)
 // Without an answer, it stays as it is.
 void flab.store.get<boolean>('keep-text').then(
   (isOn) => keepText(isOn === true),
@@ -171,15 +205,48 @@ keep.onclick = () => {
 let following = true
 let lastTop = 0
 let lastHeight = 0
+/**
+ * A conversation whose last turn has ended is opened where that turn begins, if not all of it fits.
+ * It stays there until somebody moves, or something new comes.
+ */
+let isOpening = false
+/** Whether that is the place where it is. */
+let isAtTurn = false
+let folding: ReturnType<typeof withLeftBehind> | undefined
+/** What stands above the first message, so that an answer stays where it is when steps fold. */
+let room = 0
 function setFollowing(isOn: boolean) {
   following = isOn
+  isOpening = false
+  isAtTurn = false
   toEnd.hidden = isOn
 }
+function setRoom(height: number) {
+  room = height
+  main.style.setProperty('--room', `${height}px`)
+}
+const isAtEnd = () => main.scrollHeight - main.scrollTop - main.clientHeight < 8
+/** What somebody does ends the beginning, wherever they are then. */
+function endOpening() {
+  if (isAtTurn) setFollowing(isAtEnd())
+  isOpening = false
+}
+for (const type of ['wheel', 'pointerdown', 'keydown'])
+  main.addEventListener(type, endOpening, { passive: true })
 main.addEventListener(
   'scroll',
   () => {
     const { scrollTop, scrollHeight, clientHeight } = main
-    if (scrollHeight - scrollTop - clientHeight < 8) setFollowing(true)
+    if (isAtTurn) {
+      if (Math.abs(scrollTop - lastTop) < 1) return
+      endOpening()
+    }
+    if (scrollHeight - scrollTop - clientHeight < 8) {
+      // Nobody did anything yet if the page moved by itself, as when it gets another conversation.
+      const isStill = isOpening
+      setFollowing(true)
+      isOpening = isStill
+    }
     // When the part below gets smaller, the browser moves the page too, and nobody scrolled. When it
     // gets larger, the browser moves nothing, so somebody did.
     else if (scrollTop < lastTop && clientHeight <= lastHeight) setFollowing(false)
@@ -201,12 +268,14 @@ let wanted: number | undefined
 function seek() {
   if (wanted === undefined) return
   const entry = main.querySelector<HTMLElement>(`main > div article[data-n="${wanted}"]`)
-  if (!entry) return
+  // A page that isn't on the screen can't be scrolled, and comes here again once it is.
+  if (!entry || !main.clientHeight) return
   wanted = undefined
   setFollowing(false)
   main.querySelector('article.sought')?.classList.remove('sought')
   entry.classList.add('sought')
-  if (entry.hidden) entry.hidden = false
+  folding?.reveal(entry)
+  openRun(entry)
   // One that is higher than the page shows its beginning.
   const show = () =>
     entry.scrollIntoView({ block: entry.offsetHeight < main.clientHeight ? 'center' : 'start' })
@@ -214,8 +283,30 @@ function seek() {
   // What was skipped above it gets its real height only now.
   requestAnimationFrame(show)
 }
+/** Where the last turn begins, if it has ended and not all of it can be seen at the end. */
+function topOfTurn() {
+  const last = isOpening ? folding?.last() : undefined
+  if (!last) return
+  const from = main.getBoundingClientRect().top - main.scrollTop
+  const top = last.first.getBoundingClientRect().top - from - 8
+  if (main.scrollHeight - top <= main.clientHeight) return
+  // A very long message leaves room for the beginning of its answer.
+  const answer = (last.answer?.getBoundingClientRect().top ?? 0) - from
+  return Math.max(top, answer - main.clientHeight * 0.6)
+}
 function stay() {
+  turns.look()
   seek()
+  const top = topOfTurn()
+  isAtTurn = top !== undefined
+  if (top !== undefined) {
+    main.scrollTop = top
+    lastTop = main.scrollTop
+    lastHeight = main.clientHeight
+    toEnd.hidden = isAtEnd()
+    return
+  }
+  if (room > 0) useRoom()
   if (following) {
     main.scrollTop = main.scrollHeight
     // As it is now. Somebody can go up before the browser says that the page moved, and next to
@@ -226,6 +317,58 @@ function stay() {
   // At the very top, the browser doesn't keep the place when older ones come.
   // What is known is enough: asking would make it lay out everything with each new word.
   else if (lastTop < 1) main.scrollTop = 1
+}
+/** What has come since takes the room above the first message, and nothing moves. */
+function useRoom() {
+  if (following) main.scrollTop = main.scrollHeight
+  const less = Math.min(room, main.scrollTop)
+  if (less < 1) return
+  const top = main.scrollTop - less
+  setRoom(room - less)
+  main.scrollTop = top
+  lastTop = main.scrollTop
+}
+/** The entries in view, from above. */
+function inView() {
+  const { left, top, width, height } = main.getBoundingClientRect()
+  const found = new Set<HTMLElement>()
+  for (let y = 4; y < height; y += 16) {
+    // A message stands at the right and a step at the left, and a line of text in the middle.
+    for (const x of [0.5, 0.25, 0.75]) {
+      const at = document.elementFromPoint(left + width * x, top + y)
+      // Not those of another agent, which are in its line.
+      const all = at?.closest('main > div > .box > article')
+      if (all) found.add(all as HTMLElement)
+    }
+  }
+  return found
+}
+const reading: Reading = {
+  goesOn: () => arriving.goesOn(),
+  hold(change, { goes, place }) {
+    const seen = place ? [place] : [...inView()].filter((one) => !goes?.has(one))
+    // At the end, that is the newest thing, and the first one otherwise.
+    const kept = following && !place ? seen.at(-1) : seen[0]
+    const before = kept?.getBoundingClientRect().top ?? 0
+    change()
+    if (kept) {
+      const moved = () => kept.getBoundingClientRect().top - before
+      main.scrollTop += moved()
+      // There is nothing more above that could come down.
+      const missing = -moved()
+      if (!place && missing > 0.5) setRoom(room + missing)
+    }
+    lastTop = main.scrollTop
+    lastHeight = main.clientHeight
+    if (place) setFollowing(isAtEnd())
+  },
+  isReading(elements) {
+    const now = document.activeElement
+    for (const one of elements) {
+      if (one.contains(now) || one.querySelector('details[open]')) return true
+    }
+    return !following && [...inView()].some((one) => elements.has(one))
+  },
 }
 /** The messages of the person that this page knew to wait. Missing until it knows the conversation. */
 let waited: Set<string> | undefined
@@ -261,9 +404,62 @@ main.addEventListener('keydown', (event) => {
   if (!next) return
   event.preventDefault()
   setFollowing(false)
-  next.focus({ preventScroll: true })
+  // A line of steps is there to be pressed.
+  const press = next.querySelector<HTMLElement>(':scope:is(.fold, .run) > button') ?? next
+  // What was selected belongs to the one before.
+  getSelection()?.removeAllRanges()
+  press.focus({ preventScroll: true })
   next.scrollIntoView({ block: 'nearest' })
 })
+
+// Finding words, and putting a passage at the field
+
+const find = finder({
+  talk,
+  main,
+  folding: () => folding,
+  inside: async (agent, before) => {
+    if (!current || !lastView) throw new Error('Nothing is shown.')
+    return lastView.entries(current, {
+      agent,
+      limit: 200,
+      ...(before !== undefined && { before }),
+    })
+  },
+  stand: () => setFollowing(false),
+  inView,
+  leave() {
+    const wasFollowing = following
+    const place = [...inView()][0]
+    const before = place?.getBoundingClientRect().top ?? 0
+    return () => {
+      if (wasFollowing || !place?.isConnected) {
+        setFollowing(wasFollowing)
+        return stay()
+      }
+      const back = () => {
+        main.scrollTop += place.getBoundingClientRect().top - before
+        lastTop = main.scrollTop
+      }
+      back()
+      // What was skipped above it gets its real height only now.
+      requestAnimationFrame(back)
+    }
+  },
+})
+flab.onFind(find.begin)
+const passages = quotes(talk, main)
+/** Comments on passages that aren't at the field yet. */
+const unsent = writing<Written>(flab.store, 'writes')
+/** Also an entry that isn't read yet: then it goes there when it comes. */
+function goTo(n: number) {
+  wanted = n
+  setFollowing(false)
+  seek()
+}
+flab.onGo(goTo)
+const turns = turnMarks(main, goTo)
+talk.append(turns.element)
 
 // Not with `:has()`, because the browser would look at it again with each new word.
 const showKeys = () => {
@@ -275,6 +471,8 @@ main.addEventListener('focusout', () => setTimeout(showKeys))
 // What is shown
 
 let current: Ref<'flab/conversation'> | null = null
+/** What was read last with it. */
+let lastView: View | undefined
 let isKnown = false
 let showing: AbortController | undefined
 let products: { ref: Ref<'flab/product'> | null; view: View } | undefined
@@ -284,26 +482,41 @@ let asking: View | undefined
 let blocks: Lives | undefined
 /** The steps that say something that is only in the conversation, such as the title of a tool. */
 const hearHead = new Set<(now: Conversation) => void>()
+/** The names of files in the answers, which lead to their change. */
+let links: ReturnType<typeof fileLinks> | undefined
+/** When the change was read last, which is once for each turn and once at its end. */
+let changedIn: string | undefined
 
-// With a conversation that is known already, this begins at once: what it needs is above.
+/** The conversation that the person began just now, before the input points at it. */
+let begunHere: string | undefined
+// They follow it, also if its turn ended before a slow page read it.
+flab.onSent((id) => {
+  if (current?.id === id) sent()
+  else begunHere = id
+})
+
+// With a conversation that is known already, this calls `begin` at once: all that it sets is above.
 flab.watch('conversation', (ref, view) => {
-  const isOther = !isKnown || ref?.id !== current?.id || ref?.connection !== current?.connection
   isKnown = true
   current = ref
+  lastView = view
   lastOnes.hidden = ref !== null || !hasList
   talk.hidden = ref === null
   if (!ref) {
     showing?.abort()
     showing = undefined
+    find.reset()
+    passages.show(undefined, goTo)
     main.replaceChildren()
     void loadList()
     return
   }
-  if (isOther) begin(ref, view)
-  wanted = ref.at
-  if (wanted !== undefined) {
-    setFollowing(false)
-    seek()
+  // Another one, or another place in this one, which ends what was followed. An update leads nowhere:
+  // the person may have gone on since they were led to the place.
+  if (!view.isUpdate) {
+    begin(ref, view)
+    wanted = ref.at
+    if (wanted !== undefined) setFollowing(false)
   }
   void loadHead(ref, view)
 })
@@ -331,6 +544,7 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
   showing = new AbortController()
   const { signal } = showing
   blocks?.stop()
+  find.reset()
   const own = lives({
     // Set as soon as the tool starts.
     ask: (query) => (asking as View).query(query),
@@ -354,8 +568,26 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
   about.textContent = ''
   notices.replaceChildren()
   setFollowing(true)
+  isOpening = ref.id !== begunHere
+  begunHere = undefined
+  setRoom(0)
   waited = undefined
   arriving = arrivals()
+  pastLine.hidden = true
+  const short = {
+    isShort,
+    onPast(isThere: boolean, at = '') {
+      pastLine.hidden = !isThere
+      const ago = agoOf(Date.parse(at) || 0, Date.now())
+      setText(wantedAgo, / (min|h)$/.test(ago) ? `You wanted this ${ago} ago.` : '')
+    },
+  }
+  const undo = (back: string) => flab.request('flab/conversation.back', ref, { undo: back })
+  folding = withLeftBehind(foldings(reading, short), reading, undo)
+  begun = begunFrom(
+    (from) => view.read(from),
+    (from) => void flab.show(from),
+  )
   /** What the last press put into the field, which the next one may take the place of. */
   const putKey = `put ${ref.connection} ${ref.id}`
   let put: string | undefined
@@ -366,8 +598,11 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
     },
     () => {},
   )
+  links = fileLinks(main, (file) => void flab.show({ ...ref, file }))
+  changedIn = undefined
   const uses = {
     arrivals: arriving,
+    files: links,
     replies,
     asking: {
       async put(text: string) {
@@ -388,7 +623,20 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
     signal,
     elsewhere: ref.connection !== 'local',
     keep: ref.connection === 'local' ? keepDecision : undefined,
+    goes:
+      ref.connection === 'local'
+        ? {
+            back: (values: { before: string; text: string }) =>
+              flab.request('flab/conversation.back', ref, values),
+            aside: (values: { before: string; text: string }) =>
+              flab.request('flab/conversation.aside', ref, values),
+          }
+        : undefined,
     open: (address: string) => void flab.open(address),
+    stop:
+      ref.connection === 'local'
+        ? (agent: string) => flab.request('flab/conversation.stop_agent', ref, { agent })
+        : undefined,
     head(hear: (now: Conversation) => void) {
       hearHead.add(hear)
       if (lastHead) hear(lastHead)
@@ -397,9 +645,28 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
       void showAgent(place, ref, id, uses, AbortSignal.any([signal, inside])),
   }
   const came = (entry: Entry) => {
+    // Whoever reads the last answer goes on reading it.
+    if (isAtTurn) setFollowing(isAtEnd())
+    isOpening = false
     if (entry.type === 'message' && isPerson(entry.by) && !waited?.has(entry.id)) sent()
   }
-  showAll(main, ref, uses, signal, stay, came).catch((error: Error) => {
+  // One that goes on elsewhere has no field here.
+  quoteHint.hidden = ref.connection !== 'local'
+  passages.show(
+    ref.connection !== 'local'
+      ? undefined
+      : {
+          async put(values) {
+            const answer = await flab.request('flab/conversation.comment', ref, values)
+            if (answer.result === 'done') return
+            return answer.result === 'refused' ? answer.reason : 'It didn’t work.'
+          },
+          written: () => unsent.get(ref.id),
+          keep: (written) => unsent.set(ref.id, written),
+        },
+    goTo,
+  )
+  showAll(main, ref, uses, signal, stay, came, folding, begun.element).catch((error: Error) => {
     if (signal.aborted) return
     main.setAttribute('aria-busy', 'false')
     main.append(make('p', 'problem', `The messages can’t be read. ${error.message}`))
@@ -428,11 +695,22 @@ async function loadHead(ref: Ref<'flab/conversation'>, view: View) {
     // The runs come after, so that nobody waits for them to read.
     readRuns.ask({ ref, view })
     void readThere(now, view)
+    void readChange(now, view)
   } catch (error) {
     notices.replaceChildren(
       make('p', 'problem', `This conversation can’t be read. ${(error as Error).message}`),
     )
   }
+}
+
+async function readChange({ ref, turns, state }: Conversation, view: View) {
+  const now = `${turns} ${state === 'working' || state === 'asking'}`
+  if (ref.connection !== 'local' || now === changedIn) return
+  changedIn = now
+  const mine = links
+  // Without an answer, the names are only names.
+  const { files } = (await view.changes(ref).catch(() => undefined)) ?? { files: [] }
+  if (mine === links && files.length > 0) mine?.know(files.map(({ path }) => path))
 }
 
 function showHead(now: Conversation) {
@@ -442,6 +720,13 @@ function showHead(now: Conversation) {
   // What a service lists is whole, or was cut there. Nothing of it still arrives.
   const goes = now.ref.connection === 'local' && (now.state === 'working' || now.state === 'asking')
   arriving.head(goes, now.turn)
+  // What ends while somebody looks is read at the end, where it came.
+  if (goes) isOpening = false
+  folding?.hear()
+  folding?.tell(now)
+  begun?.hear(now)
+  // An answer that nothing more comes to can be drawn in another way, and get longer.
+  if (following) stay()
   const { unsure = [] } = now
   setText(title, plain(now.title))
   showMap(now)
@@ -449,6 +734,7 @@ function showHead(now: Conversation) {
   // Flab says the rest around the tool: its title above, and what it does now at the field.
   setText(about, now.there ? aboutThere(now) : '')
   const words = noticesOf(now)
+  if (now.backs?.at(-1)?.state === 'going') words.push('It goes back, and puts the files back.')
   if (unsure.length > 0)
     words.push('Nobody knows whether your last message arrived. Look before you send it again.')
   const old = [...notices.children].map(({ textContent }) => textContent)

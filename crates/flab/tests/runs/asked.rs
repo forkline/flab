@@ -2,6 +2,7 @@
 
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
+use std::net::TcpStream;
 use std::thread;
 use std::time::Duration;
 
@@ -35,6 +36,12 @@ impl<'a> Page<'a> {
             host: format!("localhost:{}", server.port()),
             key: format!("Bearer {key}"),
         }
+    }
+
+    /// Asks with a GET and leaves the answer to be read, for a stream.
+    pub fn stream(&self, path: &str) -> TcpStream {
+        let headers = [("Host", self.host.as_str()), ("Authorization", &self.key)];
+        self.server.open("GET", path, &headers, None)
     }
 
     /// Listens for events after a cursor, as the page does.

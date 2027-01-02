@@ -41,6 +41,37 @@ pub enum Reply {
     Held(String, Gate),
     /// A request that the model refuses, with these words.
     Refuse(String),
+    /// A request that runs into a limit, which counts until this time in seconds. An engine hears
+    /// of it in both ways: `retry-after` as from OpenAI, and the headers of a subscription as from
+    /// Anthropic.
+    Limit(u64),
+}
+
+/// How long `retry-after` says to wait, in seconds, whatever the limit of a subscription says.
+pub const RETRY_AFTER: u64 = 7200;
+
+/// The answer of a limit that is reached, with the headers that name it.
+fn limited(reset: u64, body: Value) -> Response {
+    let reset = reset.to_string();
+    let retry = RETRY_AFTER.to_string();
+    let headers = [
+        ("retry-after", retry.as_str()),
+        ("anthropic-ratelimit-unified-status", "rejected"),
+        ("anthropic-ratelimit-unified-reset", &reset),
+        (
+            "anthropic-ratelimit-unified-representative-claim",
+            "five_hour",
+        ),
+        ("anthropic-ratelimit-unified-5h-status", "rejected"),
+        ("anthropic-ratelimit-unified-5h-reset", &reset),
+        ("anthropic-ratelimit-unified-5h-utilization", "1"),
+    ];
+    let mut response = (StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response();
+    for (name, value) in headers {
+        let value = value.parse().expect("it is a header's value");
+        response.headers_mut().insert(name, value);
+    }
+    response
 }
 
 /// Holds the rest of an answer back until a test lets it go.
@@ -199,6 +230,9 @@ async fn next_reply(shared: &Shared, request: Value) -> Option<Reply> {
             Some((_, script)) => script.pop_front(),
             None => shared.script.lock().unwrap().pop_front(),
         }
+    } else if request["output_config"]["format"]["schema"]["properties"]["title"].is_object() {
+        // Claude Code takes a title only in the form that it asks for.
+        Some(Reply::Text(r#"{"title": "title"}"#.into()))
     } else {
         Some(Reply::Text("title".into()))
     };
@@ -236,6 +270,12 @@ async fn complete(State(shared): State<Arc<Shared>>, Json(request): Json<Value>)
             let error = json!({"error": {"message": words, "type": "invalid_request_error"}});
             (StatusCode::BAD_REQUEST, Json(error)).into_response()
         }
+        Some(Reply::Limit(reset)) => {
+            // A quota that is used up, in OpenAI's words. A rate alone is tried again.
+            let code = "insufficient_quota";
+            let error = json!({"message": "the limit is reached", "type": code, "code": code});
+            limited(reset, json!({"error": error}))
+        }
         Some(reply) => {
             let all = stream(&reply);
             events(reply, all, 1)
@@ -254,6 +294,10 @@ async fn message(State(shared): State<Arc<Shared>>, Json(request): Json<Value>) 
             let error = json!({"type": "invalid_request_error", "message": words});
             let body = json!({"type": "error", "error": error});
             (StatusCode::BAD_REQUEST, Json(body)).into_response()
+        }
+        Some(Reply::Limit(reset)) => {
+            let error = json!({"type": "rate_limit_error", "message": "the limit is reached"});
+            limited(reset, json!({"type": "error", "error": error}))
         }
         Some(reply) => {
             let call = shared.calls.fetch_add(1, Ordering::SeqCst) + 1;
@@ -302,7 +346,7 @@ fn stream(reply: &Reply) -> String {
             (vec![delta], "tool_calls")
         }
         Reply::After(_, next) => return stream(next),
-        Reply::Refuse(_) => unreachable!("it is answered as an error"),
+        Reply::Refuse(_) | Reply::Limit(_) => unreachable!("it is answered as an error"),
     };
     let mut chunks: Vec<Value> = deltas
         .into_iter()
@@ -336,7 +380,7 @@ fn message_stream(reply: &Reply, model: &Value, call: usize) -> String {
             (block, vec![delta], "tool_use")
         }
         Reply::After(_, next) => return message_stream(next, model, call),
-        Reply::Refuse(_) => unreachable!("it is answered as an error"),
+        Reply::Refuse(_) | Reply::Limit(_) => unreachable!("it is answered as an error"),
     };
     let message = json!({
         "id": format!("msg_{call}"), "type": "message", "role": "assistant", "model": model,

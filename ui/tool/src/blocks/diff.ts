@@ -1,5 +1,7 @@
+import { colours, languageOfFile, type Piece } from '../syntax.ts'
 import { visibly } from '../visibly.ts'
 import { type Block, type BlockOptions, createBlock } from './block.ts'
+import { colouredLine } from './code.ts'
 import { make, setChildren, setText } from './dom.ts'
 import { type Diff, parseDiff, type Row } from './parse-diff.ts'
 import { virtualRows } from './virtual.ts'
@@ -47,6 +49,7 @@ export function diff(place: Element, options: DiffOptions = {}): DiffBlock {
 
   let source: string | undefined
   let diff: Diff = { rows: [], files: [], width: 0 }
+  let piecesOf = coloursOf([])
   let current = -1
   /** With all rows, if it is short. */
   const all = make('div', 'flab-rows')
@@ -54,7 +57,7 @@ export function diff(place: Element, options: DiffOptions = {}): DiffBlock {
   const virtual = virtualRows({
     scroller,
     rowHeight,
-    draw: (index, old) => old ?? drawRow(diff.rows[index] as Row),
+    draw: (index, old) => old ?? drawRow(diff.rows[index] as Row, piecesOf(index)),
   })
   scroller.append(virtual.element)
   body.append(nav, scroller)
@@ -154,13 +157,14 @@ export function diff(place: Element, options: DiffOptions = {}): DiffBlock {
       source = patch
       diff = parseDiff(patch, whole)
       if (diff.files.length === 0) throw new Error("It isn't the output of git diff.")
+      piecesOf = coloursOf(diff.rows)
       listFiles()
       const isShort = whole === true || (short === true && diff.rows.length <= mostInShort)
       body.classList.toggle('short', isShort)
       if (isShort) {
         // Nothing to scroll to, so there is nothing for the keyboard here.
         scroller.removeAttribute('tabindex')
-        all.replaceChildren(...diff.rows.map(drawShort))
+        all.replaceChildren(...diff.rows.map((row, index) => drawShort(row, piecesOf(index))))
         scroller.replaceChildren(all)
         return
       }
@@ -184,22 +188,57 @@ export function diff(place: Element, options: DiffOptions = {}): DiffBlock {
   return { ...block, goTo }
 }
 
-function drawRow({ type, text, before, after }: Row) {
+/** The pieces of each row that have a colour. Nothing is read before it is asked for. */
+function coloursOf(rows: readonly Row[]): (index: number) => readonly Piece[] {
+  const all = new Map<number, () => readonly Piece[]>()
+  let path = ''
+  let first = 0
+  let lines: Parameters<typeof colours>[0][number][] = []
+  const end = () => {
+    const language = lines.length > 0 && languageOfFile(path)
+    if (language) {
+      const read = colours(lines, language)
+      const from = first
+      for (let index = 0; index < lines.length; index++) all.set(from + index, () => read(index))
+    }
+    lines = []
+  }
+  rows.forEach(({ type, text }, index) => {
+    if (type === 'same' || type === 'added' || type === 'removed') {
+      if (lines.length === 0) first = index
+      lines.push({ kind: type, text: visibly(text) })
+      return
+    }
+    end()
+    if (type === 'file') path = text
+  })
+  end()
+  return (index) => all.get(index)?.() ?? []
+}
+
+/** What a line says, with its colours. */
+function words(text: string, pieces: readonly Piece[]) {
+  const element = make('span', 'text')
+  element.append(...colouredLine(visibly(text), pieces))
+  return element
+}
+
+function drawRow({ type, text, before, after }: Row, pieces: readonly Piece[]) {
   // The run viewer's tests and its benchmark look for `row`, `file`, `text` and `scroller`.
   const row = make('div', `row ${type}`)
   row.append(
     make('span', 'flab-line-number', before === undefined ? '' : String(before)),
     make('span', 'flab-line-number', after === undefined ? '' : String(after)),
-    make('span', 'text', visibly(text)),
+    words(text, pieces),
   )
   return row
 }
 
 /** With one number and as few boxes as possible, because a page can have many of these. */
-function drawShort({ type, text, before, after }: Row) {
+function drawShort({ type, text, before, after }: Row, pieces: readonly Piece[]) {
   const row = make('div', `row ${type}`)
   const number = make('span', 'flab-line-number', String(after ?? before ?? ''))
-  row.append(number, make('span', 'text', visibly(text)))
+  row.append(number, words(text, pieces))
   return row
 }
 
@@ -230,9 +269,11 @@ const style = `
 .flab-diff .row > * { font: inherit; }
 .flab-diff .flab-line-number { flex: 0 0 48px; padding-right: 8px; color: var(--flab-text-quiet); text-align: right; -webkit-user-select: none; user-select: none; }
 .flab-diff .text::before { display: inline-block; width: 2ch; content: ''; }
-.flab-diff .row.added { background: var(--flab-added-fill); color: var(--flab-added-text); }
+.flab-diff .row.added { background: var(--flab-added-fill); }
+.flab-diff .row.added .flab-line-number, .flab-diff .row.added .text::before { color: var(--flab-added-text); }
 .flab-diff .row.added .text::before { content: '+'; }
-.flab-diff .row.removed { background: var(--flab-removed-fill); color: var(--flab-removed-text); }
+.flab-diff .row.removed { background: var(--flab-removed-fill); }
+.flab-diff .row.removed .flab-line-number, .flab-diff .row.removed .text::before { color: var(--flab-removed-text); }
 .flab-diff .row.removed .text::before { content: '−'; }
 .flab-diff .row.file { background: var(--flab-quiet); font-weight: 600; }
 .flab-diff .row:is(.hunk, .note) { color: var(--flab-text-quiet); }

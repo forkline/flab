@@ -28,10 +28,25 @@ async function ask(page: Page, create: (script: object) => Promise<Bench>, step:
   return card
 }
 
+/**
+ * Until the card has looked at what changed last, and its answers have waited for that as long as
+ * they do. “No” waits as the others do, and for nothing to have been read, so it shows when the wait
+ * is over. From then on, “Allow once” is pale only for what wasn't in sight.
+ */
+async function still(page: Page, card: Locator) {
+  // The page tells the card of a change of size or of a scroll while it draws the next frame.
+  await page.evaluate(async () => {
+    for (let frames = 0; frames < 3; frames++) await new Promise(requestAnimationFrame)
+  })
+  await expect(card.getByRole('button', { name: 'No', exact: true })).toHaveAttribute(
+    'aria-disabled',
+    'false',
+  )
+}
+
 /** Once nothing moves any more: whether “Allow once” counts, and what of the text is out of sight. */
 async function settled(page: Page, card: Locator) {
-  // Longer than a button waits after a move.
-  await page.waitForTimeout(800)
+  await still(page, card)
   return card.evaluate((article) => {
     const bar = article.querySelector('.answers') as HTMLElement
     const box = (article.closest('.above') as HTMLElement).getBoundingClientRect()
@@ -267,7 +282,7 @@ for (const how of ['the wheel', 'the keyboard alone'] as const)
           await expect(once(card)).toBeInViewport({ ratio, timeout: 100 })
         }).toPass({ intervals: [50], timeout: 60_000 })
         // Nothing moves any more, and a button waits after a move.
-        await page.waitForTimeout(800)
+        await still(page, card)
         await expect(once(card)).toBeInViewport({ ratio })
         expect(await placeOf(card)).toBeTruthy()
         await pressThere(page, card)
@@ -292,7 +307,7 @@ for (const how of ['the wheel', 'the keyboard alone'] as const)
         await page.keyboard.press('Tab')
         expect(await isAt('Allow once')).toBe(true)
         // The browser may have scrolled to it, and a button waits after a move.
-        await page.waitForTimeout(800)
+        await still(page, card)
         await page.keyboard.press('Enter')
       }
       await expect(card).toHaveCount(0)
@@ -305,9 +320,9 @@ test('“Allow … here” waits for the end of its rule too', async ({ page, cr
   await expect(here).toHaveAttribute('aria-disabled', 'false')
   // So low that the answers come after the text, and the rule is the first of them.
   await page.setViewportSize({ width: 390, height: 200 })
-  await page.waitForTimeout(800)
+  await still(page, card)
   await bringTo(card, '.end')
-  await page.waitForTimeout(800)
+  await still(page, card)
   // Otherwise this window would say nothing.
   const below = await card.evaluate((article) => {
     const { bottom } = (article.querySelector('.rule') as HTMLElement).getBoundingClientRect()
@@ -648,7 +663,8 @@ for (const what of ['a text that changes', 'the next question'] as const)
     })
     await resize(page, { width: 390, height: 420 })
     await scrollBoth(card, 5_000)
-    await page.waitForTimeout(800)
+    // The press on “No” below would count for nothing before.
+    await still(page, card)
     if (what === 'a text that changes')
       await card.locator('.command pre').evaluate((command) => {
         const first = command.firstChild as Text
@@ -695,7 +711,7 @@ test('a rule that is higher than its room is read from its start, too', async ({
     },
   })
   await resize(page, { width: 360, height: 200 })
-  await page.waitForTimeout(800)
+  await still(page, card)
   const { rule, room } = await card.evaluate((article) => ({
     rule: article.querySelector<HTMLElement>('.rule')?.offsetHeight ?? 0,
     room: article.closest('.above')?.clientHeight ?? 0,

@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { chromium, expect, type Page } from '@playwright/test'
 import { command, resize, slot } from '../flab.ts'
 import { Bench } from './bench.ts'
-import { openList, openTalk, talk } from './talking.ts'
-import { yours, yoursMenu } from './yours.ts'
+import { more, openList, openTalk, talk } from './talking.ts'
+import { isArranged, keep, yours, yoursMenu } from './yours.ts'
 
 const folder = join(
   process.env.SCREENSHOTS ?? join(import.meta.dirname, '../../screenshots'),
@@ -90,12 +90,19 @@ try {
   }
 
   await resize(page, { width: 1440, height: 900 })
-  await page.getByRole('button', { name: 'Keep', exact: true }).click()
-  await expect(yours(page)).toBeVisible()
+  await keep(page)
+  await isArranged(page)
   await each(async (page, theme, width) => {
     // On a phone, the button stands above the list.
     await openList(page)
     await shot('yours', theme, width)
+    if (width >= 760) {
+      const about = { name: 'More about this conversation' }
+      await slot(page, 'Conversation').getByRole('button', about).click()
+      await expect(slot(page, 'Conversation').getByRole('dialog', about)).toBeVisible()
+      await shot('yours-open', theme, width)
+      return page.keyboard.press('Escape')
+    }
     await page.getByRole('button', { name: 'Arrange', exact: true }).focus()
     await page.keyboard.press('Tab')
     await expect(yours(page)).toBeFocused()
@@ -107,9 +114,7 @@ try {
   })
 
   // A note at 1024, over a work item that nobody opened.
-  await yours(page).click()
-  await yoursMenu(page).getByRole('button', { name: 'Back to Flab’s', exact: true }).click()
-  await expect(yours(page)).toHaveCount(0)
+  await more(page, 'Back to Flab’s')
   for (const theme of themes) {
     await page.evaluate((theme) => localStorage.setItem('theme', theme), theme)
     // A new tab has nothing open for now.

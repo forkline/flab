@@ -4,12 +4,27 @@
  */
 
 import type { Ref } from '@forkline/flab-tool'
+import { SvelteSet } from 'svelte/reactivity'
 import { isPictureKept, type KeptPicture, mostPictures, nameOf } from './kept-pictures.ts'
 import type { Card } from './source.ts'
 import { elsewhere } from './there.ts'
 
 /** As many as one message can have. */
 export const mostCards = 10
+/** Comments on something, apart from those. */
+export const mostComments = 50
+
+/** What a tool puts there is known by these here. Flab itself doesn't keep them. */
+export interface WaitingCard extends Card {
+  /** What the tool calls it. */
+  key?: string
+  /** The name of the tool. */
+  by?: string
+  /** The words for a tool that isn't Flab's own. */
+  from?: string
+  /** The entry of this conversation that it is from. */
+  at?: number
+}
 
 export interface Draft {
   text: string
@@ -18,7 +33,7 @@ export interface Draft {
   /** The words for the tool that wrote it, or a part of it, until it is sent or emptied. */
   from?: string
   /** The cards that go with it. */
-  along?: Card[]
+  along?: WaitingCard[]
   /** The pictures that go with it, which Flab has already. */
   pictures?: KeptPicture[]
   /** The question that the words answer. Without one they are a message. */
@@ -27,6 +42,15 @@ export interface Draft {
 
 const isCard = (card: unknown): card is Card =>
   typeof (card as Card | null)?.title === 'string' && typeof (card as Card).text === 'string'
+
+const isComment = ({ comment }: Card) => comment !== undefined
+/** The two kinds of cards that are counted apart. */
+const kinds = [
+  { is: (card: Card) => !isComment(card), most: mostCards },
+  { is: isComment, most: mostComments },
+]
+const hasRoom = (along: readonly Card[], card: Card) =>
+  kinds.every(({ is, most }) => !is(card) || along.filter(is).length < most)
 
 const isSame = (a: Ref | undefined, b: Ref | undefined) =>
   a !== undefined && b?.connection === a.connection && b.kind === a.kind && b.id === a.id
@@ -61,6 +85,12 @@ const load = (id: string) => read(localStorage.getItem(placeOf(id)))
 
 export class Drafts {
   #all = $state.raw<Record<string, Draft | undefined>>({})
+  /** Which conversations have one. What is typed in it changes nothing here. */
+  readonly waiting = new SvelteSet(
+    Object.keys(localStorage).flatMap((key) =>
+      key.startsWith(placeOf('')) ? [key.slice(placeOf('').length)] : [],
+    ),
+  )
   /** Where another tab was the last to change the words. */
   #theirs = new Set<string>()
   /** The browser doesn't keep them, for example because its storage is full. */
@@ -80,6 +110,7 @@ export class Drafts {
       const here = id in this.#all ? this.#all[id] : before
       if (here?.key !== before?.key) return
       const next = read(newValue)
+      this.#count(id, next)
       const isSameMessage =
         !!next && JSON.stringify({ ...next, key: '' }) === JSON.stringify({ ...here, key: '' })
       // Not under somebody's fingers: from here on this one stays as it is. The same message with
@@ -100,7 +131,13 @@ export class Drafts {
     return id in this.#all ? this.#all[id] : load(id)
   }
 
+  #count(id: string, draft: Draft | undefined) {
+    if (draft) this.waiting.add(id)
+    else this.waiting.delete(id)
+  }
+
   #set(id: string, draft: Draft | undefined) {
+    this.#count(id, draft)
     this.#all = { ...this.#all, [id]: draft }
     try {
       if (draft) localStorage.setItem(placeOf(id), JSON.stringify(draft))
@@ -153,11 +190,35 @@ export class Drafts {
     for (const card of cards) {
       const at = along.findIndex((one) => isSame(one.about, card.about))
       if (at >= 0) along[at] = card
-      else if (along.length < mostCards) along.push(card)
+      else if (hasRoom(along, card)) along.push(card)
       else left.push(card)
     }
     this.#make(id, { along }, byItself ? this.of(id)?.key : undefined)
     return left
+  }
+
+  /** What the person wrote on something in a tool, or chose there. False if there is no room for it. */
+  comment(id: string, card: WaitingCard & { key: string; by: string }) {
+    const along = [...(this.of(id)?.along ?? [])]
+    const at = along.findIndex(({ key, by }) => key === card.key && by === card.by)
+    if (at >= 0) along[at] = card
+    else if (hasRoom(along, card)) along.push(card)
+    else return false
+    this.#make(id, { along })
+    return true
+  }
+
+  uncomment(id: string, by: string, key: string) {
+    const along = this.of(id)?.along ?? []
+    const left = along.filter((card) => card.by !== by || card.key !== key)
+    if (left.length < along.length) this.#make(id, { along: left })
+  }
+
+  /** Those of this tool that wait there. */
+  commentsOf(id: string, tool: string) {
+    return (this.of(id)?.along ?? []).flatMap(({ key, by, comment }) =>
+      by === tool && key !== undefined && comment !== undefined ? [{ key, comment }] : [],
+    )
   }
 
   /** `byItself` is as for `attach`. */
@@ -226,14 +287,21 @@ export class Drafts {
       // Of two from two messages, the later one is the newer one.
       else older = [...older.filter((one) => !isSame(one.about, card.about)), card]
     }
-    const room = Math.max(0, mostCards - newer.length)
-    const over = older.splice(0, Math.max(0, older.length - room)).map(({ title }) => title)
+    // Where there isn't room for all of them, the oldest ones stay out.
+    const out = kinds.flatMap(({ is, most }) => {
+      const mine = older.filter(is)
+      const room = Math.max(0, most - newer.filter(is).length)
+      return mine.slice(0, Math.max(0, mine.length - room))
+    })
+    older = older.filter((card) => !out.includes(card))
+    const over = kinds.map(({ is }) => out.filter(is).map(({ title }) => title))
     if (older.length > 0) this.#make(id, { along: [...older, ...newer] })
     const shown = this.of(id)?.pictures ?? []
     const back = pictures.filter(({ id }) => !shown.some((one) => one.id === id))
     const unseen = back.splice(Math.max(0, mostPictures - shown.length)).map(nameOf)
     if (back.length > 0) this.#make(id, { pictures: [...back, ...shown] })
-    return { replaced, over, unseen }
+    const [cards = [], comments = []] = over
+    return { replaced, cards, comments, unseen }
   }
 
   /**
@@ -274,6 +342,8 @@ export class Drafts {
 
   /** Everything that this browser kept of a conversation that isn't there any more. */
   forget(id: string) {
+    // Somebody can write an address with the name of another draft in the place of an id.
+    if (id === newOne || id === elsewhere || id.includes(' ')) return
     for (const [name] of Object.entries(this.#all))
       if (name === id || name.startsWith(`${id} `)) this.#set(name, undefined)
     try {

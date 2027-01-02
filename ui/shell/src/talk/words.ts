@@ -7,18 +7,8 @@ import type { FoundIn } from './source.ts'
 export const sizeOf = (bytes: number | undefined) => {
   if (bytes === undefined) return 'gone'
   if (bytes < 1_000) return `${bytes} bytes`
-  return bytes < 1_000_000 ? `${Math.round(bytes / 1_000)} kB` : `${(bytes / 1e6).toFixed(1)} MB`
-}
-
-const ASKS: Record<string, string> = {
-  changes: 'Asks before changes',
-  files: 'Changes files without asking',
-  never: 'Never asks',
-}
-
-/** How much the engine asks, in words. */
-export function lastModeOf({ mode, name, asks = '' }: NonNullable<Conversation['mode']>) {
-  return Object.hasOwn(ASKS, asks) ? ASKS[asks] : visibly(name ?? mode)
+  if (bytes < 1_000_000) return `${Math.round(bytes / 1_000)} kB`
+  return bytes < 1e9 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(1)} GB`
 }
 
 export const works = ({ state }: Conversation) => state === 'working' || state === 'asking'
@@ -36,15 +26,45 @@ export const reasonOf = (text: string) => visibly(text).replace(/[.\s]+$/, '')
 export const refusesModel = (reason: string | undefined) =>
   reason?.startsWith("the engine doesn't take the model ") ?? false
 
-const refusesMode = (reason: string) =>
-  /^the engine doesn't (take|go back to) the mode /.test(reason)
+/** The same for the level of effort that it is to take. */
+export const refusesEffort = (reason: string | undefined) =>
+  reason?.startsWith("the engine doesn't take the effort ") ?? false
 
-/** What a person can do about an engine that doesn't start, lets nobody in or lacks a model. */
-export function helpFor(reason: string) {
+const refusesMode = (reason: string | undefined) =>
+  /^the engine doesn't (take|go back to) the mode /.test(reason ?? '')
+
+/** The message waits, because the field said something else about the mode. */
+export const beganOtherwise = (reason: string | undefined) =>
+  reason?.startsWith('the engine began in the mode ') ?? false
+
+/** The same, and there is no mode any more to send it in. */
+const hasNoModesNow = (reason: string | undefined) =>
+  reason?.startsWith('the engine has no modes now') ?? false
+
+/** The engine opened a session and then something was refused, so what it offers is known. */
+export const hasJustSaid = (reason: string | undefined) =>
+  hasNoModesNow(reason) || refusesMode(reason) || refusesModel(reason) || refusesEffort(reason)
+
+/**
+ * What a person can do about an engine that doesn't start, lets nobody in or lacks a model.
+ * `hasModes`: there is a list of modes beside the model. `isPicked`: they chose one for what waits,
+ * which a model doesn't send then.
+ */
+export function helpFor(reason: string, hasModes: boolean, isPicked: boolean) {
+  if (beganOtherwise(reason))
+    return `The button says in which mode it goes.${hasModes ? ' You can first choose another one beside the model.' : ''}`
+  if (hasNoModesNow(reason) || (refusesMode(reason) && !hasModes))
+    return 'Take it back, and begin a new conversation with it.'
   if (refusesModel(reason))
-    return 'Choose another model in the field, and your message goes with that one.'
+    return isPicked
+      ? 'Choose another model in the field, and then press the button that names the mode.'
+      : 'Choose another model in the field, and your message goes with that one.'
+  if (refusesEffort(reason))
+    return isPicked
+      ? 'Choose another effort in the list of the model, and then press the button that names the mode.'
+      : 'Choose another effort in the list of the model, and your message goes with that one.'
   if (refusesMode(reason))
-    return 'Choose a mode where the model is, and your message goes with that one.'
+    return 'Choose a mode beside the model, and then send your message in that one.'
   if (/could not start/i.test(reason))
     return 'Flab starts the engine with a command from settings.json. Is it installed, and does the command work in a terminal?'
   if (/sign(ed)?.?in|log(ged)?.?in|auth|credential|api.?key|unauthor|\b401\b/i.test(reason))
@@ -88,6 +108,8 @@ export function statusOf(talk: Conversation): string {
   }
   if (held && waiting.length > 0) {
     const what = waiting.length === 1 ? 'Your message' : 'Your messages'
+    if (beganOtherwise(held) || hasNoModesNow(held))
+      return `${what} ${waiting.length === 1 ? 'waits' : 'wait'}: ${reasonOf(held)}.`
     return lost
       ? `This conversation can’t go on: ${reasonOf(held)}. You can still read it, and begin a new one.`
       : `${what} can’t be sent: ${reasonOf(held)}.`
@@ -109,22 +131,23 @@ export const whoWrote = (hit: Hit) =>
 function endOf(text: string, most: number) {
   const letters = [...text]
   if (letters.length <= most) return text
+  if (most === 0) return ''
   const end = letters.slice(-most).join('')
   return end.slice(end.indexOf(' ') + 1)
 }
 
+/** How many letters to show before the words that were found, where there is less and less room. */
+export const roomBefore = [24, 12, 6, 0] as const
+
 /**
- * What a search found, for one short line: only the end of what is before the words, so that they
- * are on the screen. `far` is the part of it that a phone has no room for either. Nothing in it can
- * look like anything else.
+ * What a search found, for one short line: of what is before the words only the end, with so many
+ * letters, so that they are on the screen. Nothing in it can look like anything else.
  */
-export function nearWords(text: Hit['text']): { text: string; found?: boolean; far?: string }[] {
+export function nearWords(text: Hit['text'], before: number): { text: string; found: boolean }[] {
   return text.map(({ text, found }, at) => {
     const line = text.replace(/\s+/g, ' ')
     if (at > 0 || found) return { text: visibly(line), found: found === true }
-    const end = endOf(line, 24)
-    const near = endOf(end, 8)
-    const far = `${end === line ? '' : '…'}${visibly(end.slice(0, end.length - near.length))}`
-    return { text: visibly(near), far }
+    const end = endOf(line, before)
+    return { text: `${end === line ? '' : '…'}${visibly(end)}`, found: false }
   })
 }

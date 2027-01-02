@@ -30,6 +30,8 @@ interface Props {
   talkTool: Tool
   /** The id of the conversation. Missing before the first message. */
   id: string | undefined
+  /** A conversation that was opened here, maybe with the place in it to go to. */
+  sought?: Ref | undefined
   /** The folder of the tool to change, before the first message. */
   change: string | undefined
   tools: LocalTool[]
@@ -53,6 +55,7 @@ const {
   product,
   talkTool,
   id,
+  sought,
   change,
   tools,
   hasPlace,
@@ -222,6 +225,7 @@ const title = $derived(
         {talkTool}
         slot={-1}
         {id}
+        at={sought?.id === id ? sought?.at : undefined}
         draft={change ? `new change ${change}` : 'new tool'}
         asks={change ? 'What should change?' : 'What are you missing? Say what you want to see.'}
         tool={change}
@@ -354,6 +358,30 @@ const title = $derived(
     visibility: visible;
   }
 
+  /* Buttons such as the one for the terminal are too wide to stand there. They have a line of their
+     own over the messages then, and only the menu stays beside the switch. */
+  .narrow .talk > :global(section > header:has(> :is(.your-changes, .your-editor, .your-terminal))) {
+    position: static;
+    justify-content: flex-end;
+    min-height: 44px;
+    padding: 0 12px;
+  }
+
+  .narrow
+    .talk
+    > :global(section > header:has(> :is(.your-changes, .your-editor, .your-terminal)) > .menu) {
+    position: absolute;
+    top: -60px;
+    right: 12px;
+    height: 52px;
+    margin: 0;
+  }
+
+  /* The tool is over that line. */
+  .narrow.looks .talk > :global(section > header > :not(.menu)) {
+    visibility: hidden;
+  }
+
   .narrow .talk > :global(section > header > h2) {
     position: absolute;
     width: 1px;
@@ -401,7 +429,7 @@ const title = $derived(
     border-top-color: transparent;
   }
 
-  .narrow.looks .talk :global(iframe) {
+  .narrow.looks .talk :global(.framed) {
     visibility: hidden;
   }
 </style>

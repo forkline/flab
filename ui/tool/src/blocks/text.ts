@@ -4,7 +4,7 @@ import { link } from '../printed.ts'
 import { visibly } from '../visibly.ts'
 import { type Block, type BlockOptions, createBlock } from './block.ts'
 import { make, revealHidden, setAttribute, setChildren } from './dom.ts'
-import { type CodeBlock, fenced } from './fenced.ts'
+import { type CodeBlock, fenced, languageOf } from './fenced.ts'
 
 export type { CodeBlock } from './fenced.ts'
 
@@ -24,6 +24,10 @@ export interface TextOptions extends BlockOptions {
    * is never asked about.
    */
   onCode?(code: CodeBlock, shown?: HTMLElement): HTMLElement | undefined
+  /** Draws all other code, also in a quote or a list. `language` is empty if it names none. */
+  drawCode?(source: string, language: string): HTMLElement
+  /** Puts something around a table, which scrolls sideways where it is wider than its room. */
+  drawTable?(table: HTMLElement): HTMLElement
 }
 
 /**
@@ -83,7 +87,12 @@ export function text(place: Element, options: TextOptions = {}): Block<string, T
 /** Deeper than this, Markdown is shown as it was written. Nobody nests like that by accident. */
 const deepest = 40
 
-function writer({ heading = 2, onLink }: TextOptions) {
+function writer({
+  heading = 2,
+  onLink,
+  drawCode = codeBlock,
+  drawTable = (table) => table,
+}: TextOptions) {
   function block(token: MarkedToken, depth: number): HTMLElement {
     if (depth > deepest) return make('p', '', token.raw)
     switch (token.type) {
@@ -98,7 +107,7 @@ function writer({ heading = 2, onLink }: TextOptions) {
       case 'blockquote':
         return fillBlocks(make('blockquote'), token.tokens, depth)
       case 'code':
-        return codeBlock(token.text)
+        return drawCode(token.text, languageOf(token))
       case 'hr':
         return make('hr')
       case 'list': {
@@ -108,7 +117,7 @@ function writer({ heading = 2, onLink }: TextOptions) {
         return element
       }
       case 'table':
-        return tableOf(token, depth)
+        return drawTable(tableOf(token, depth))
       case 'text':
         return token.tokens
           ? fill(make('div'), token.tokens, depth)

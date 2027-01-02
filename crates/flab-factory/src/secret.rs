@@ -115,6 +115,52 @@ fn is_address_with_password(word: &str) -> bool {
     !password.is_empty() && !password.starts_with(['{', '$', '*', '%']) && !user.contains('{')
 }
 
+/// Names of files that usually hold a secret, and their ends.
+const PRIVATE_NAMES: &[&str] = &[
+    ".envrc",
+    ".git-credentials",
+    ".netrc",
+    ".npmrc",
+    ".pgpass",
+    ".pypirc",
+    "credentials",
+    "credentials.json",
+    "id_dsa",
+    "id_ecdsa",
+    "id_ed25519",
+    "id_rsa",
+    "kubeconfig",
+    "secrets.json",
+    "secrets.yaml",
+    "secrets.yml",
+    "token",
+];
+const PRIVATE_ENDS: &[&str] = &[
+    ".env",
+    ".jks",
+    ".kdbx",
+    ".key",
+    ".keystore",
+    ".p12",
+    ".pem",
+    ".pfx",
+    ".ppk",
+    ".tfvars",
+    ".token",
+];
+
+/// Whether a file of this name, without its folder, usually holds a secret: an environment file, a
+/// private key or a file with credentials. An `.env.example` or `.env.sample` doesn't.
+pub fn is_private_name(name: &str) -> bool {
+    let name = name.to_lowercase();
+    if name.ends_with(".example") || name.ends_with(".sample") {
+        return false;
+    }
+    PRIVATE_NAMES.contains(&name.as_str())
+        || PRIVATE_ENDS.iter().any(|end| name.ends_with(end))
+        || name.starts_with(".env.")
+}
+
 /// Also a value that is given to a name such as `password`, and a token sent as one. This can be
 /// wrong more often than the known forms, so only what a person looks at afterwards uses it.
 pub fn secret_in_line(line: &str) -> Option<&'static str> {
@@ -230,6 +276,31 @@ mod tests {
     fn made(start: &str, length: usize) -> String {
         let filler = "a1B2c3D4e5".repeat(length / 10 + 1);
         format!("{start}{}", &filler[..length - start.len()])
+    }
+
+    #[test]
+    fn files_that_usually_hold_a_secret_are_known_by_their_name() {
+        for name in [
+            ".env",
+            "prod.env",
+            ".env.local",
+            ".envrc",
+            ".pypirc",
+            "prod.tfvars",
+        ] {
+            assert!(is_private_name(name), "{name}");
+        }
+        for name in ["release.jks", "Work.PPK", "server.pem", "id_ed25519"] {
+            assert!(is_private_name(name), "{name}");
+        }
+        for name in [
+            ".env.example",
+            "prod.tfvars.example",
+            "environment.rs",
+            "keys.md",
+        ] {
+            assert!(!is_private_name(name), "{name}");
+        }
     }
 
     #[test]
