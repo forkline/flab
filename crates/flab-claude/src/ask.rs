@@ -52,9 +52,12 @@ pub struct From<'a> {
 }
 
 impl Open {
-    /// It asks whether plan mode ends.
-    pub fn leaves_plan(&self) -> bool {
-        matches!(self.what, What::Plan(..))
+    /// The mode after plan mode, if it asks whether that ends.
+    pub fn after_plan(&self) -> Option<&str> {
+        match &self.what {
+            What::Plan(_, mode) => Some(mode),
+            _ => None,
+        }
     }
 }
 

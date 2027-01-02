@@ -242,8 +242,9 @@ pub struct Adapter {
     /// How often it was asked.
     asked: u64,
     setting: Option<Setting>,
-    /// The person allowed to leave plan mode, and `claude` didn't say yet which mode it is in since.
-    leaves_plan: bool,
+    /// The mode that the person's yes to the end of plan mode sets, until `claude` is in it or the
+    /// turn ends.
+    after_plan: Option<String>,
     /// `claude` is told to go back to the mode of the session.
     goes_back: bool,
     /// What the client waits for an answer to, by the id of the `stop_task` that `claude` got.
@@ -691,7 +692,12 @@ impl Adapter {
         };
         let open = self.open.remove(known);
         let response = open.answer(&message["result"]);
-        self.leaves_plan |= open.leaves_plan() && response["behavior"] == "allow";
+        if let Some(mode) = open
+            .after_plan()
+            .filter(|_| response["behavior"] == "allow")
+        {
+            self.after_plan = Some(mode.to_owned());
+        }
         self.respond(&open.theirs.into(), &response);
         self.answered_agent(open.agent);
     }
@@ -1001,10 +1007,10 @@ impl Adapter {
         let opening = session.opening.is_some();
         match mode.as_str() {
             Some(mode) if !opening && mode != session.options.mode => {
-                let left_plan = std::mem::take(&mut self.leaves_plan);
+                let allowed = self.after_plan.take().is_some_and(|after| after == mode);
                 let set = self.setting.as_ref();
                 let set = set.is_some_and(|one| one.name == "mode" && one.value == mode);
-                if mode == BYPASS && !left_plan && !set {
+                if mode == BYPASS && !allowed && !set {
                     let back = match session.options.mode.as_str() {
                         // The plan is over for `claude`, so it can't go back there.
                         "plan" => "default",
@@ -1378,15 +1384,21 @@ impl Adapter {
     /// The mode is as it was. If `claude` stays in the other one, that is what counts and is shown.
     fn went_back(&mut self, response: &Value) {
         self.goes_back = false;
-        let Some(session) = &mut self.session else {
-            return;
-        };
         let now = match response["subtype"].as_str() {
             Some("success") => response["response"]["mode"].as_str(),
             _ => Some(BYPASS),
         };
-        if let Some(now) = now.filter(|now| *now != session.options.mode) {
-            session.options.now_in(tools::cut(now, 100));
+        if let Some(now) = now {
+            self.is_in(now);
+        }
+    }
+
+    /// Says it if the session wasn't in this mode.
+    fn is_in(&mut self, mode: &str) {
+        if let Some(session) = &mut self.session
+            && session.options.mode != mode
+        {
+            session.options.now_in(tools::cut(mode, 100));
             self.options_changed(None);
         }
     }
@@ -1430,6 +1442,11 @@ impl Adapter {
         {
             outcome.broken = Some(format!("Claude Code didn't start: {}", why()));
             return;
+        }
+        self.after_plan = None;
+        if self.goes_back {
+            // Nobody knows whether it did, so the freer one is shown until it answers.
+            self.is_in(BYPASS);
         }
         if self.session.is_some()
             && let Some(point) = self.point.take()
@@ -2513,6 +2530,86 @@ mod tests {
         let sent = a.to_claude[0].clone();
         assert_eq!(sent["message"]["content"][0]["text"], "see `/deploy`");
         assert_eq!(sent["client_composed"], true);
+    }
+
+    /// A turn in plan mode, which had this mode before, and whose end the person allowed.
+    fn allowed_to_leave_plan(before: &str) -> Adapter {
+        let mut adapter = open();
+        let options = &mut adapter.session.as_mut().expect("open").options;
+        options.begins_in(before.to_owned());
+        options.now_in("plan".to_owned());
+        prompt(&mut adapter, 2);
+        claude(
+            &mut adapter,
+            &json!({"type": "control_request", "request_id": "r", "request":
+                {"subtype": "can_use_tool", "tool_name": "ExitPlanMode", "tool_use_id": "u",
+                    "input": {"plan": "Go."}}}),
+        );
+        let asked = adapter.to_client.last().expect("it asks")["id"].clone();
+        let outcome = json!({"outcome": "selected", "optionId": "allow"});
+        client(
+            &mut adapter,
+            &json!({"id": asked, "result": {"outcome": outcome}}),
+        );
+        adapter.to_claude.clear();
+        adapter
+    }
+
+    fn says_mode(adapter: &mut Adapter, mode: &str) {
+        system(adapter, "status", json!({"permissionMode": mode}));
+    }
+
+    fn mode(adapter: &Adapter) -> &str {
+        &adapter.session.as_ref().expect("open").options.mode
+    }
+
+    /// What `claude` was told to go back to.
+    fn back_to(adapter: &Adapter) -> Option<&str> {
+        let mut all = adapter.to_claude.iter();
+        let back = all.find(|one| one["request_id"] == GO_BACK)?;
+        back["request"]["mode"].as_str()
+    }
+
+    #[test]
+    fn a_yes_to_the_end_of_plan_mode_allows_only_the_mode_that_it_carried() {
+        let mut adapter = allowed_to_leave_plan(BYPASS);
+        says_mode(&mut adapter, BYPASS);
+        assert_eq!((mode(&adapter), back_to(&adapter)), (BYPASS, None));
+
+        // Something else sets full access, and not this yes.
+        let mut adapter = allowed_to_leave_plan("acceptEdits");
+        says_mode(&mut adapter, BYPASS);
+        assert_eq!(mode(&adapter), "plan");
+        assert_eq!(back_to(&adapter), Some("default"));
+
+        // A yes that changed no mode says nothing about the next turn.
+        let mut adapter = allowed_to_leave_plan(BYPASS);
+        result(&mut adapter);
+        says_mode(&mut adapter, BYPASS);
+        assert_eq!(mode(&adapter), "plan");
+        assert_eq!(back_to(&adapter), Some("default"));
+    }
+
+    #[test]
+    fn without_an_answer_whether_it_went_back_the_freer_mode_is_shown() {
+        let mut adapter = open();
+        prompt(&mut adapter, 2);
+        says_mode(&mut adapter, BYPASS);
+        assert_eq!(mode(&adapter), "default");
+        adapter.to_client.clear();
+        result(&mut adapter);
+        assert_eq!(mode(&adapter), BYPASS);
+        let told = adapter.to_client.iter();
+        let told = told.filter(|one| one["params"]["update"]["configOptions"].is_array());
+        assert_eq!(told.count(), 1, "the field hears of it");
+
+        // It answers after all.
+        claude(
+            &mut adapter,
+            &json!({"type": "control_response", "response":
+                {"subtype": "success", "request_id": GO_BACK, "response": {"mode": "default"}}}),
+        );
+        assert_eq!(mode(&adapter), "default");
     }
 
     fn open() -> Adapter {

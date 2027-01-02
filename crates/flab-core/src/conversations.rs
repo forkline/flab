@@ -1430,8 +1430,8 @@ impl Core {
         })))
     }
 
-    /// Fails for a program that wants the mode that asks nothing: only the person gives that, in
-    /// Flab's field.
+    /// Fails for a program that wants the mode that asks nothing, or one of which nobody knows yet
+    /// how much it asks: only the person gives that, in Flab's field.
     fn may_choose_mode(&self, id: &str, mode: &str, by: &Asker) -> Result<()> {
         if only_the_person(by).is_ok() {
             return Ok(());
@@ -1441,8 +1441,14 @@ impl Core {
         let known = known.and_then(|known| known.mode).into_iter();
         let opened = self.conversation(id)?.summary.opened;
         let offered = opened.into_iter().flat_map(|opened| opened.modes);
-        let asks_nothing = |one: Mode| one.mode == mode && one.asks.as_deref() == Some("never");
-        if known.chain(offered).any(asks_nothing) {
+        let all: Vec<Mode> = known.chain(offered).collect();
+        if all.is_empty() {
+            let message = "the engine hasn't said its modes yet, so only a person can choose one, on \
+                           Flab's page";
+            return Err(Error::NotAllowed(message.to_owned()));
+        }
+        let asks_nothing = |one: &Mode| one.mode == mode && one.asks.as_deref() == Some("never");
+        if all.iter().any(asks_nothing) {
             let message = "only a person can choose the mode that asks nothing, on Flab's page";
             return Err(Error::NotAllowed(message.to_owned()));
         }
@@ -2610,6 +2616,16 @@ mod tests {
         fs::remove_dir_all(first).unwrap();
         assert_eq!(last("one"), some("ask"));
         choose(&second, "free", &person());
+        assert_eq!(last("one"), some("free"));
+        // What is chosen last counts, also in a conversation that isn't the newest.
+        let newer = began("one", None, |_| {});
+        choose(&newer, "free", &person());
+        began("one", None, |_| {});
+        choose(&second, "ask", &person());
+        assert_eq!(last("one"), some("ask"));
+        began("one", None, |_| {});
+        assert_eq!(last("one"), some("ask"));
+        choose(&newer, "free", &person());
         assert_eq!(last("one"), some("free"));
         // A plan is one step of a task.
         choose(&second, "plan", &person());

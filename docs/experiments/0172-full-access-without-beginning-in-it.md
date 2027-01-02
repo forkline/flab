@@ -44,6 +44,7 @@ By the documentation, it also asks before removing a home or a root folder, and 
 
 ### Who else can set the mode
 
+- **No subagent.** A subagent whose file has `permissionMode: bypassPermissions`, or that is called with that mode, still asks in a session that is in `default`, also with the option.
 - **A plan.** In plan mode a command that changes something is asked also with the option. If the yes to the plan carries `setMode: bypassPermissions`, the next command runs without a question.
 - **A hook of the repository.** A `PermissionRequest` hook can answer an approval with `setMode: bypassPermissions`. If the person answers first, nothing comes of it. If the hook is faster, then with the option **the session really is in that mode from then on.** Without the option only the one call runs, and the mode stays.
 
@@ -57,7 +58,7 @@ By the documentation, it also asks before removing a home or a root folder, and 
 ## What follows
 
 - The adapter gives the option in the conversations that a person begins on Flab's page, sets the mode before the first message, and starts once more without the option if `claude` ends before its first answer.
-- It sets the mode back if it becomes `bypassPermissions` and nobody chose that. Commands of the same answer of the model may have run before that.
+- It sets the mode back if it becomes `bypassPermissions` and nobody chose that. A yes to a plan counts only for the mode that it carries, and only in that turn. If `claude` doesn't say by the end of the turn that it went back, Flab shows full access until it does. Commands of the same answer of the model may have run before that.
 - OpenCode keeps what it does by itself. The config isn't used, because it would go around rules of the person.
 
 **Not tried:** the real service, a managed settings file, being root, other versions, macOS. That root and the lock of an organisation lead to the mode that Claude Code takes by itself is tested with the scripted `claude` only, except for the lock in the person's settings.

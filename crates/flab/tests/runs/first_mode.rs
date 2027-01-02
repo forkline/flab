@@ -393,6 +393,26 @@ fn a_program_or_a_tool_does_not_widen_a_conversation() {
 }
 
 #[test]
+fn while_nobody_knows_the_modes_of_an_engine_only_a_person_chooses_one() {
+    let bench = Bench::simple();
+    bench.change_settings(|settings| settings["engines"]["ends"] = json!(["false"]));
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let new = json!({"text": "Hello", "key": "k", "engine": "ends"});
+    let (status, begun) = page.post("/api/conversations", None, &new);
+    assert_eq!(status, 200, "{begun}");
+    let path = format!("/api/conversations/{}/change", id(&begun));
+    let mode = json!({"mode": "odd"});
+    let (status, refused) = server.request("POST", &path, Some(&mode));
+    assert_eq!(status, 403, "{refused}");
+    let why = refused["error"].as_str().unwrap();
+    assert!(why.contains("hasn't said its modes yet"), "{why}");
+    assert_eq!(page.post(&path, Some("board"), &mode).0, 403);
+    let (status, answer) = page.post(&path, None, &mode);
+    assert_eq!(status, 200, "{answer}");
+}
+
+#[test]
 fn a_conversation_keeps_its_mode_over_a_restart_and_whatever_is_chosen_elsewhere() {
     let bench = Bench::simple();
     add(&bench, "one", &begins_in("ask"));

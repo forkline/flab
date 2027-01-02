@@ -366,7 +366,7 @@ enum Kind {
     Factories,
 }
 
-/// In as many conversations of earlier versions is looked for the mode that was chosen last.
+/// In as many conversations is looked for the mode that was chosen last.
 const LOOKS_BACK: usize = 50;
 
 /// See [`Core::begins_with`].
@@ -1618,7 +1618,7 @@ impl Core {
     /// The mode that the person chose last in a conversation with this engine that they began, for
     /// the next one. Only what they chose themselves counts, and never a change of the engine or a
     /// mode that is one step of a task, such as planning. A conversation that began with what was
-    /// chosen before hands that on.
+    /// chosen before hands that on, so that it still counts once the other one is gone.
     pub(crate) fn chosen_last(&self, engine: &str) -> Result<Option<String>> {
         let all = self.index()?.conversations()?;
         let of_person = all.into_iter().filter(|one| {
@@ -1629,7 +1629,8 @@ impl Core {
                 && one.workspace.is_none()
                 && one.engine.as_deref() == Some(engine)
         });
-        // Only those of earlier versions don't say what was chosen before them.
+        let mut last: Option<(Timestamp, String)> = None;
+        // The choice that is the latest can be in a conversation that began long before the others.
         for one in of_person.take(LOOKS_BACK) {
             let Ok(dir) = self.conversation_folder(&one.reference.id) else {
                 continue;
@@ -1637,7 +1638,15 @@ impl Core {
             let Ok(about) = talk::Conversation::load(&dir) else {
                 continue;
             };
-            let lines = talk::said(&dir).unwrap_or_default().into_iter().rev();
+            // What it began with, which is the one before it unless the person chose another. One
+            // that went on aside got its first mode from the other one.
+            let chosen = about.engine.mode.filter(|_| about.from.is_none());
+            let before = match about.engine.begins {
+                Some(BeginsIn::Last { mode }) => Some(mode),
+                Some(BeginsIn::Usual {}) | None => None,
+            };
+            let first = chosen.filter(|mode| !is_one_step(mode)).or(before);
+            let lines = talk::said(&dir).unwrap_or_default().into_iter();
             let later = lines.filter_map(|said| match said.what {
                 What::Mode { mode }
                     if said
@@ -1645,23 +1654,17 @@ impl Core {
                         .as_ref()
                         .is_some_and(|by| only_the_person(by).is_ok()) =>
                 {
-                    Some(mode)
+                    (!is_one_step(&mode)).then_some((said.at, mode))
                 }
                 _ => None,
             });
-            // One that went on aside got its first mode from the other one.
-            let first = about.engine.mode.filter(|_| about.from.is_none());
-            let chosen = later.chain(first).find(|mode| !is_one_step(mode));
-            if chosen.is_some() {
-                return Ok(chosen);
-            }
-            match about.engine.begins {
-                Some(BeginsIn::Last { mode }) => return Ok(Some(mode)),
-                Some(BeginsIn::Usual {}) => return Ok(None),
-                None => {}
+            for (at, mode) in first.map(|mode| (about.at, mode)).into_iter().chain(later) {
+                if last.as_ref().is_none_or(|(latest, _)| *latest <= at) {
+                    last = Some((at, mode));
+                }
             }
         }
-        Ok(None)
+        Ok(last.map(|(_, mode)| mode))
     }
 
     /// The engine where the settings name none: a built-in one that is there and answered its last
