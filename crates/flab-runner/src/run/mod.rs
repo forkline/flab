@@ -34,7 +34,9 @@ pub use request::{Request, title};
 pub use crate::access::{
     Given, KEY as AGENT_KEY, NOTE as AGENT_NOTE, Server, claimed_run, say_listed, talk_of, turn_of,
 };
-pub use crate::agents::{Agent, AgentState, Span, SpanState, is_about_agents};
+pub use crate::agents::{
+    Agent, AgentState, AgentStop, Span, SpanState, StopState, is_about_agents,
+};
 pub use crate::process::RUN_DIR;
 pub use crate::record::{Events, is_locked as has_runner, read_from as events};
 

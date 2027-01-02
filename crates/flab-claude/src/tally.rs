@@ -68,6 +68,13 @@ impl Tally {
         }
     }
 
+    /// For a copy of the session whose sum is in `from`, which counts on from there.
+    pub fn of_copy(file: Option<PathBuf>, from: Option<PathBuf>) -> Self {
+        let mut tally = Self::new(from, true);
+        tally.file = file;
+        tally
+    }
+
     /// From the `result` of a turn. Returns its tokens and the cost of the session.
     pub fn add(&mut self, result: &Value) -> (Tokens, f64) {
         let count = |from: &Value, name: &str| from[name].as_u64().unwrap_or(0);

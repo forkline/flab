@@ -6,7 +6,7 @@
 //! it back. If the branch, the remote or the files changed since, the stamp differs and nothing
 //! happens. Each step is written into the conversation's folder when it begins and when it ends.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File, OpenOptions};
 use std::future::Future;
 use std::io::Write;
@@ -31,7 +31,7 @@ use crate::{Conversation, Core, Error, NewMessage, Result};
 /// The steps of a conversation, one line when one begins and one when it ends.
 const STEPS: &str = "outward.jsonl";
 /// Held while a step of the conversation runs.
-const LOCK: &str = "outward.lock";
+const LOCK: &str = flab_runner::talk::STEP_LOCK;
 /// What the page showed of the checks the last time.
 const CHECKS: &str = "checks.json";
 
@@ -178,6 +178,9 @@ pub struct GitLook {
     /// `core.sshcommand`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub programs: Vec<String>,
+    /// Of what is set for each of them, and of its file, so that a change between two steps shows.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub program_hashes: Vec<String>,
     /// Why there is no commit, no push or no pull request to press. Missing where there is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub no_commit: Option<String>,
@@ -218,6 +221,8 @@ pub struct HookAbout {
     pub setting: Option<String>,
     /// It is a file of the folder that the agent worked in.
     pub of_the_work: bool,
+    /// Of what it runs, so that a hook that was rewritten between two steps shows.
+    pub hash: String,
 }
 
 /// What a press sends back, so that nothing else happens than what was shown.
@@ -676,6 +681,13 @@ impl Core {
         let Some(far) = far else {
             return Some("the repository has no remote to push to".to_owned());
         };
+        if far.remote.diverted {
+            return Some(
+                "the settings of Git would send a push to another address than the one that is \
+                 shown. Push in a terminal"
+                    .to_owned(),
+            );
+        }
         if let Some(problem) = &far.problem {
             return Some(format!("the remote couldn't be asked: {problem}"));
         }
@@ -804,13 +816,15 @@ impl Core {
                 name: hook.name,
                 setting: hook.setting,
                 of_the_work: hook.of_the_work,
+                hash: hook.hash,
             };
             if !hooks.contains(&hook) {
                 hooks.push(hook);
             }
         }
         let programs = at_commit.programs.into_iter().chain(at_push.programs);
-        let programs: BTreeSet<_> = programs.map(|one| one.setting).collect();
+        let programs: BTreeMap<_, _> = programs.map(|one| (one.setting, one.hash)).collect();
+        let (programs, program_hashes): (Vec<_>, Vec<_>) = programs.into_iter().unzip();
         let identity = of.git.identity().await;
         let no_commit = local.no_commit.clone().or_else(|| {
             identity.is_none().then(|| {
@@ -841,7 +855,8 @@ impl Core {
             identity,
             signs: of.git.signs().await,
             hooks,
-            programs: programs.into_iter().collect(),
+            programs,
+            program_hashes,
             no_commit,
             no_push,
             no_pull_request,
@@ -1476,7 +1491,10 @@ pub(crate) fn step_runs(dir: &Path) -> bool {
 fn lock(dir: &Path) -> Result<File> {
     let file = lock_file(dir).ok_or_else(|| Error::Failed("Flab can't write there".to_owned()))?;
     file.try_lock().map_err(|_| {
-        Error::Conflict("a step of this conversation still runs. Wait for its end".to_owned())
+        Error::Conflict(
+            "a step of this conversation still runs, or Flab is going back in it. Wait for its end"
+                .to_owned(),
+        )
     })?;
     Ok(file)
 }

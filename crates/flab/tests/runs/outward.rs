@@ -404,7 +404,9 @@ fn a_hook_that_changed_since_the_look_is_asked_again() {
     let why = refused(press("commit", commit_of(&shown)), 409);
     assert!(why.contains("a hook"), "{why}");
     let shown = look(&page, &own);
-    let of_a_file = json!([{"name": "reference-transaction", "of_the_work": false}]);
+    let hash = &shown["hooks"][0]["hash"];
+    assert!(hash.is_string(), "{shown}");
+    let of_a_file = json!([{"name": "reference-transaction", "of_the_work": false, "hash": hash}]);
     assert_eq!(shown["hooks"], of_a_file);
     assert_eq!(done(press("commit", commit_of(&shown)))["state"], "done");
 
@@ -486,4 +488,27 @@ fn a_step_that_was_interrupted_is_said_and_not_repeated() {
     );
     assert_eq!(steps(&page, &own)[0]["state"], "interrupted");
     assert_eq!(bench.git("served.git", &["branch", "--list", "flab/*"]), "");
+}
+
+#[test]
+fn the_look_tells_a_rewritten_hook_apart_and_refuses_a_remote_named_like_the_address() {
+    let bench = bench();
+    let server = serve(&bench);
+    let page = Page::open(&bench, &server);
+    let own = talk(&server, &page);
+    assert_eq!(commit_and_push(&page, &own)["state"], "done");
+
+    let hook = bench.path("shop/.git/hooks/pre-push");
+    program::write(&hook, "#!/bin/sh\nexit 0\n");
+    let before = look(&page, &own);
+    program::write(&hook, "#!/bin/sh\nexit 1\n");
+    assert_ne!(look(&page, &own)["hooks"], before["hooks"]);
+
+    // Git takes no remote whose name begins with a slash from its settings, so not a whole path.
+    bench.git("shop", &["remote", "set-url", "origin", "../served.git"]);
+    let setting = "remote.../served.git.pushurl";
+    bench.git("shop", &["config", setting, "../elsewhere.git"]);
+    let shown = look(&page, &own);
+    let why = shown["no_push"].as_str().unwrap_or_default();
+    assert!(why.contains("another address"), "{shown:#}");
 }

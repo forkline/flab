@@ -74,6 +74,11 @@ enum Step {
     Adds(Adds),
     /// Works until it has so many of them, of all turns.
     UntilAdded(usize),
+    /// What it does from now on when a session of a subagent is closed. With this word in the
+    /// script, it says that it is OpenCode, which can be asked that.
+    Closes(Closes),
+    /// Works until it was asked to close so many of them, of all turns.
+    UntilClosed(usize),
     Exit(i32),
     Hang,
 }
@@ -90,6 +95,18 @@ struct Adds {
     exit: Option<i32>,
 }
 
+/// Without any of these, it stops the agent, says so, and answers.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Closes {
+    /// Says nothing at all.
+    ignores: bool,
+    /// Says no with these words.
+    refuses: Option<String>,
+    /// Says first that the agent completed by itself.
+    completed: bool,
+}
+
 /// From `session/new` or `session/load`.
 static SERVERS: OnceLock<Value> = OnceLock::new();
 static SESSION: OnceLock<String> = OnceLock::new();
@@ -101,6 +118,8 @@ static SLOW: AtomicU64 = AtomicU64::new(0);
 static LISTED: AtomicBool = AtomicBool::new(false);
 static ADDS: Mutex<Option<Adds>> = Mutex::new(None);
 static ADDED: AtomicUsize = AtomicUsize::new(0);
+static CLOSES: Mutex<Option<Closes>> = Mutex::new(None);
+static CLOSED: AtomicUsize = AtomicUsize::new(0);
 
 /// What survives a restart. A new session starts without calls, but goes on with the script.
 #[derive(Default, Serialize, Deserialize)]
@@ -123,6 +142,9 @@ struct Session {
     /// For each prompt, whether the operations had been listed when it came.
     #[serde(default)]
     listed: Vec<bool>,
+    /// The sessions of subagents that somebody had it close, in order.
+    #[serde(default)]
+    closed: Vec<String>,
     /// The sessions that somebody had it delete.
     #[serde(default)]
     deleted: Vec<String>,
@@ -261,6 +283,11 @@ fn main() {
                 if takes_in.is_some() {
                     about["agentInfo"] = json!({"name": "OpenCode", "version": "0"});
                 }
+                if args[2].contains(r#""closes""#) {
+                    about["agentInfo"] = json!({"name": "OpenCode", "version": "0"});
+                    about["agentCapabilities"]["_meta"] =
+                        json!({"opencode/child-session-updates": true});
+                }
                 if listed().is_some() && !args[2].contains(r#""busy""#) {
                     about["agentInfo"] = json!({"name": "Fake", "version": "1.0"});
                 }
@@ -348,6 +375,29 @@ fn main() {
                 }
                 reply(id, json!({"configOptions": opened(&chosen)}));
                 take_in(lists.as_deref());
+            }
+            Some("session/close") => {
+                let closes = CLOSES.lock().unwrap().clone().unwrap_or_default();
+                let mut session = load(&file);
+                let wanted = params["sessionId"].as_str().unwrap().to_owned();
+                session.closed.push(wanted.clone());
+                save(&file, &session);
+                let status = |status: &str| {
+                    let params = json!({"rootSessionId": SESSION.get(), "childSessionId": wanted,
+                        "parentSessionId": SESSION.get(), "type": "status", "status": status});
+                    let method = "opencode/session/child_update";
+                    send(json!({"jsonrpc": "2.0", "method": method, "params": params}));
+                };
+                if closes.completed {
+                    status("completed");
+                }
+                if let Some(why) = closes.refuses {
+                    refuse(id, &why);
+                } else if !closes.ignores {
+                    status("interrupted");
+                    reply(id, json!({}));
+                }
+                CLOSED.fetch_add(1, Ordering::SeqCst);
             }
             Some("session/delete") => {
                 if args[2].contains("refuses_to_delete") {
@@ -549,6 +599,15 @@ fn perform(step: Step, file: &str, permission: &Mutex<Receiver<Value>>) {
         Step::UntilAdded(count) => {
             for _ in 0..6000 {
                 if ADDED.load(Ordering::SeqCst) >= count {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        Step::Closes(closes) => *CLOSES.lock().unwrap() = Some(closes),
+        Step::UntilClosed(count) => {
+            for _ in 0..6000 {
+                if CLOSED.load(Ordering::SeqCst) >= count {
                     break;
                 }
                 thread::sleep(Duration::from_millis(10));

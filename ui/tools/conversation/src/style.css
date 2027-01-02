@@ -556,6 +556,29 @@ pre.code {
   white-space: pre-wrap;
 }
 
+/* "Stop" for one agent: under its line, and small beside what Flab's own part asks with. */
+.stop-one {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  /* As far in as the title, after the mark. */
+  padding: 2px 0 2px 28px;
+  font-size: var(--flab-type-size-small);
+}
+.stop-one[hidden] {
+  display: none;
+}
+.stop-one > button {
+  min-height: 30px;
+  padding: 0 12px;
+}
+@media (pointer: coarse) {
+  .stop-one > button {
+    min-height: 44px;
+  }
+}
+
 .inside {
   padding-left: 10px;
   border-left: 2px solid var(--flab-line);

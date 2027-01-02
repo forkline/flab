@@ -1,5 +1,6 @@
 /** Which agents belong to whom, what is folded, and what a person has to know at once. */
 
+import type { AgentStop } from '../model.ts'
 import { visibly } from '../visibly.ts'
 
 export type AgentRowState =
@@ -51,6 +52,10 @@ export interface AgentRow {
   title?: string | null
   state: AgentRowState
   kind?: AgentKind | null
+  /** What can be done with it now, such as `stop`. */
+  can?: readonly string[] | null
+  /** A person asked to stop this one alone. */
+  stop?: AgentStop | null
   /**
    * When it worked, waited and asked, as far as it was recorded. Without it, only `started` and
    * `ended` are known. With it, nothing is drawn where it says nothing.
@@ -379,6 +384,22 @@ export function linesOf(agents: readonly AgentRow[], { chosen, keep }: Folding):
     [],
   )
   return lines
+}
+
+/**
+ * What came of a "Stop" that a person pressed at one agent, in words. It never says that the agent
+ * stopped before its engine has.
+ */
+export function saidOfStop({ state, why }: AgentStop) {
+  const words: Record<AgentStop['state'], string> = {
+    stopping: 'Stopping it…',
+    stopped: 'You stopped it',
+    ended: 'It had ended before it could be stopped',
+    refused: why ? `It couldn’t be stopped: ${why}` : 'It couldn’t be stopped',
+    no_answer: 'The engine didn’t answer, so it may still work',
+    lost: 'The engine ended before it said that it stopped',
+  }
+  return words[state]
 }
 
 /**

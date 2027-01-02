@@ -33,6 +33,7 @@
     "list_tasks": "can",
     "say_if_working": "can",
     "show_agents": "can",
+    "stop_agent": "can",
     "take_back_added": "cannot",
     "take_pictures": "can",
     "tell_limits": "can",

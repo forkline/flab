@@ -205,7 +205,13 @@ test('in my folder it names a new branch, leaves secrets out and never pushes to
   await expect(secret).not.toBeChecked()
   await expect(secret).toHaveAccessibleName(/usually holds a secret/)
   await expect(dialog(page).getByText('2 of 3 files')).toBeVisible()
-  await dialog(page).getByRole('checkbox', { name: 'other.txt' }).uncheck()
+  const other = dialog(page).getByRole('checkbox', { name: 'other.txt' })
+  await other.uncheck()
+  // The box for all of them leaves the private one out.
+  await dialog(page).getByRole('checkbox', { name: '1 of 3 files' }).click()
+  await expect(other).toBeChecked()
+  await expect(secret).not.toBeChecked()
+  await other.uncheck()
 
   const name = dialog(page).getByRole('textbox', { name: 'Branch' })
   await name.fill('main')

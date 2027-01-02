@@ -156,6 +156,29 @@ function isSurelyIn(frame: Element) {
 
 /** As long as for the keyboard, which comes by another way too. */
 const lateBy = 150
+/** The press in a tool that opened an address last. */
+let used: { frame: Element; time: number } | undefined
+
+const isUsed = (frame: Element) =>
+  used?.frame === frame && inTool?.frame === frame && inTool.time <= used.time
+
+/**
+ * Whether the last press in this tool hasn't opened anything yet. The browser lets each press open one
+ * window, and knows nothing of what Flab opens in itself. The word of a new press can come a moment
+ * later than what the tool wants.
+ */
+export async function isNewPress(frame: Element) {
+  for (let waited = 0; isUsed(frame) && waited < lateBy; waited += pause)
+    await new Promise((resolve) => setTimeout(resolve, pause))
+  return !isUsed(frame)
+}
+
+/** Uses up the last press in this tool. False if it was before. */
+export function takePress(frame: Element) {
+  if (isUsed(frame)) return false
+  if (inTool?.frame === frame) used = { frame, time: inTool.time }
+  return true
+}
 /** A press in another tool can count first, and move the keyboard there some milliseconds later. */
 const settles = 100
 

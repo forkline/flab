@@ -55,6 +55,40 @@ pub struct Agent {
     /// What the record says about its time, in the order of `from`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spans: Vec<Span>,
+    /// A person can stop this one now, and not the others. Only a conversation says it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stoppable: bool,
+    /// A person asked to stop this one, and what came of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<AgentStop>,
+}
+
+/// What came of a person's "Stop" for one agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentStop {
+    pub state: StopState,
+    /// The engine's words, if it refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
+/// How far a "Stop" for one agent is. Only `stopped` says that it stopped, and only the engine
+/// can make it say that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopState {
+    /// The engine is asked.
+    Stopping,
+    /// The engine said that it stopped.
+    Stopped,
+    /// It had ended by itself before it could be stopped.
+    Ended,
+    /// The engine said no.
+    Refused,
+    /// The engine didn't say in time. It may work on.
+    NoAnswer,
+    /// The engine ended before it said anything about it.
+    Lost,
 }
 
 /// A stretch of time that the record has. What it doesn't have is in no stretch.
@@ -100,14 +134,14 @@ pub enum AgentState {
 }
 
 impl AgentState {
-    fn works(self) -> bool {
+    pub(crate) fn works(self) -> bool {
         matches!(
             self,
             Self::Queued | Self::Starting | Self::Working | Self::Waiting | Self::Asking
         )
     }
 
-    fn ended(self) -> bool {
+    pub(crate) fn ended(self) -> bool {
         matches!(self, Self::Done | Self::Failed | Self::Stopped)
     }
 }
@@ -167,6 +201,40 @@ impl Agents {
     /// Whether any other agent worked since then.
     pub fn helped(&self) -> bool {
         self.helped
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Agent> {
+        self.index.get(id).map(|at| &self.all[*at].agent)
+    }
+
+    /// Whether the engine says how this one is doing, so that it can also say that it stopped.
+    pub fn is_told(&self, id: &str) -> bool {
+        let at = self.index.get(id);
+        at.is_some_and(|at| self.all[*at].source == Source::Told)
+    }
+
+    /// Those below this one that the engine says are at work, the lowest first.
+    pub fn working_below(&self, id: &str) -> Vec<String> {
+        let mut found: Vec<(usize, String)> = self
+            .list()
+            .filter(|agent| agent.id != id && agent.state.works() && self.is_told(&agent.id))
+            .filter_map(|agent| Some((self.depth_below(agent, id)?, agent.id.clone())))
+            .collect();
+        found.sort_by_key(|(depth, _)| std::cmp::Reverse(*depth));
+        found.into_iter().map(|(_, agent)| agent).collect()
+    }
+
+    /// How many steps this one is below `id`, if it is. Nobody can walk in circles.
+    fn depth_below(&self, agent: &Agent, id: &str) -> Option<usize> {
+        let mut parent = agent.parent.as_deref();
+        for depth in 1..=self.all.len() {
+            let above = parent?;
+            if above == id {
+                return Some(depth);
+            }
+            parent = self.get(above)?.parent.as_deref();
+        }
+        None
     }
 
     pub fn list(&self) -> impl Iterator<Item = &Agent> {
@@ -341,6 +409,8 @@ impl Agents {
                         cost: None,
                         waits_for: None,
                         spans: Vec::new(),
+                        stoppable: false,
+                        stop: None,
                     },
                     source: Source::Mentioned,
                 });
@@ -413,6 +483,8 @@ impl Agent {
             cost: None,
             waits_for: None,
             spans: Vec::new(),
+            stoppable: false,
+            stop: None,
         }
     }
 

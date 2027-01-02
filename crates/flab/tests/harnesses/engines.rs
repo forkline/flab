@@ -46,6 +46,11 @@ pub const OPENCODE: Harness = Harness {
         name: "subagent".into(),
         arguments: json!({"agent": "general", "description": title, "prompt": task}),
     },
+    // It never waits for one.
+    background: |title, task| Reply::Tool {
+        name: "subagent".into(),
+        arguments: json!({"agent": "general", "description": title, "prompt": task}),
+    },
     tasks: |all| {
         let one = |(content, status): &(&str, &str)| json!({"content": content, "status": status});
         Reply::Tool {
@@ -102,6 +107,13 @@ pub const CLAUDE: Harness = Harness {
         name: "Agent".into(),
         arguments: json!({
             "description": title, "prompt": task, "subagent_type": "general-purpose",
+        }),
+    },
+    background: |title, task| Reply::Tool {
+        name: "Agent".into(),
+        arguments: json!({
+            "description": title, "prompt": task, "subagent_type": "general-purpose",
+            "run_in_background": true,
         }),
     },
     tasks: |all| {

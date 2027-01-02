@@ -459,6 +459,9 @@ fn request(action: &str) -> String {
             "put a text into the field of a conversation, which you can send"
         }
         "flab/conversation.start" => "open the form for a conversation on a work item",
+        "flab/conversation.stop_agent" => {
+            "stop one agent of a conversation, and those that it started"
+        }
         "flab/factory.draft" => {
             return "keep a draft of a factory, which runs nothing before you save it".to_owned();
         }
