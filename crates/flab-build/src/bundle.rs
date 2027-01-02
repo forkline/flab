@@ -41,7 +41,7 @@ const PANEL: &str = "@forkline/flab-tool/panel";
 /// What a connector imports from Flab. It is there where it runs, so it isn't built into it.
 const CONNECTOR_NAME: &str = "@forkline/flab-connector";
 /// What a tool can import from the library, as its `package.json` has it.
-const EXPORTS: [(&str, &str); 11] = [
+const EXPORTS: [(&str, &str); 12] = [
     (LIBRARY_NAME, "src/index.ts"),
     (PANEL, "src/panel.ts"),
     ("@forkline/flab-tool/answer", "src/answer/draw.ts"),
@@ -51,6 +51,7 @@ const EXPORTS: [(&str, &str); 11] = [
     ("@forkline/flab-tool/syntax", "src/syntax.ts"),
     ("@forkline/flab-tool/theme", "src/theme.ts"),
     ("@forkline/flab-tool/visibly", "src/visibly.ts"),
+    ("@forkline/flab-tool/when", "src/when.ts"),
     ("@forkline/flab-tool/writing", "src/writing.ts"),
     ("@forkline/flab-tool/base.css", "base.css"),
 ];

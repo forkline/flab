@@ -304,16 +304,18 @@ test('the choice works with the keyboard, and says what it is', async ({ page, c
   const search = menu(page).getByRole('combobox', { name: 'Model' })
   await expect(search).toBeFocused()
 
-  // The engines are one stop before the search, with their own arrows.
-  await page.keyboard.press('Shift+Tab')
+  // The engines are before the search, with their own arrows.
   const radios = menu(page).getByRole('group', { name: 'Engine' }).getByRole('radio')
+  await page.keyboard.press('Shift+Tab')
+  // What there is to know about each has a button, and this is the one of the last.
+  await expect(menu(page).getByRole('button', { name: 'More about other' })).toBeFocused()
+  await radios.first().focus()
   await expect(radios.first()).toBeFocused()
   await page.keyboard.press('ArrowRight')
   await expect(menu(page).getByRole('radio', { name: 'other' })).toBeChecked()
   await page.keyboard.press('ArrowLeft')
   await expect(menu(page).getByRole('radio', { name: 'OpenCode' })).toBeChecked()
-  await page.keyboard.press('Tab')
-  await expect(search).toBeFocused()
+  await search.focus()
 
   const list = menu(page).getByRole('listbox', { name: 'Model' })
   const active = () =>

@@ -122,6 +122,11 @@ impl Name {
         matches!(self, Self::ConversationEngine | Self::ToolMakerEngine)
     }
 
+    /// Without a word about it, a new conversation has the engine of the one before.
+    fn is_of_conversations(&self) -> bool {
+        matches!(self, Self::ConversationEngine | Self::ConversationModel)
+    }
+
     /// Where it is in the file.
     fn path(&self) -> Vec<&str> {
         match self {
@@ -403,7 +408,8 @@ impl Core {
         let path = self.settings_path();
         let file = parsed(&read_or_none(&path)?.unwrap_or_default());
         let settings = self.settings()?;
-        let engine = self.usual_engine(&settings)?;
+        let usual = self.usual_engine(&settings)?;
+        let last = self.begins_with(&settings)?.engine;
         let fixed = FIXED.into_iter().map(|(name, _)| name);
         let models = settings.engines.keys().cloned().map(Name::Model);
         Ok(ReadySettings {
@@ -411,7 +417,12 @@ impl Core {
             values: fixed
                 .chain(models)
                 .map(|name| {
-                    let value = name.value_in(&file, &engine);
+                    let engine = if name.is_of_conversations() {
+                        &last
+                    } else {
+                        &usual
+                    };
+                    let value = name.value_in(&file, engine);
                     (name, value)
                 })
                 .collect(),
@@ -431,7 +442,11 @@ impl Core {
         let before = read_or_none(&file)?;
         let text = before.clone().unwrap_or_default();
         let name = new.name;
-        let engine = self.usual_engine(&settings)?;
+        let engine = if name.is_of_conversations() {
+            self.begins_with(&settings)?.engine
+        } else {
+            self.usual_engine(&settings)?
+        };
         let before_values = parsed(&text);
         let old = name.value_in(&before_values, &engine);
         let partner = name.partner();

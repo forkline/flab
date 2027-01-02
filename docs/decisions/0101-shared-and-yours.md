@@ -209,9 +209,12 @@ For a new conversation, a request for a tool and a first run, the strongest coun
 
 1. The model chosen for this conversation or request.
 2. The usual one of its engine, in `models`.
-3. The engine's own. Flab says nothing then.
+3. Only for a new conversation: what you chose in the one that you began last, if it was with this engine.
+4. The engine's own. Flab says nothing then.
 
-Nobody gets the model of another engine. Flab keeps how much effort each model can take with the list of its engine, and has no usual effort of its own: without a choice for the conversation, the engine picks. A factory names its model itself, and a first run writes the one that counts into it.
+**The engine of a new conversation is found in the same order:** the one of `settings.json`, then the one of the conversation that you began last, and then one that is on this computer and answered its check. Until January 2027 the last conversation didn't count, so after a reload the field offered another engine than the one that you had used all day. Only what you began on Flab's page counts, with an engine that is still there: not what an agent, a command, an automation or a tool began, and not one that makes a tool. The model of one whose message can't go isn't taken over, because that model may be the reason. Neither is the mode, ever: nobody should go on in a freer one without choosing it.
+
+Nobody gets the model of another engine. Flab keeps how much effort each model can take with the list of its engine, and has no usual effort of its own: without a choice for the conversation, it is the one of the conversation that you began last, if it is with the same model, and else the engine picks. A factory names its model itself, and a first run writes the one that counts into it.
 
 **Older files keep their meaning.** `conversation.model` and `tool_maker.model` were written for the engine beside them, and without one for OpenCode. Each counts for that use and that engine while `models` says nothing of the engine. Saving a usual model leaves them in the file, so taking it back brings the older one back.
 

@@ -39,6 +39,7 @@ import Made from './Made.svelte'
 import ModeChoice from './ModeChoice.svelte'
 import type { Making } from './making.ts'
 import { ownModeOf, sendsIn, shownOf } from './mode.ts'
+import NewAbout from './NewAbout.svelte'
 import NewTalk from './NewTalk.svelte'
 import NewWhere from './NewWhere.svelte'
 import NextStep from './NextStep.svelte'
@@ -96,6 +97,8 @@ interface Props {
   selected: readonly Ref[]
   /** Flab asks something below the tool, outside this part. */
   asksBelowTool?: boolean
+  /** Its tool shows nothing without a conversation, because the list of them is beside it. */
+  isAlone?: boolean
   /** It is on the page that makes a tool, which shows beside it what was made. */
   making?: Making | undefined
   /** Shows another one, or the form for a new one. */
@@ -119,6 +122,7 @@ let {
   conversation,
   selected,
   asksBelowTool = false,
+  isAlone = false,
   making,
   onChoose,
   onChange,
@@ -300,7 +304,7 @@ const nextEffort = $derived(
 /** What is known of the models and the engines is read anew, when somebody is about to choose. */
 function learnAnew() {
   void models?.read()
-  wish.learn()
+  wish.learn(!conversation)
   for (const name of conversation ? [engine] : wish.engines)
     if (!wish.about[name]?.missing) wish.check(name)
 }
@@ -420,7 +424,7 @@ const isShown = $derived(
 const isKnown = $derived(conversation ? talk !== undefined && !choosing : isShown)
 // When Flab is back, it is asked again, and in a conversation until it is known.
 $effect(() => {
-  if (live && (!conversation || !wish.learned)) untrack(() => wish.learn())
+  if (live && (!conversation || !wish.learned)) untrack(() => wish.learn(!conversation))
 })
 
 // “Look at this repository with me”
@@ -628,6 +632,8 @@ const fresh = $derived(making?.draft ?? newOne)
 const draftId = $derived(conversation?.id ?? fresh)
 const draft = $derived(drafts.of(draftId))
 const text = $derived(draft?.text ?? '')
+/** What to begin with, before the first conversation. */
+const offers = $derived(isFirst && text === '' && !services.workOn)
 const cards = $derived(draft?.along ?? [])
 /** A message can be only pictures, or comments on something. A card alone asks for nothing. */
 const hasWords = $derived(
@@ -647,6 +653,8 @@ const pictures = createFieldPictures({
   isBusy: () => isBusy,
   send: () => go(),
 })
+/** An empty field sends nothing. */
+const canSend = $derived(hasWords || pictures.list.length > 0)
 /** The name after a `/` that the engine didn't list. A path has more than one `/`. */
 const unknown = $derived.by(() => {
   const name = /^\/([^\s/]+)(\s|$)/.exec(text)?.[1]
@@ -756,6 +764,10 @@ const countSign = $derived(
 let counts = $state.raw<Record<string, { sign: string; turn: number; found: InCopy } | undefined>>({})
 /** Grows when the person comes back, who may have changed a file in the copy meanwhile. */
 let cameBack = $state(0)
+/** How high the field is with what is below it, which all stays in sight in a new conversation. */
+let belowHeight = $state(0)
+/** The offer is no part of that: it goes with the first letter, and the field stays where it is. */
+let offerHeight = $state(0)
 /** It reads every file of the copy, so this page asks once at a time for each conversation. */
 const counting = new Set<string>()
 async function count() {
@@ -834,7 +846,7 @@ const guard = createGuard(
   () => top,
 )
 const asks = guard.steady(() => placeOf(above))
-const sends = guard.steady(() => bottomOf(root))
+const sends = guard.steady(() => bottomOf(root), true)
 const stops = guard.steady(() => bottomOf(root))
 const goesOn = guard.steady(() => bottomOf(root))
 let goes = $state<HTMLElement>()
@@ -872,7 +884,8 @@ const sendSign = $derived(
 )
 const isFromTool = $derived(draft?.from !== undefined)
 const stopSign = $derived(
-  JSON.stringify([conversation?.id, isWorking, isRunning, talk?.turn, waiting.length > 0]),
+  // It is in the place of “Send” as soon as nothing is typed.
+  JSON.stringify([conversation?.id, isWorking, isRunning, talk?.turn, waiting.length > 0, canSend]),
 )
 $effect(() => {
   void askSign
@@ -1099,7 +1112,7 @@ function send(event: Event, waits = false) {
   // The one that nobody answered comes first.
   if (phase === 'unknown' && outgoing && isStill(outgoing) && !changedSince(outgoing))
     return void deliver()
-  if (!hasWords && pictures.list.length === 0) return focusField()
+  if (!canSend) return focusField()
   letsWait = waits
   // The line about the field says why.
   if (!isKnown || pictures.keeps()) return
@@ -1258,6 +1271,17 @@ async function hadArrived(mine: Outgoing, there: string) {
   lookAgain()
 }
 
+/** From the middle to its place below the conversation, so that the eye can follow it. */
+function comeDown(from: number) {
+  if (!box || !below || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const way = from - box.getBoundingClientRect().top
+  if (Math.abs(way) < 2) return
+  below.animate([{ translate: `0 ${way}px` }, { translate: '0 0' }], {
+    duration: 150,
+    easing: 'ease-out',
+  })
+}
+
 async function deliver() {
   const mine = outgoing
   if (!mine) return
@@ -1294,6 +1318,7 @@ async function deliver() {
     const goes = !conversation
     const hadKeyboard = goes && root?.contains(document.activeElement)
     if (goes && queue) return queue.goOn()
+    const wasAt = box?.getBoundingClientRect().top
     if (goes) onChoose(made, true)
     if (conversation?.id === made.id) {
       written = result.conversation
@@ -1304,6 +1329,7 @@ async function deliver() {
     if (said) report(made.id, said)
     await tick()
     if (hadKeyboard) focusField()
+    if (goes && wasAt !== undefined) comeDown(wasAt)
     return
   }
   if (mine.begins && result.result === 'refused' && result.conversation)
@@ -1401,6 +1427,33 @@ $effect.pre(() => {
     const isGone = !at.isConnected || at.getClientRects().length === 0
     if (isGone && (now === at || now === document.body) && asking) focusQuestion(asking.id)
   })
+})
+
+/** While it works and nothing is typed, “Stop” is alone in the place of “Send”. */
+const offersSend = $derived(!isWorking || canSend || phase === 'sending')
+// The keyboard doesn’t get lost with “Send”. A finger doesn’t want the keys of the screen for it.
+$effect.pre(() => {
+  if (offersSend) return
+  const at = untrack(() => document.activeElement)
+  if (!at?.matches('.send') || !root?.contains(at)) return
+  void tick().then(() => {
+    if (document.activeElement !== document.body) return
+    if (asking) focusQuestion(asking.id)
+    else if (!matchMedia('(pointer: coarse), (width < 760px)').matches) focusField()
+    else {
+      inItsPlace = root?.querySelector<HTMLElement>('.stop') ?? undefined
+      inItsPlace?.focus({ preventScroll: true })
+    }
+  })
+})
+/** “Stop”, if it has the keyboard only because “Send” went. A question that comes takes it from there. */
+let inItsPlace: HTMLElement | undefined
+$effect(() => {
+  const id = asking?.id
+  if (!id || !inItsPlace) return
+  const hasIt = document.activeElement === inItsPlace
+  inItsPlace = undefined
+  if (hasIt) void tick().then(() => focusQuestion(id))
 })
 
 /** The menu of commands, files and conversations. */
@@ -1582,6 +1635,28 @@ const isStopping = $derived(
     (isRunning || waiting.length === 0),
 )
 
+/** The turn that the person ended from here, as long as nothing came after it. */
+let ended = $state.raw<{ id: string; turn: number }>()
+const canCarryOn = $derived(
+  ended?.id === conversation?.id &&
+    ended?.turn === talk?.turn &&
+    !isWorking &&
+    !canSend &&
+    !isGone &&
+    open.length === 0 &&
+    waiting.length === 0 &&
+    !talk?.lost &&
+    !talk?.closing,
+)
+/** A message like any other, so the conversation shows what it was told. */
+function carryOn(event: MouseEvent) {
+  // It waits with “Stop”, which begins anew when the turn is over, and so when this appears.
+  if (!canCarryOn || isBusy || !isKnown || !stops.allows(event)) return
+  drafts.write(draftId, 'Go on')
+  letsWait = false
+  go()
+}
+
 async function stop(event: MouseEvent, andSend: boolean) {
   if (!conversation || !talk || isStopping || !(andSend ? asks : stops).allows(event)) return
   const { id } = conversation
@@ -1592,6 +1667,7 @@ async function stop(event: MouseEvent, andSend: boolean) {
   report(id)
   const result = await talks.stop(id, turn, andSend)
   if (result.result === 'done') {
+    if (!andSend) ended = { id, turn }
     const note = putBack(id, result.taken_back ?? [])
     if (note) report(id, note)
     return
@@ -1733,11 +1809,12 @@ $effect(() => {
   class={[
     'strip',
     !conversation && !making && 'new',
-    !conversation && isFirst && 'first',
+    !conversation && !making && (isAlone || isFirst) && 'middle',
     open.length > 0 && 'asking',
     isBrief && 'brief',
   ]}
   bind:this={root}
+  style:--below="{belowHeight - (offers ? offerHeight : 0)}px"
   aria-label="Write to the engine"
   onpointerdowncapture={guard.pointed}
   onkeydowncapture={guard.keyboard.touch}
@@ -1824,12 +1901,22 @@ $effect(() => {
       {:else if !conversation && making}
         <!-- What there is to say before it is in the place of the messages. -->
       {:else if !conversation}
+        <NewAbout
+          id="{id}-new"
+          {wish}
+          {products}
+          {product}
+          closeOn={draftId}
+          refuses={guard.refuses}
+          onProduct={(name) => {
+            wish.chosen = name
+            lookSaid = ''
+          }}
+          onLook={look}
+        />
         <NewTalk
           {wish}
           {product}
-          {isFirst}
-          isWritten={text !== ''}
-          onLook={look}
           onSetUp={services.openSetup}
           looked={looking && !product && services.productsRead
             ? 'Choose below which product, and Flab goes on.'
@@ -1982,7 +2069,7 @@ $effect(() => {
           {/key}
         {/if}
         {#if inCopy}
-          <div class="one">
+          <div class={['one', !inCopy.problem && !inCopy.blocked && 'calm']}>
             <p>
               {#if inCopy.problem}
                 <b>Flab can’t count what changed</b> in the private copy: {visibly(inCopy.problem)}
@@ -1998,7 +2085,6 @@ $effect(() => {
             </p>
             {#if inCopy.isNow}
               <button
-                class="main"
                 aria-disabled={!asks.ready}
                 onclick={(event) => {
                   if (!asks.allows(event)) return
@@ -2018,7 +2104,7 @@ $effect(() => {
   </div>
   {#if !isGone}
     <p class="words" role="status">{goesNow}</p>
-    <div class="below" bind:this={below}>
+    <div class="below" bind:this={below} bind:offsetHeight={belowHeight}>
       {#if draft?.from}
         <p class="one">
           <span class="quiet">From {draft.from.replace(/^The /, 'the ')}</span>
@@ -2076,7 +2162,6 @@ $effect(() => {
         class={[
           'field',
           isCompact && 'compact',
-          pictures.list.length > 0 && 'full',
           pictures.isOver && 'over',
         ]}
         data-field
@@ -2174,6 +2259,13 @@ $effect(() => {
                 {known}
                 chosen={conversation ? nextModel : wish.model || undefined}
                 effort={(conversation ? nextEffort : wish.effort) || undefined}
+                isElsewhere={(model) =>
+                  wish.engines.some(
+                    (other) =>
+                      other !== engine &&
+                      wish.shown(other).missing === undefined &&
+                      models?.of(other).list?.models.some(({ name }) => name === model),
+                  )}
                 conversation={conversation
                   ? {
                       model: talk?.model,
@@ -2194,7 +2286,7 @@ $effect(() => {
                 onEffort={chooseEffort}
                 onOpen={learnAnew}
                 onAsk={models && !(conversation ? undefined : wish.missing)
-                  ? () => void models.ask(engine).then(() => wish.learn())
+                  ? () => void models.ask(engine).then(() => wish.learn(!conversation))
                   : undefined}
               />
               {#if !loading}
@@ -2243,17 +2335,19 @@ $effect(() => {
               <i></i>
             </button>
           {/if}
+          {#if offersSend}
           <button
-            class={['round send', ((instead && text.trim()) || queue) && 'says', queue && 'goes-next']}
+            class={['round send', canSend && 'can', ((instead && text.trim()) || queue) && 'says', queue && 'goes-next']}
             aria-label={instead && text.trim() ? undefined : queue ? 'Send and go on' : 'Send'}
             title={instead && text.trim() ? undefined : queue ? 'Send, and go on to the next one (Enter)' : addsIt ? 'Add to this turn (Enter)' : 'Send (Enter)'}
-            aria-disabled={phase === 'sending' || adding || isAnswering || !sends.ready || (!hasWords && pictures.list.length === 0) || pictures.waits || !isKnown}
+            aria-disabled={phase === 'sending' || adding || isAnswering || !sends.ready || !canSend || pictures.waits || !isKnown}
             aria-describedby={cards.length + pictures.list.length > 0 ? `${id}-along-count` : undefined}
             onclick={send}
           >
             {#if instead && text.trim()}{ownForm ? 'Answer with this' : 'No, and send this'}{:else if queue}<span>Send and go on</span>{/if}
             <Icon path="M12 19V5M6 11l6-6 6 6" />
           </button>
+          {/if}
         </div>
       </div>
       <p
@@ -2303,21 +2397,24 @@ $effect(() => {
         <NewWhere
           id="{id}-new"
           {wish}
-          {products}
           {product}
           closeOn={draftId}
           refuses={guard.refuses}
-          onProduct={(name) => {
-            wish.chosen = name
-            lookSaid = ''
-          }}
-          onLook={look}
         />
+        <!-- It is below the field, so that nothing moves once somebody writes. -->
+        {#if offers}
+          <section class="offer" bind:offsetHeight={offerHeight} aria-label="To begin with">
+            <p>An agent works on it, in a copy of your files.</p>
+            <button type="button" onclick={look}>
+              {product && !inFlab ? `Look at ${visibly(product)} with me` : 'Look at a repository with me'}
+            </button>
+          </section>
+        {/if}
       {:else if whereIs}
         <div class="where">
           <Icon path={isOwn ? 'M3 6h6l2 3h10v10H3z' : 'M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z'} size={14} />
           <span title={whereIs}><span class="words">Where it works: </span>{whereIs}</span>
-          {#if addsIt && (hasWords || pictures.list.length > 0)}
+          {#if addsIt && canSend}
             <button
               class="later"
               title="Send it when this turn is over (Ctrl+Enter)"
@@ -2325,6 +2422,15 @@ $effect(() => {
               onclick={(event) => send(event, true)}
             >
               Let it wait
+            </button>
+          {:else if canCarryOn}
+            <button
+              class="later"
+              title="Sends “Go on”"
+              aria-disabled={!stops.ready || !isKnown}
+              onclick={carryOn}
+            >
+              Go on
             </button>
           {/if}
         </div>
@@ -2457,21 +2563,35 @@ $effect(() => {
     max-height: max(78%, min(90%, 480px));
   }
 
-  /* Nothing was ever said, so there is nothing above it. */
-  .first {
+  /* Nothing is above a new one, so its field is in the middle until the first message. */
+  .middle {
     flex: 1000 1 auto;
+    gap: 10px;
     max-height: none;
     border: 0;
   }
 
-  .first .above {
+  /* What is said there grows upwards, and the field stays, unless a long text needs the room. */
+  .middle .above {
     display: flex;
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     flex-direction: column;
+    min-height: clamp(0px, 100% - var(--below) - 24px, 39%);
   }
 
-  .first .content {
-    flex: 1;
+  @media (height < 560px) {
+    .middle .above {
+      min-height: 0;
+    }
+  }
+
+  .offer {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    padding-top: 22px;
+    color: var(--flab-text-quiet);
+    text-align: center;
   }
 
   .top {
@@ -2570,6 +2690,10 @@ $effect(() => {
     gap: 10px;
     /* The outline of a button at the edge. */
     padding: 2px 4px;
+  }
+
+  .middle .content {
+    margin-top: auto;
   }
 
   .asks {
@@ -2761,6 +2885,17 @@ $effect(() => {
     font-weight: 500;
   }
 
+  /* What the copy holds. The button in the bar above the conversation leads, and says the same. */
+  .calm {
+    color: var(--flab-text-quiet);
+    font-size: 13px;
+
+    :global(:is(b, .inline)) {
+      color: inherit;
+      font-weight: 500;
+    }
+  }
+
   .point:hover {
     background: var(--flab-quiet);
     box-shadow: none;
@@ -2782,7 +2917,13 @@ $effect(() => {
     border-radius: min(50%, calc(var(--flab-shape-button) + 1px));
   }
 
+  /* It leads as soon as there is something to send: words, a comment or a picture. */
   .send {
+    background: var(--flab-quiet);
+    color: var(--flab-text-quiet);
+  }
+
+  .send.can {
     background: var(--flab-accent-fill);
     color: var(--flab-accent-text);
   }
@@ -2803,10 +2944,9 @@ $effect(() => {
     }
   }
 
-  /* One thing leads. While Flab asks or offers something, that is it, and not an empty field. */
-  .strip:has(:global(.content .main)) .field:not(.full):has(textarea:placeholder-shown) .send {
-    background: var(--flab-quiet);
-    color: var(--flab-text-quiet);
+  .stop {
+    background: var(--flab-bad-text);
+    color: var(--flab-panel);
   }
 
   .aside-ask {
@@ -2826,7 +2966,7 @@ $effect(() => {
     background: currentColor;
   }
 
-  .send[aria-disabled='true']:not(.field:not(.full):has(textarea:placeholder-shown) .send),
+  .send.can[aria-disabled='true'],
   .stop[aria-disabled='true'],
   :is(.waiting, .content) [aria-disabled='true'] {
     opacity: 0.6;
@@ -2985,7 +3125,7 @@ $effect(() => {
   /* A question counts most, and there is little room. So the field is one line until somebody goes
      there, and what stops the engine stays beside it. */
   @media (width < 760px), (height < 560px) {
-    .strip:not(.first) {
+    .strip:not(.middle) {
       gap: 6px;
     }
 

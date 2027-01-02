@@ -31,6 +31,8 @@ export function createGuard(
     return true
   }
   const all: Steady[] = []
+  /** Those that `Enter` in the field presses too. */
+  const ofField: Steady[] = []
   const waitAgain = () => {
     for (const steady of all) steady.touch()
   }
@@ -75,13 +77,13 @@ export function createGuard(
     }),
   )
 
-  /** The person says that they are here. */
-  function here() {
+  /** The person says that they are here. `inField`: by going into the field with a mouse or a finger. */
+  function here(inField = false) {
     if (!fromTool) return
     fromTool = false
     refusal = ''
     movedAt = undefined
-    waitAgain()
+    for (const steady of all) steady.touch(inField && ofField.includes(steady))
   }
 
   /** When something was last pressed here with a mouse or a finger. */
@@ -100,10 +102,11 @@ export function createGuard(
     keyboard,
     refuses,
     here,
-    /** A thing that waits. `placeNow` says where it is on the screen. */
-    steady(placeNow: () => string) {
+    /** A thing that waits. `placeNow` says where it is, and `inField` that `Enter` in the field is it. */
+    steady(placeNow: () => string, inField = false) {
       const steady = new Steady(placeNow, refuses)
       all.push(steady)
+      if (inField) ofField.push(steady)
       return steady
     },
     /** For `blur` of the window. */
@@ -121,7 +124,13 @@ export function createGuard(
       // that.
       const offs = [
         on(section, 'click', (event) => {
-          if (!isKey(event)) here()
+          if (!isKey(event)) here(event.target instanceof HTMLTextAreaElement)
+        }),
+        // Who went into the field and has written or pasted there since means it, however fast that was.
+        // What a tool puts there isn't written, and comes with no such event.
+        on(section, 'input', ({ target }) => {
+          if (!fromTool && target instanceof HTMLTextAreaElement)
+            for (const steady of ofField) steady.goOn()
         }),
         on(section, 'flab:chosen' as 'change', (event) => {
           // The page has put the keyboard where the person chose to go.

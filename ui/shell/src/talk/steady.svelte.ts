@@ -18,6 +18,8 @@ export class Steady {
   #since = Infinity
   #place = ''
   #turn = 0
+  /** What counted before a wait that {@link goOn} can end. */
+  #before: { since: number; place: string } | undefined
   readonly #placeNow: () => string
   readonly #refuses: (event: Event) => boolean
 
@@ -28,8 +30,11 @@ export class Steady {
   }
 
   /** Something is new or different, so everything has to wait again. */
-  touch() {
+  touch(canGoOn = false) {
     const mine = ++this.#turn
+    const before = { since: this.#since, place: this.#place }
+    // Another reason to wait isn't over with this one.
+    this.#before = canGoOn && this.ready ? before : undefined
     this.#since = Infinity
     this.ready = false
     // Not before a person can see it, however busy the page is, and not in a hidden tab.
@@ -41,10 +46,26 @@ export class Steady {
         setTimeout(() => {
           // It can have slid here meanwhile, such as a panel that gets another place.
           if (mine === this.#turn) this.look()
-          if (mine === this.#turn) this.ready = true
+          if (mine !== this.#turn) return
+          this.ready = true
+          this.#before = undefined
         }, settle)
       }),
     )
+  }
+
+  /**
+   * The reason of the last `touch(true)` is over before its time, so what counted before it counts
+   * again. Nothing that began another wait meanwhile is over.
+   */
+  goOn() {
+    if (!this.#before) return
+    this.#turn++
+    this.#since = this.#before.since
+    this.#place = this.#before.place
+    this.#before = undefined
+    this.ready = true
+    this.look()
   }
 
   /**

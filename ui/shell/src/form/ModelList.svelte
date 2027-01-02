@@ -28,6 +28,8 @@ interface Props {
   sought: string
   /** It is above all else, where whoever shows it places it. */
   floating?: boolean
+  /** One line for each, with what there is to say about it at its right. */
+  isBrief?: boolean
   /** What stands beside a model, such as that it is in use. Without it, the chosen one is ticked. */
   marks?: Record<string, string> | undefined
   /** The id of the option that Enter would choose. */
@@ -44,6 +46,7 @@ let {
   first,
   sought,
   floating = false,
+  isBrief = false,
   marks,
   active = $bindable(),
   onChoose,
@@ -107,7 +110,7 @@ export function chooseActive() {
 <!-- svelte-ignore a11y_no_static_element_interactions (the field has the keyboard) -->
 <div
   bind:this={list}
-  class={['list', floating && 'floating']}
+  class={['list', floating && 'floating', isBrief && 'brief']}
   popover={floating ? 'manual' : undefined}
   id="{id}-list"
   role="listbox"
@@ -143,7 +146,7 @@ export function chooseActive() {
           onkeydown={undefined}
         >
           <span class="name">{visibly(choice.name)}{#if mark}<span class="mark small">{mark}</span>{:else if !marks && choice.value === value}<span aria-hidden="true">✓</span>{/if}</span>
-          {#if choice.about}<span class="small quiet">{visibly(choice.about)}</span>{/if}
+          {#if choice.about}<span class="about small quiet" title={isBrief ? visibly(choice.about) : undefined}>{visibly(choice.about)}</span>{/if}
         </div>
       {/each}
     </div>
@@ -196,6 +199,32 @@ export function chooseActive() {
 
   .mark {
     flex: none;
+  }
+
+  .brief .option {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 10px;
+    min-height: 34px;
+    padding-block: 0;
+  }
+
+  .brief .about {
+    overflow: hidden;
+    text-align: end;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Alone, it has the whole line, with its mark at the end. */
+  .brief .name:last-child {
+    grid-column: 1 / -1;
+  }
+
+  @media (pointer: coarse), (width < 760px) {
+    .brief .option {
+      min-height: 44px;
+    }
   }
 
   .option.at {

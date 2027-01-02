@@ -29,6 +29,8 @@ export interface Asked {
   does: string
   /** All that the engine says about it, the most important first. */
   parts: Part[]
+  /** What it does with a single file, such as "change". Its file is the first of the parts. */
+  single?: { verb: string; part: Part }
   /** What it would write into files. */
   changes: Change[]
   /** What the settings of the tool mean. */
@@ -107,6 +109,7 @@ export function askedOf(
     return known ? placeOf(known) : { text: exactly(path) }
   }
   let does: string
+  let single: Asked['single']
   if (call.kind === 'execute' && isText(input.command)) {
     does = 'run this command'
     delete rest.command
@@ -146,6 +149,8 @@ export function askedOf(
         })
       if (changes.length > 1)
         for (const change of changes) change.file = { label: 'File', ...partOf(change.path) }
+      const [part] = parts
+      if (verb && part && parts.length === 1 && files.length === 1) single = { verb, part }
       // Only what is on the screen already is left out. All that says something else stays.
       const isDrawn = (name: string, text: string) =>
         texts.includes(name) &&
@@ -184,6 +189,7 @@ export function askedOf(
     parts,
     changes,
     says,
+    ...(single && { single }),
     ...(shows?.notes?.length && { notes: shows.notes.map(exactly) }),
     ...(covers && { always: alwaysOf(covers, paths.length, allows) }),
     ...(hidden && { hidden }),
@@ -307,6 +313,9 @@ export function allowedOf(request: unknown, covers: Covers) {
   return { verb: verbs[covers] ?? 'Do', parts }
 }
 
+/** How many lines that stay the same are beside each change, so that one sees where it is. */
+const around = 1
+
 /** The lines of a text. One without an end has a line break here, which no other line can have. */
 function linesOf(text: string | null) {
   if (text === null || text === '') return []
@@ -326,7 +335,7 @@ function sidesOf(before: string | null, after: string, isPart: boolean) {
 /** What the two texts say in the lines that are drawn, for each place. */
 function drawnOf(before: string | null, after: string, isPart: boolean) {
   const places: { old: string; now: string }[] = []
-  for (const line of hunksOf(...sidesOf(before, after, isPart))) {
+  for (const line of hunksOf(...sidesOf(before, after, isPart), undefined, around)) {
     const place = places.at(-1)
     if (line.startsWith('@@')) places.push({ old: '', now: '' })
     else if (place) {
@@ -346,6 +355,6 @@ export function patchOf(path: string, before: string | null, after: string, isPa
   return [
     `diff --git a/${name} b/${name}`,
     ...(before === null ? ['new file'] : []),
-    ...hunksOf(...sidesOf(before, after, isPart), write),
+    ...hunksOf(...sidesOf(before, after, isPart), write, around),
   ].join('\n')
 }

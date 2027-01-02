@@ -169,7 +169,7 @@ test('no work items, and one', async ({ page, create }) => {
   await bench.serve(undefined, [])
   await openWork(page, bench)
   // Nothing is there that would be empty, until somebody opens it.
-  await expect(page.getByText('What should be done?')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'What should be done in shop?' })).toBeVisible()
   await expect(slot(page, 'Work items')).toHaveCount(0)
   await command(page, 'Open Work items')
   await command(page, 'Open Work item')

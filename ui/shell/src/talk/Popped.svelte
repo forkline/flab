@@ -59,7 +59,9 @@ function place() {
   const bottom = isIn ? field.bottom : own.bottom
   const above = top - 12
   const below = innerHeight - bottom - 12
-  const isBelow = above < Math.min(320, below)
+  // Above the field, going below would cover it.
+  const needs = field && bottom <= field.top ? 200 : 320
+  const isBelow = above < Math.min(needs, below)
   const wide = Math.min(width, innerWidth - 16)
   panel.style.width = `${wide}px`
   const left = own.left + own.width / 2 > innerWidth / 2 && !isUnder ? own.right - wide : own.left
@@ -215,6 +217,23 @@ $effect(() => {
     padding: 0 4px;
     font-size: 12.5px;
     font-weight: 400;
+  }
+
+  /* A word of a heading. */
+  .heading {
+    min-height: 0;
+    padding: 0 4px;
+    border-radius: 6px;
+    color: var(--flab-text);
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  .heading.chooses::after {
+    width: 8px;
+    height: 8px;
+    margin: -6px 4px 0 3px;
+    color: var(--flab-text-quiet);
   }
 
   .line:hover {

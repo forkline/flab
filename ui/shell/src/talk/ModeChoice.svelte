@@ -6,7 +6,7 @@
  */
 import Icon from '../Icon.svelte'
 import { visibly } from '../visibly.ts'
-import { doesIn, plainly, shortly, sureness, unsaid, wordsOf } from './mode.ts'
+import { doesIn, plainly, saysHowMuch, shortly, sureness, unsaid, wordsOf } from './mode.ts'
 import Popped from './Popped.svelte'
 import type { Mode, ShownMode } from './source.ts'
 
@@ -71,26 +71,43 @@ const counting = $derived(
       : undefined,
 )
 const how = $derived(counting ? plainly(counting) : shownMode ? wordsOf(shownMode) : 'Mode')
-/** Where there is little room, without the name that the engine gives such a mode. The list has it. */
+/** Without the name that the engine gives such a mode. The list and the title of the button have it. */
 const briefly = $derived(how.startsWith(unsaid) ? unsaid : how)
 const value = $derived(chosen ?? (isThere ? mode?.mode : undefined) ?? '')
 const canChoose = $derived(modes.length > 1)
 const isOff = $derived(isStarting || isSending)
 
+interface Row {
+  value: string
+  name: string
+  /** How much it asks, in a few words beside its name. */
+  asks: string
+  /** What it does, in a sentence. */
+  does: string
+  isGone?: boolean
+}
 const rows = $derived.by(() => {
-  const all: { value: string; name: string; does: string; isGone?: boolean }[] = []
-  if (!isThere || (!mode && !chosen))
-    all.push({ value: '', name: 'As in its settings', does: shownMode ? capital(shortly(shownMode)) : '' })
+  const all: Row[] = []
+  if (!isThere || (!mode && !chosen)) {
+    const asks = shownMode ? capital(shortly(shownMode)) : ''
+    all.push({ value: '', name: 'As in its settings', asks, does: asks })
+  }
   // It is shown, and can't be chosen.
   if (counting && !modes.some((one) => one.mode === counting.mode))
     all.push({
       value: counting.mode,
       name: visibly(counting.name ?? counting.mode),
+      asks: 'Not offered now',
       does: `${title} doesn’t offer it now`,
       isGone: true,
     })
   for (const one of modes)
-    all.push({ value: one.mode, name: visibly(one.name ?? one.mode), does: doesIn(one) })
+    all.push({
+      value: one.mode,
+      name: visibly(one.name ?? one.mode),
+      asks: saysHowMuch(one) ? plainly(one) : unsaid,
+      does: doesIn(one),
+    })
   return all
 })
 /** What else there is to know about it. */
@@ -105,6 +122,9 @@ const notes = $derived(
 )
 
 let open = $state(false)
+/** The one with the pointer or the keyboard. */
+let at = $state<string>()
+const told = $derived(rows.find((row) => row.value === (at ?? value)) ?? rows[0])
 
 function choose(event: MouseEvent, row: (typeof rows)[number], close: () => void) {
   if (isOff || row.isGone || refuses(event)) return
@@ -138,7 +158,10 @@ function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
     {closeOn}
     width={360}
     {refuses}
-    {onOpen}
+    onOpen={() => {
+      at = undefined
+      onOpen()
+    }}
     bind:open
   >
     {#snippet words()}
@@ -158,16 +181,21 @@ function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
               aria-disabled={isOff || row.isGone}
               data-first={isChosen || undefined}
               tabindex={isChosen ? 0 : -1}
+              onpointerenter={() => (at = row.value)}
+              onfocus={() => (at = row.value)}
               onclick={(event) => choose(event, row, close)}
             >
               <span>
                 <span class="name">{row.name}</span>{#if isThere && row.value === chosen}<span class="next">, from the next message</span>{/if}
-                <small>{row.does}</small>
+                <small class="does">{row.does}</small>
               </span>
+              {#if row.asks && row.asks !== row.name}<span class="asks" aria-hidden="true">{row.asks}</span>{/if}
               {#if isChosen}<Icon path="M5 12.5l4.5 4.5L19 7.5" size={15} />{/if}
             </button>
           {/each}
         </div>
+        <!-- At a place of its own, so that no line moves under the pointer. -->
+        <p class="told small quiet" aria-hidden="true">{told?.does}</p>
       {:else if shownMode}
         <p>As in its settings: {shortly(shownMode)}</p>
       {/if}
@@ -210,14 +238,12 @@ function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
   }
 
   /* A screen reader still gets what the engine calls it, and the list has it. */
-  @container strip (width < 720px) {
-    .its {
-      position: absolute;
-      overflow: hidden;
-      width: 1px;
-      height: 1px;
-      clip-path: inset(50%);
-    }
+  .its {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
   }
 
   .mode :global(.panel .pop-row) {
@@ -226,6 +252,44 @@ function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
 
   .mode .name {
     font-weight: 600;
+  }
+
+  .mode .asks {
+    flex: none;
+    margin-left: auto;
+    color: var(--flab-text-quiet);
+    font-size: 12.5px;
+  }
+
+  .mode [aria-checked='true'] .asks {
+    color: inherit;
+  }
+
+  .told {
+    min-height: 2lh;
+  }
+
+  /* With a mouse or keys it is below the list, for the one that they are at. A finger is at none
+     before it has chosen, so each line has its own. */
+  @media (pointer: fine) {
+    .mode .does {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+
+    .mode :global(.panel .pop-row) {
+      position: relative;
+    }
+  }
+
+  @media not (pointer: fine) {
+    .told,
+    .mode .asks {
+      display: none;
+    }
   }
 
   .mode .next {
