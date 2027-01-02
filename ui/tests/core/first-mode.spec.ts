@@ -1095,7 +1095,9 @@ const atEach = (page: Page, windows: boolean) =>
       : Array.from({ length: 63 }, (_, index) => 280 + index * 10)
     for (const width of widths) {
       if (!windows) strip.style.width = `${width}px`
-      heights[width] = row.getBoundingClientRect().height
+      // A box is measured in floats, which can be 0.00003 px off where the row crosses 512 px of the
+      // window. Flab lays out in steps of 1/64 px, so a hundredth still shows every real difference.
+      heights[width] = Math.round(row.getBoundingClientRect().height * 100) / 100
       const words = strip.querySelector('.how') as HTMLElement
       // In a panel of 280 px with everything in the row, there isn’t room for all of it.
       if (width >= 320 && words.scrollHeight > words.clientHeight)
