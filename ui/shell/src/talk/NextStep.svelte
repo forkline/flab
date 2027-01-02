@@ -1,6 +1,6 @@
 <script lang="ts">
 /**
- * “Next step”: a work item, a run or a branch out of a conversation. It is Flab's own form, over the
+ * “Next step”: a work item, a run or a note out of a conversation. It is Flab's own form, over the
  * page, so no tool reaches it, and nothing is made until the person presses its button. See
  * `docs/decisions/0057-the-field-is-flabs.md#next-step-makes-work`.
  */
@@ -158,7 +158,6 @@ const text = $derived(
 
 // The kinds of thing
 
-const hasCopy = $derived(talk.place?.type === 'copy')
 const copy = $derived(look?.copy ?? undefined)
 const changed = $derived((copy?.files.length ?? 0) > 0)
 /** Without the lines that only Git needs. They would be in the way of the code. */
@@ -171,8 +170,9 @@ function showChange(place: HTMLElement) {
 /** A run can start from the copy if the copy is one of its product's repository. */
 const fromCopy = $derived(changed && talk.product === productName)
 const from = $derived(fromCopy ? form.from : 'commit')
-const make = $derived(form.make === 'branch' && !hasCopy ? 'work' : form.make)
-const usesCopy = $derived(make === 'branch' || (make === 'run' && from === 'copy'))
+/** An older Flab made a branch here too. Now that is a commit, which has its own form. */
+const make = $derived(form.make === 'branch' ? 'work' : form.make)
+const usesCopy = $derived(make === 'run' && from === 'copy')
 const short = (commit: string | undefined) => commit?.slice(0, 7) ?? ''
 /** A name of a file on one line, so that it can't look like two, or say something about itself. */
 const named = (path: string) =>
@@ -253,10 +253,9 @@ const blocked = $derived.by(() => {
   if (!first) return 'Flab is still looking.'
   // The product goes along with a work item too.
   if (make === 'work' && !services.productsRead) return loadingProducts
-  if (usesCopy || make === 'branch') {
+  if (usesCopy) {
     if (look?.busy) return look.busy
     if (look?.copy_problem) return `Nothing can be taken from the copy: ${visibly(look.copy_problem)}`
-    if (make === 'branch' && !changed) return 'The copy has no changes, so there is nothing to make a branch of.'
     if (!copy) return 'There is no private copy to take from.'
   }
   if (make === 'run') {
@@ -289,10 +288,10 @@ const wanted = $derived.by((): NewNext => {
   return {
     make: make === 'note' ? 'work' : make,
     title: title.trim(),
-    text: make === 'branch' ? '' : text,
+    text,
     wrote: form.wrote,
     key: form.key,
-    ...(make !== 'branch' && productName && { product: productName }),
+    ...(productName && { product: productName }),
     ...(make === 'run' && version && { factory: version }),
     ...(start && { from: start }),
   }
@@ -336,7 +335,7 @@ async function press(event: MouseEvent) {
   set({
     make,
     title,
-    ...(make !== 'branch' && { text }),
+    text,
     product: productName,
     factory: factory || undefined,
     from,
@@ -426,7 +425,6 @@ $effect(() => {
 const labels = {
   work: 'Make the work item',
   run: 'Start the run',
-  branch: 'Make the branch',
   note: 'Go on to the note',
 }
 const wrote = {
@@ -494,18 +492,12 @@ const wrote = {
         <input type="radio" name="next-make" checked={make === 'note'} onchange={() => wish({ make: 'note' })} />
         A note of a product
       </label>
-      {#if hasCopy}
-        <label>
-          <input type="radio" name="next-make" checked={make === 'branch'} onchange={() => wish({ make: 'branch' })} />
-          Only a branch
-        </label>
-      {/if}
     </fieldset>
 
     {#if !first}
       <p class="quiet">{failed ? visibly(failed) : 'Loading…'}</p>
     {:else}
-      <label for="next-title">{make === 'branch' ? 'Name' : 'Title'}</label>
+      <label for="next-title">Title</label>
       <input
         id="next-title"
         value={title}
@@ -513,76 +505,70 @@ const wrote = {
         readonly={phase === 'sending'}
         oninput={(event) => wish({ title: event.currentTarget.value })}
       />
-      {#if make === 'branch'}
-        <p class="small quiet">The branch is named after it, under <code>flab/</code>.</p>
-      {:else}
-        <label for="next-text">Text</label>
-        <p id="next-wrote" class={['small', form.wrote === 'engine' ? 'attention' : 'quiet']}>
-          {make === 'note' && form.wrote === 'flab' ? 'This is the engine’s last answer.' : wrote[form.wrote]}
-        </p>
-        <textarea
-          id="next-text"
-          {@attach grow}
-          rows="3"
-          value={text}
-          readonly={phase === 'sending'}
-          aria-describedby="next-wrote"
-          oninput={(event) => wish({ text: event.currentTarget.value, wrote: 'person' })}
-        ></textarea>
-        {#if form.offered !== undefined}
-          <section class="offer" aria-labelledby="next-offer" bind:this={offer}>
-            <p id="next-offer"><strong>The engine wrote a text too.</strong> Which one stays?</p>
-            <pre>{form.offered}</pre>
-            <div class="row">
-              <button disabled={phase === 'sending'} onclick={() => set({ offered: undefined })}>
-                Keep mine
-              </button>
-              <button
-                aria-disabled={!engines.ready || phase !== 'writing'}
-                onclick={(event) =>
-                  phase === 'writing' &&
-                  engines.allows(event) &&
-                  wish({ text: form.offered, wrote: 'engine', offered: undefined })}
-              >
-                Use the engine’s
-              </button>
-            </div>
-          </section>
-        {/if}
-        <div class="row" bind:this={engine}>
-          <button
-            aria-disabled={!writes.ready || asking || !!asked || phase !== 'writing'}
-            onclick={askEngine}
-          >
-            Let the engine write it
-          </button>
-          <span class="small quiet">
-            {#if asked}
-              {answerState === 'waiting'
-                ? 'Your request waits for the end of the engine’s turn.'
-                : 'The engine writes. You can go on here meanwhile.'}
-            {:else}
-              Sends a message in this conversation.
-            {/if}
-          </span>
-        </div>
-        {#if summaryProblem}<p class="problem" role="alert">{summaryProblem}</p>{/if}
+      <label for="next-text">Text</label>
+      <p id="next-wrote" class={['small', form.wrote === 'engine' ? 'attention' : 'quiet']}>
+        {make === 'note' && form.wrote === 'flab' ? 'This is the engine’s last answer.' : wrote[form.wrote]}
+      </p>
+      <textarea
+        id="next-text"
+        {@attach grow}
+        rows="3"
+        value={text}
+        readonly={phase === 'sending'}
+        aria-describedby="next-wrote"
+        oninput={(event) => wish({ text: event.currentTarget.value, wrote: 'person' })}
+      ></textarea>
+      {#if form.offered !== undefined}
+        <section class="offer" aria-labelledby="next-offer" bind:this={offer}>
+          <p id="next-offer"><strong>The engine wrote a text too.</strong> Which one stays?</p>
+          <pre>{form.offered}</pre>
+          <div class="row">
+            <button disabled={phase === 'sending'} onclick={() => set({ offered: undefined })}>
+              Keep mine
+            </button>
+            <button
+              aria-disabled={!engines.ready || phase !== 'writing'}
+              onclick={(event) =>
+                phase === 'writing' &&
+                engines.allows(event) &&
+                wish({ text: form.offered, wrote: 'engine', offered: undefined })}
+            >
+              Use the engine’s
+            </button>
+          </div>
+        </section>
       {/if}
-
-      {#if make !== 'branch'}
-        <label for="next-product">Product</label>
-        <select
-          id="next-product"
-          disabled={phase === 'sending'}
-          value={productName}
-          onchange={(event) => wish({ product: event.currentTarget.value, factory: undefined, notes: undefined })}
+      <div class="row" bind:this={engine}>
+        <button
+          aria-disabled={!writes.ready || asking || !!asked || phase !== 'writing'}
+          onclick={askEngine}
         >
-          <option value="">{make === 'run' ? 'Choose one' : 'None'}</option>
-          {#each products as one (one.name)}
-            <option value={one.name}>{visibly(one.name)}</option>
-          {/each}
-        </select>
-      {/if}
+          Let the engine write it
+        </button>
+        <span class="small quiet">
+          {#if asked}
+            {answerState === 'waiting'
+              ? 'Your request waits for the end of the engine’s turn.'
+              : 'The engine writes. You can go on here meanwhile.'}
+          {:else}
+            Sends a message in this conversation.
+          {/if}
+        </span>
+      </div>
+      {#if summaryProblem}<p class="problem" role="alert">{summaryProblem}</p>{/if}
+
+      <label for="next-product">Product</label>
+      <select
+        id="next-product"
+        disabled={phase === 'sending'}
+        value={productName}
+        onchange={(event) => wish({ product: event.currentTarget.value, factory: undefined, notes: undefined })}
+      >
+        <option value="">{make === 'run' ? 'Choose one' : 'None'}</option>
+        {#each products as one (one.name)}
+          <option value={one.name}>{visibly(one.name)}</option>
+        {/each}
+      </select>
 
       {#if make === 'note'}
         <p class="small quiet">
@@ -663,7 +649,7 @@ const wrote = {
         {:else if copy}
           <section class="copy" aria-label="What the branch gets">
             <p>
-              {make === 'run' ? 'Flab first makes a branch' : 'A branch'} under <code>flab/</code> in
+              Flab first makes a branch under <code>flab/</code> in
               your repository, on top of <code>{short(copy.start)}</code>, the commit that the copy was
               made from. It is one commit with these files. Your files and your checkout stay as they are.
             </p>
@@ -701,7 +687,7 @@ const wrote = {
             {#if copy.uncommitted}
               <p class="problem">No branch can be made yet: {visibly(copy.uncommitted)}</p>
             {/if}
-            {#if make === 'run' && left.length}
+            {#if left.length}
               <p><strong>Also stays behind</strong> <span class="small quiet">not committed in your folder, and not in the copy</span></p>
               <ul class="files">
                 {#each left as file, at (at)}

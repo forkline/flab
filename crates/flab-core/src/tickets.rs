@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use flab_factory::is_unseen;
 use jiff::{SignedDuration, Timestamp};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -641,23 +642,19 @@ fn all_clean(value: Value) -> Value {
     }
 }
 
-/// Replaces what a terminal or a page could obey: control characters, and those that turn the
-/// direction of a text. `has_lines` keeps line breaks and tabs.
+/// Replaces what a terminal or a page could obey, and what nobody sees but an agent would read:
+/// control characters, those that turn the direction of a text, and those that draw nothing.
+/// `has_lines` keeps line breaks and tabs.
 pub fn clean(text: &str, has_lines: bool) -> String {
+    // It only says that the one before it is drawn as a picture, as in "❤️".
+    let text = text.replace('\u{fe0f}', "");
     let text = if has_lines {
         text.replace("\r\n", "\n")
     } else {
-        text.to_owned()
+        text
     };
-    let obeys = |c: char| {
-        if has_lines && matches!(c, '\n' | '\t') {
-            return false;
-        }
-        c.is_control()
-            || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}'
-                | '\u{2066}'..='\u{2069}' | '\u{feff}')
-    };
-    text.replace(obeys, "\u{fffd}")
+    let is_line = |c: char| has_lines && matches!(c, '\n' | '\t');
+    text.replace(|c| !is_line(c) && is_unseen(c), "\u{fffd}")
 }
 
 pub(crate) fn cut(text: &str, most: usize) -> String {
@@ -836,6 +833,15 @@ mod tests {
         assert_eq!(ticket.data["more"]["x"]["y"][0], "\u{fffd}1m");
         assert_eq!(printed.notes, ["\u{fffd}]0;x"]);
         assert_eq!(printed.trouble.unwrap().todo, "a\u{fffd}b");
+    }
+
+    #[test]
+    fn what_nobody_sees_reaches_no_agent() {
+        // Letters that draw nothing, which an agent would read.
+        let hidden = "ok\u{e0068}\u{e0069}\u{200b}\u{2060}\u{3164}\u{fe01}";
+        let marks = "\u{fffd}".repeat(6);
+        assert_eq!(clean(hidden, true), format!("ok{marks}"));
+        assert_eq!(clean("\u{2764}\u{fe0f} a\tb\n", true), "\u{2764} a\tb\n");
     }
 
     #[test]

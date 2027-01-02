@@ -1102,6 +1102,11 @@ async function workOnFor(conversation: Ref) {
   target?.dispatchEvent(new Event('flab:work-on', { bubbles: true }))
 }
 
+async function commitFor(conversation: Ref) {
+  const target = await showTalk(conversation)
+  target?.dispatchEvent(new Event('flab:commit', { bubbles: true }))
+}
+
 /** The person wants to look at a repository, and there is no product yet. */
 let lookLater = $state(false)
 
@@ -1784,6 +1789,12 @@ const commands = $derived<Command[]>([
           label: 'Put this conversation on a work item',
           group: 'Conversation',
           run: () => workOnFor(talkInFront),
+        },
+        {
+          label: 'Commit, push or open a pull request',
+          group: 'Conversation',
+          words: 'git branch github checks',
+          run: () => commitFor(talkInFront),
         },
         {
           label: 'Show or hide the terminal',

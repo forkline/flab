@@ -75,6 +75,8 @@ import { bringTo, isIn, mayStop } from './talk/keyboard.ts'
 import Listed from './talk/Listed.svelte'
 import type { Making } from './talk/making.ts'
 import OpenFolder from './talk/OpenFolder.svelte'
+import OutwardButton from './talk/OutwardButton.svelte'
+import { outwardOf } from './talk/outward.svelte.ts'
 import Popped from './talk/Popped.svelte'
 import Strip from './talk/Strip.svelte'
 import type { TalkServices } from './talk/services.ts'
@@ -281,7 +283,7 @@ const others = $derived(
 let about = $state.raw<TalkAbout>()
 const isTalk = $derived(!!tool.talks && onTalk !== undefined)
 /** Asks that part for one of its forms. */
-const ask = (what: 'next' | 'work-on' | 'find' | 'about' | 'rename', detail?: string) =>
+const ask = (what: 'next' | 'commit' | 'work-on' | 'find' | 'about' | 'rename', detail?: string) =>
   panel?.querySelector('.strip')?.dispatchEvent(new CustomEvent(`flab:${what}`, { detail }))
 /** There the shell shows it, and so do its panels. */
 const isHere = $derived(!conversation || !isThere(conversation))
@@ -296,6 +298,12 @@ $effect(() => {
 /** The same there: a shell is for no code that nobody has read. */
 const terminals = $derived(
   isTalk && talked && !preview ? terminalsOf(services.api.talks, talked) : undefined,
+)
+/** And so is a press that commits or pushes. */
+const outward = $derived(
+  isTalk && talked && !preview && about?.changes !== undefined
+    ? outwardOf(services.api.talks, talked)
+    : undefined,
 )
 /** After the terminal, the person goes on with their message. */
 function toMessage() {
@@ -656,6 +664,11 @@ function togglePins() {
         {isPinned ? 'Pinned' : isPartly ? 'Pin the rest' : 'Pin'}
       </button>
     {/if}
+    {#if outward && about?.changes !== undefined}
+      {#key outward}
+        <OutwardButton {outward} sign={about.changes} onPress={() => ask('commit')} />
+      {/key}
+    {/if}
     {#if folder && talked}
       <OpenFolder id="slot-{id}-editor" conversation={talked} {folder} {yours} />
     {/if}
@@ -683,6 +696,9 @@ function togglePins() {
               >
             {/snippet}
             {#if conversation}
+              {#if outward && !outward.isNone}
+                {@render row('Commit, push, pull request…', () => ask('commit'))}
+              {/if}
               {#if about?.canGoOn}{@render row('Next step…', () => ask('next'))}{/if}
               {#if about?.isOpen}
                 {@render row(

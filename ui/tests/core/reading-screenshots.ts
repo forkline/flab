@@ -86,7 +86,7 @@ const turns: Turns = [
     ...look(20, ['src/refund.rs', 'src/money.rs', 'src/line.rs', 'tests/refund.rs']),
     question,
     'answered',
-    ...look(30, ['src/currency.rs', 'src/receipt.rs', 'src/print.rs', 'docs/refunds.md']),
+    ...look(30, ['src/currency.rs', 'src/receipt.rs', 'src/print.rs', 'notes/refunds.md']),
     { say: 'Now I change it, and run the tests.' },
     ...look(40, ['Cargo.toml', 'src/lib.rs', 'src/main.rs', 'src/error.rs']),
     ran('50', 'cargo test refund', 'test server ... FAILED\n14 passed; 1 failed\n', 101),
