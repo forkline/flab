@@ -23,11 +23,13 @@ import {
   type Lives,
 } from '@forkline/flab-tool/answer'
 import type { arrivals } from './arriving.ts'
+import { isCode, showCode } from './code.ts'
 import { button, make, setText } from './make.ts'
 import { picturesOf } from './pictures.ts'
 import type { replies } from './replies.ts'
 import {
   agentStates,
+  answersOf,
   marks,
   nameOf,
   noteOf,
@@ -86,8 +88,9 @@ export function draw(first: Entry, uses: Uses): Drawn {
     case 'tool':
       return toolCall(first, uses)
     case 'permission':
-    case 'form':
       return request(first, uses)
+    case 'form':
+      return form(first, uses)
     case 'agent':
       return agent(first, uses)
     case 'report':
@@ -127,7 +130,9 @@ function said(first: Entry, { open, view, picture, signal, elsewhere, asking, li
   }
   // Only what an agent answers is ever drawn, not what a person wrote.
   if (first.type === 'answer') {
-    options.onCode = (code, shown) => answerCode(code, answer, shown)
+    options.onCode = (code, shown) =>
+      answerCode(code, answer, isCode(shown) ? undefined : shown) ?? showCode(code, shown)
+    options.drawCode = (source, language) => showCode({ source, language })
   }
 
   function write() {
@@ -466,6 +471,49 @@ function request(_: Entry, uses: Uses): Drawn {
       else keep.remove()
     },
     add() {},
+  }
+}
+
+/**
+ * What an agent asked with its own words, and the answer behind it. One line for each question, at
+ * the place where it was asked. While it is open, Flab asks it below.
+ */
+function form(first: Entry, uses: Uses): Drawn {
+  const asked = request(first, uses)
+  const { element } = asked
+  const centred = [...element.childNodes]
+  return {
+    ...asked,
+    show(entry) {
+      if (entry.type !== 'form') return
+      const lines = answersOf(entry)
+      element.classList.toggle('answered', lines.length > 0)
+      if (lines.length === 0) {
+        element.replaceChildren(...centred)
+        asked.show(entry)
+        return
+      }
+      const by = nameOf(entry.by)
+      const state = `${requestState(entry)}:`
+      element.classList.remove('open')
+      element.setAttribute(
+        'aria-label',
+        [state, ...lines.map(({ question, answer }) => `${question} ${answer}`)].join(' '),
+      )
+      element.replaceChildren(
+        ...lines.map(({ question, answer, isNone }) => {
+          const line = make('p')
+          line.append(
+            make('span', 'quiet', question),
+            ' ',
+            make('bdi', isNone ? 'quiet' : 'reply', answer),
+          )
+          return line
+        }),
+      )
+      // Somebody else than the person can answer in their place.
+      if (by !== 'You') element.append(make('p', 'small quiet', `${by} answered this.`))
+    },
   }
 }
 
