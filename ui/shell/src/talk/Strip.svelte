@@ -2964,10 +2964,21 @@ $effect(() => {
   }
 
   /* What a preview would do is a question too. Where a phone is short, its buttons need the room of
-     the engine’s line. */
+     a line of the field. The mode stays, beside what sends, and the model and what can be added
+     come back with the room. */
   @media (width < 760px) and (height < 640px) {
-    .strip:has(:global(.content .over:not(.empty) > .would)) .row :global(.chooser) {
-      display: none;
+    .strip:has(:global(.content .over:not(.empty) > .would)) .row {
+      /* It takes what the buttons leave, so that it never begins a line of its own. */
+      & .choosing {
+        flex: 1 1 0;
+        justify-content: flex-end;
+        order: 0;
+        margin-left: 0;
+      }
+
+      & :global(:is(.chooser, .adds, .space)) {
+        display: none;
+      }
     }
   }
 
