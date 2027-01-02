@@ -2178,6 +2178,7 @@ $effect(() => {
             refuses={guard.refuses}
             onRemove={remove}
             {onGo}
+            onPage={(page) => services.showOnPage(page)}
           />
           <PicturesAlong {pictures} {removes} refuses={guard.refuses} />
         </div>

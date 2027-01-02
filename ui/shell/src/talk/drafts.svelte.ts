@@ -5,6 +5,7 @@
 
 import type { Ref } from '@forkline/flab-tool'
 import { SvelteSet } from 'svelte/reactivity'
+import type { OnPage } from '../point/spot.ts'
 import { isPictureKept, type KeptPicture, mostPictures, nameOf } from './kept-pictures.ts'
 import type { Card } from './source.ts'
 import { elsewhere } from './there.ts'
@@ -24,6 +25,8 @@ export interface WaitingCard extends Card {
   from?: string
   /** The entry of this conversation that it is from. */
   at?: number
+  /** The place in the page of a server on this computer that it is on. */
+  page?: OnPage
 }
 
 export interface Draft {

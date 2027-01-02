@@ -85,6 +85,7 @@ import { type NoteWish, noteForm, writeNote } from './notes.svelte.ts'
 import { openedFolder, readFolder, type Wanted } from './opened-folder.svelte.ts'
 import PanelMenu, { type Act, type Thing } from './PanelMenu.svelte'
 import { newPanelPlace, panelFrom, seedPanel } from './panel-seed.ts'
+import type { OnPage } from './point/spot.ts'
 import { openWindow } from './press.ts'
 import { isActivated } from './preview-keyboard.ts'
 import { requestIn } from './rights.ts'
@@ -1425,6 +1426,18 @@ async function showLocal(address: string, by: number) {
   const panel = document.getElementById(`slot-${id}`)
   panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   panel?.focus({ preventScroll: true })
+}
+
+/** A place in such a page that a comment at the field is on. */
+async function showOnPage(mark: OnPage) {
+  const board = rooms.find(({ workspace }) => workspace.id === current)?.board
+  const talking = board?.talking()
+  if (!board || !talking || inApp || !api.localPage || !isLocal(new URL(mark.address))) return
+  const open = board.slots.find(({ web }) => web === mark.address)
+  if (open) views.get(current)?.show(open.id)
+  else await showLocal(mark.address, talking.id)
+  const slot = board.slots.find(({ web }) => web === mark.address)
+  if (slot) slot.mark = mark
 }
 
 const hasTools = (id: WorkspaceId) =>
@@ -2942,6 +2955,7 @@ async function commentFor(
   tool: Tool,
   target: Ref,
   { key = '', title = '', text = '', comment, at }: ActionValues = {},
+  page?: OnPage,
 ): Promise<ActionResult> {
   const refused = (reason: string): ActionResult => ({ result: 'refused', reason })
   const isOpen = [...talk.open.values()].some((ref) => ref && isSameRef(ref, target))
@@ -2955,6 +2969,7 @@ async function commentFor(
     text: String(text),
     ...(comment !== undefined && { comment: String(comment).trim() }),
     ...(typeof at === 'number' && Number.isSafeInteger(at) && at >= 0 && { at }),
+    ...(page && { page }),
   }
   if (!words.key || words.key.length > 500) return refused('Its “key” has to have 1 to 500 signs.')
   const isPassage = words.comment === undefined
@@ -3055,6 +3070,14 @@ const talk: Services['talk'] = {
     location.hash = placeOfMade(talk, tool, hasTools(current) ? current : '')
   },
   show: (thing) => void openThing(thing),
+  async commentOnPage(talk, mark, page) {
+    const board = rooms.find(({ workspace }) => workspace.id === current)?.board
+    const tool = board?.slots.find(({ web }) => web !== undefined)?.tool
+    if (!tool) return
+    const done = await commentFor(tool, talk, { ...mark }, page)
+    return 'reason' in done ? done.reason : undefined
+  },
+  showOnPage: (page) => void showOnPage(page),
 }
 const goalCards = untrack(() => createGoalCards(api, talk.drafts, (why) => (said = why)))
 const notesCard = untrack(() => createNotesCard(api, talk.drafts, (why) => (said = why)))

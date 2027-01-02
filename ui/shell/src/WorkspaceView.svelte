@@ -20,6 +20,8 @@ import Overlay from './Overlay.svelte'
 import type { Act } from './PanelMenu.svelte'
 import type { Wired } from './Preview.svelte'
 import ProblemList from './ProblemList.svelte'
+import type { Comments } from './point/marks.ts'
+import { pointing } from './point/spot.ts'
 import { openRecovery } from './recovery.ts'
 import Slot, { heightKeyOf, type Services } from './Slot.svelte'
 import type { Adds } from './shared.ts'
@@ -629,6 +631,17 @@ async function bringBack(id: number) {
   document.getElementById(`slot-${id}`)?.focus({ preventScroll: true })
 }
 
+/** The page of a server on this computer is beside a conversation, and what one writes on it goes there. */
+function commentsOnPage(): Comments | undefined {
+  const talking = board.talking()
+  const talk = talking && board.talk(talking)
+  if (!talk) return
+  return {
+    waiting: services.talk.drafts.commentsOf(talk.id, pointing),
+    add: (mark, page) => services.talk.commentOnPage(talk, mark, page),
+  }
+}
+
 /**
  * A panel that was opened from another one gives the person back to that one. Otherwise the
  * keyboard goes to one that is seen, and never gets lost: to what is in front in its place, then to
@@ -929,6 +942,9 @@ $effect(() => {
               id={slot.id}
               address={slot.web}
               api={services.api}
+              comments={commentsOnPage()}
+              mark={slot.mark}
+              onMarked={() => (slot.mark = undefined)}
               {flows}
               onSettled={() => settle(slot.id)}
               onGreedy={() => (slot.returns = false)}
