@@ -15,7 +15,7 @@ use super::form;
 use super::pictures::{
     MOST_BYTES_IN_A_CONVERSATION, MOST_IN_A_CONVERSATION, MOST_IN_A_MESSAGE, Picture, megabytes,
 };
-use super::said::{Card, Choice, Conversation, Place, SAID, Said, ShownMode, Tail, What};
+use super::said::{Card, Choice, Conversation, Fork, Place, SAID, Said, ShownMode, Tail, What};
 use super::same::{Covers, Same};
 use super::shows::Shows;
 use super::started::{Started, Starts};
@@ -26,10 +26,11 @@ use crate::Preparation;
 use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
 use crate::asker::{Asker, Who};
 use crate::engine;
+use crate::git::trees::Left;
 use crate::harness::opencode::is_placeholder_title;
 use crate::harness::{self, Description, ListCalls};
 use crate::models::{self, LONGEST_DESCRIPTION, fits, shown};
-use crate::record::{self, Cost, Event, Joined, Mode, Moment, Opened, Tokens, TreeMoment};
+use crate::record::{self, Cost, Event, Going, Joined, Mode, Moment, Opened, Tokens, TreeMoment};
 use crate::run::Branch;
 use crate::{Error, Result};
 
@@ -177,6 +178,16 @@ pub struct Report {
     /// Somebody asked for this. Nothing works on it any more.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub closing: Option<Closing>,
+    /// Each time that somebody went back or undid that, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub backs: Vec<Went>,
+    /// The conversation that this one went on from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aside_of: Option<AsideOf>,
+    /// What going back and going on aside didn't do, for a conversation where one of them
+    /// happened.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub limits: Vec<&'static str>,
 }
 
 /// What became of a message.
@@ -339,7 +350,98 @@ struct Turn {
     failed: Option<String>,
     /// The person ended it with "Stop".
     stopped: bool,
+    /// The session of the engine that its message went into.
+    session: Option<String>,
+    /// The engine's name for the last of what that session had when it ended.
+    point: Option<String>,
+    /// Going back left it behind.
+    left: bool,
 }
+
+/// One time that somebody went back, or undid that.
+#[derive(Debug, Clone)]
+struct Gone {
+    said: String,
+    /// Missing if nothing was changed, because it failed before that.
+    going: Option<Box<Going>>,
+    /// The files that stayed as they were, or why it failed. Missing while it goes on.
+    end: Option<std::result::Result<Vec<Left>, String>>,
+    /// The turns that it left behind, by their index.
+    left_turns: Vec<usize>,
+    /// How many turns there were then.
+    turns_then: usize,
+    /// What the conversation went on with before.
+    session: Option<String>,
+    fork: Option<Fork>,
+    undone: bool,
+}
+
+/// A time that somebody went back, or undid that, as a page shows it. See
+/// `docs/decisions/0061-a-conversation.md#going-back-and-going-on-aside`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Went {
+    /// The line that asked for it.
+    pub id: String,
+    /// The message before which it goes on. Missing for an undo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    /// The one that it undid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub undoes: Option<String>,
+    pub state: WentState,
+    /// Why nothing came of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+    /// The files that stayed as they were, and why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<Left>,
+    /// The files that had changed while no turn ran, and changed back too. Undo brings those
+    /// changes back.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<String>,
+    /// Somebody undid it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub undone: bool,
+    /// It can be undone now.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub can_undo: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WentState {
+    Going,
+    Done,
+    Failed,
+}
+
+/// The conversation that this one went on from.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AsideOf {
+    pub conversation: String,
+    /// The message before which it left off. Missing if it went on from where that one was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    /// How many turns of that one it has the history of.
+    pub turns: u32,
+    /// Its files and the history are there.
+    pub ready: bool,
+    /// Why they aren't. It is tried again with the next message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+    /// The files that it doesn't have as they were there, and why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<Left>,
+}
+
+/// What going back and going on aside don't do, in words for a person.
+pub const LIMITS: [&str; 4] = [
+    "Ignored files, files over 5 MB and files with private names aren't kept by Flab. They stay as \
+     they are.",
+    "Commits and what is staged in Git stay as they are.",
+    "Only files go back. What was run, and what was done elsewhere, stays done.",
+    "After \"Remove the copy\" there is nothing to go back to.",
+];
 
 /// A message that the runner tried to add to a turn.
 #[derive(Debug, Clone)]
@@ -493,6 +595,21 @@ pub struct Talk {
     opened: Option<Opened>,
     /// The title that the engine gave the session of the main agent.
     named: Option<String>,
+    /// Each time that somebody went back or undid that, in the order in which it began.
+    gone: Vec<Gone>,
+    /// The copy that the engine makes when it opens the next session.
+    fork: Option<Fork>,
+    /// The session is a copy that has history, also before a message of its own.
+    copied: bool,
+    /// A copy that was opened and in which no turn has ended. An engine may not have kept it.
+    unproven: Option<String>,
+    /// The files of the conversation that went on aside are there.
+    brought: bool,
+    /// Its engine's session is copied.
+    forked: bool,
+    brought_left: Vec<Left>,
+    /// Why that failed, and how much was said then.
+    aside_failed: Option<(usize, String)>,
     /// The latest choice of a mode that the engine took.
     mode_from: Option<String>,
     runs_on: RunsOn,
@@ -701,6 +818,13 @@ impl Watch {
 }
 
 impl Talk {
+    /// Claude Code copies its history when it opens a session, so that is still to come.
+    fn begins_as_a_copy(&mut self) {
+        let from = self.about.from.as_ref();
+        let claude = from.filter(|from| from.harness.as_deref() == Some("claude"));
+        self.fork = claude.and_then(|from| from.history.clone());
+    }
+
     pub fn load(dir: &Path) -> Result<Self> {
         let about = Conversation::load(dir)?;
         let mut talk = Self {
@@ -743,6 +867,14 @@ impl Talk {
             mode_from: None,
             opened: None,
             named: None,
+            gone: Vec::new(),
+            fork: None,
+            copied: false,
+            unproven: None,
+            brought: false,
+            forked: false,
+            brought_left: Vec::new(),
+            aside_failed: None,
             runs_on: RunsOn::default(),
             commands: Vec::new(),
             command_descriptions: BTreeMap::new(),
@@ -762,6 +894,7 @@ impl Talk {
             starts: Starts::default(),
             unread: 0,
         };
+        talk.begins_as_a_copy();
         talk.read()?;
         Ok(talk)
     }
@@ -913,6 +1046,11 @@ impl Talk {
             }
             Event::SessionOpened { session } => {
                 self.agents.open(&session);
+                if self.fork.is_some()
+                    && let Some(unproven) = self.unproven.replace(session.clone())
+                {
+                    self.sessions.retain(|one| *one != unproven);
+                }
                 if !self.sessions.contains(&session) {
                     self.sessions.push(session.clone());
                 }
@@ -927,6 +1065,52 @@ impl Talk {
                 self.lost = None;
             }
             Event::SessionDescribed { harness } => self.harness = harness,
+            Event::SessionForked { session, .. } => {
+                self.sessions.push(session.clone());
+                self.session = Some(session);
+                (self.fork, self.copied, self.forked) = (None, true, true);
+            }
+            Event::BackStarting(going) => {
+                if let Some(session) = &going.session
+                    && !self.sessions.contains(session)
+                {
+                    self.sessions.push(session.clone());
+                }
+                let gone = Gone {
+                    said: going.said.clone(),
+                    going: Some(going),
+                    end: None,
+                    left_turns: Vec::new(),
+                    turns_then: self.turns.len(),
+                    session: self.session.clone(),
+                    fork: self.fork.clone(),
+                    undone: false,
+                };
+                self.gone.push(gone);
+            }
+            Event::BackDone { said, left, .. } => self.went_back(&said, left),
+            Event::BackFailed { said, reason } => {
+                if let Some(gone) = self.gone.iter_mut().find(|gone| gone.said == said) {
+                    gone.end = Some(Err(reason));
+                } else {
+                    self.gone.push(Gone {
+                        said,
+                        going: None,
+                        end: Some(Err(reason)),
+                        left_turns: Vec::new(),
+                        turns_then: self.turns.len(),
+                        session: None,
+                        fork: None,
+                        undone: false,
+                    });
+                }
+            }
+            Event::AsideBrought { left } => {
+                self.brought = true;
+                self.brought_left = left;
+                self.aside_failed = None;
+            }
+            Event::AsideFailed { reason, lines } => self.aside_failed = Some((lines, reason)),
             Event::SessionLost { reason, .. } => {
                 self.usage.context = None;
                 self.tasks = Tasks::default();
@@ -973,6 +1157,9 @@ impl Talk {
                     edits: BTreeMap::new(),
                     failed: None,
                     stopped: false,
+                    session: self.session.clone(),
+                    point: None,
+                    left: false,
                 });
             }
             Event::MessageAdding { message, turn } => {
@@ -996,6 +1183,11 @@ impl Talk {
                 params,
                 replay: false,
             } => {
+                if let Some(point) = params["update"]["_meta"]["flab/point"].as_str()
+                    && let Some(turn) = self.turns.last_mut()
+                {
+                    turn.point = Some(point.to_owned());
+                }
                 let speaker = self.agents.hear(at, &method, &params);
                 match &speaker {
                     Speaker::Main => self.starts.hear(MAIN, &params["update"]),
@@ -1128,6 +1320,7 @@ impl Talk {
                 }
                 // The runner always waits then, and says so with the next event.
                 self.settling = self.agents.helped();
+                self.prove();
             }
             Event::AgentsWaiting { unasked } => {
                 self.unasked = unasked;
@@ -1149,6 +1342,9 @@ impl Talk {
                 unsent,
             } => {
                 self.lose_at(&reason, Some(at));
+                if self.turns.last().is_some_and(|turn| turn.heard) {
+                    self.prove();
+                }
                 if turn == self.turn()
                     && let Some(turn) = self.turns.last_mut()
                 {
@@ -1216,6 +1412,297 @@ impl Talk {
         if new_runner {
             (self.heard, self.heard_line) = (at, self.recorded);
         }
+    }
+
+    /// A copy in which a turn came so far is one that the engine keeps.
+    fn prove(&mut self) {
+        if self.fork.is_some() && self.session.is_some() {
+            (self.fork, self.unproven, self.copied) = (None, None, true);
+        }
+    }
+
+    /// The files are back, and the conversation goes on with another session.
+    fn went_back(&mut self, said: &str, left: Vec<Left>) {
+        let Some(at) = self.gone.iter().position(|gone| gone.said == said) else {
+            return;
+        };
+        let Some(going) = self.gone[at].going.clone() else {
+            return;
+        };
+        self.gone[at].end = Some(Ok(left));
+        if let Some(first) = going.turn {
+            let turns = self.turns.iter_mut().enumerate();
+            let left = turns.filter(|(number, turn)| *number + 1 >= first as usize && !turn.left);
+            self.gone[at].left_turns = left
+                .map(|(number, turn)| {
+                    turn.left = true;
+                    number
+                })
+                .collect();
+            self.gone[at].turns_then = self.turns.len();
+        } else {
+            let undone = self.said().find_map(|one| match &one.what {
+                What::Undo { back } if one.id == said => Some(back.clone()),
+                _ => None,
+            });
+            let all = self.gone.iter_mut();
+            if let Some(gone) = all
+                .into_iter()
+                .find(|gone| Some(&gone.said) == undone.as_ref())
+            {
+                gone.undone = true;
+                for number in &gone.left_turns {
+                    if let Some(turn) = self.turns.get_mut(*number) {
+                        turn.left = false;
+                    }
+                }
+            }
+        }
+        self.session = going.session;
+        self.fork = going.fork;
+        self.copied = self.session.is_some();
+        self.unproven = None;
+        self.turns_before_session = 0;
+        self.usage.context = None;
+        self.context_is_new = false;
+        self.tasks = Tasks::default();
+        self.list_calls.clear();
+        (self.lost, self.held, self.interrupted) = (None, None, None);
+        self.lacks_tree = false;
+        self.words.clear();
+    }
+
+    /// The first line that asks to go back or to undo that, and that nothing came of yet.
+    pub fn next_back(&self) -> Option<&Said> {
+        if self.closing().is_some() {
+            return None;
+        }
+        self.said().find(|said| {
+            let asks = matches!(said.what, What::Back { .. } | What::Undo { .. });
+            let mut gone = self.gone.iter();
+            asks && !gone.any(|gone| gone.said == said.id && gone.end.is_some())
+        })
+    }
+
+    /// What was already decided for such a line, if the runner stopped in the middle.
+    pub(super) fn going(&self, said: &str) -> Option<&Going> {
+        let mut gone = self.gone.iter();
+        gone.find(|gone| gone.said == said && gone.end.is_none())
+            .and_then(|gone| gone.going.as_deref())
+    }
+
+    /// What was decided when somebody went back as `back` says, and what the conversation went on
+    /// with before.
+    pub(super) fn before_going(&self, back: &str) -> Option<(&Going, Option<&str>, Option<&Fork>)> {
+        let gone = self.gone.iter().find(|gone| gone.said == back)?;
+        let going = gone.going.as_deref()?;
+        Some((going, gone.session.as_deref(), gone.fork.as_ref()))
+    }
+
+    /// The number of the turn that began with this message, if nothing left it behind.
+    pub(super) fn turn_of(&self, message: &str) -> Option<u32> {
+        let mut turns = self.turns.iter();
+        let at = turns.position(|turn| turn.message == message && !turn.left)?;
+        u32::try_from(at + 1).ok()
+    }
+
+    /// The turn that a person means who names a message to go on from.
+    pub(super) fn target(&self, message: &str) -> Result<u32> {
+        let refuse = |why: &str| Err(Error::Refused(why.to_owned()));
+        if let Some(turn) = self.turn_of(message) {
+            return Ok(turn);
+        }
+        let mut added = self.added.iter();
+        if added.any(|one| one.message == message && one.is_out()) {
+            refuse("this message went into the turn of an earlier one. Take that one instead")
+        } else if self.turns.iter().any(|turn| turn.message == message) {
+            refuse("going back left this message behind already. Undo that first")
+        } else {
+            Err(Error::Invalid(format!("no message {message} was sent")))
+        }
+    }
+
+    /// The message that began a turn.
+    pub(super) fn message_of(&self, turn: u32) -> Option<&str> {
+        let turn = self.turns.get((turn as usize).wrapping_sub(1));
+        turn.map(|turn| turn.message.as_str())
+    }
+
+    /// How many turns before this one nothing left behind.
+    pub(super) fn kept_before(&self, turn: Option<u32>) -> u32 {
+        let all = turn.map_or(self.turns.len(), |turn| (turn as usize).saturating_sub(1));
+        let kept = self.turns.iter().take(all).filter(|turn| !turn.left);
+        u32::try_from(kept.count()).expect("nobody writes so many")
+    }
+
+    /// `claude` or `opencode`, if it is one of them.
+    pub(super) fn harness_id(&self) -> Option<&str> {
+        let described = self.harness.as_ref().and_then(|one| one.id.as_deref());
+        let from = self.about.from.as_ref();
+        described.or_else(|| from.and_then(|from| from.harness.as_deref()))
+    }
+
+    /// What a copy of the engine's history has that ends before the message of turn `before`, or
+    /// that has all of it. Nothing if there is nothing to copy. Else why it can't be told.
+    pub fn cut(
+        &self,
+        before: Option<u32>,
+        now: Timestamp,
+    ) -> std::result::Result<Option<Fork>, String> {
+        let claude = match self.harness_id() {
+            Some("claude") => true,
+            Some("opencode") => false,
+            _ => return Err("Flab can't copy the history of this engine".to_owned()),
+        };
+        let from = self.about.from.as_ref();
+        let inherited = from.and_then(|from| from.history.clone());
+        let turns = before.map_or(self.turns.len(), |before| {
+            (before as usize).saturating_sub(1)
+        });
+        let mut earlier = self.turns.iter().take(turns).rev();
+        let earlier = earlier.find(|turn| !turn.left);
+        let unnoted = || "Flab didn't note where the engine's history was then".to_owned();
+        let Some(before) = before else {
+            if let Some(fork) = &self.fork {
+                return Ok(Some(fork.clone()));
+            }
+            let Some(session) = self.session() else {
+                return match earlier {
+                    Some(_) => {
+                        Err("the engine has lost the history of this conversation".to_owned())
+                    }
+                    None => Ok(None),
+                };
+            };
+            return Ok(Some(Fork {
+                session: session.to_owned(),
+                at: earlier
+                    .and_then(|turn| turn.point.clone())
+                    .filter(|_| claude),
+                before: Some(now).filter(|_| !claude),
+            }));
+        };
+        let Some(turn) = self.turns.get((before as usize).wrapping_sub(1)) else {
+            return Err(unnoted());
+        };
+        if !claude {
+            let session = turn.session.clone().ok_or_else(unnoted)?;
+            return Ok(Some(Fork {
+                session,
+                at: None,
+                before: Some(turn.at),
+            }));
+        }
+        let at = match earlier {
+            Some(earlier) => earlier.point.clone().ok_or_else(unnoted)?,
+            // Before its first message it has what it began with.
+            None => match inherited {
+                Some(fork) => fork.at.ok_or_else(unnoted)?,
+                None => return Ok(None),
+            },
+        };
+        let session = turn.session.clone().ok_or_else(unnoted)?;
+        Ok(Some(Fork {
+            session,
+            at: Some(at),
+            before: None,
+        }))
+    }
+
+    /// The copy that the engine is to make when it opens the next session.
+    pub(super) fn fork(&self) -> Option<&Fork> {
+        self.fork.as_ref()
+    }
+
+    /// Whether this conversation went on aside and still lacks its files or its history.
+    pub fn lacks_aside(&self) -> bool {
+        let Some(from) = &self.about.from else {
+            return false;
+        };
+        let copies = from.history.is_some() && from.harness.as_deref() == Some("opencode");
+        !self.brought || (copies && !self.forked)
+    }
+
+    /// Whether the runner has to see to that now. After a failure, only once something new is
+    /// said.
+    pub(super) fn aside_is_due(&self) -> bool {
+        let failed = self.aside_failed.as_ref();
+        let waits = failed.is_some_and(|(lines, _)| self.tries_again <= *lines);
+        self.lacks_aside() && !waits && self.closing().is_none()
+    }
+
+    pub(super) fn aside_failed(&self) -> Option<&str> {
+        let (lines, reason) = self.aside_failed.as_ref()?;
+        (self.tries_again <= *lines).then_some(reason)
+    }
+
+    /// Whether the files are there. The engine's history may still have to be copied.
+    pub(super) fn is_brought(&self) -> bool {
+        self.brought
+    }
+
+    /// Whether the one that asks can be undone now.
+    fn can_undo(&self, gone: &Gone) -> bool {
+        let done = |one: &Gone| {
+            let undoes = one.going.as_ref().is_some_and(|going| going.turn.is_none());
+            matches!(one.end, Some(Ok(_))) && !one.undone && !undoes
+        };
+        let latest = self.gone.iter().rev().find(|one| done(one));
+        done(gone)
+            && latest.is_some_and(|latest| latest.said == gone.said)
+            && self.turns.len() == gone.turns_then
+            && self.next_back().is_none()
+    }
+
+    fn backs(&self) -> Vec<Went> {
+        let asked = self.said().filter_map(|said| match &said.what {
+            What::Back { before } => Some((said.id.clone(), Some(before.clone()), None)),
+            What::Undo { back } => Some((said.id.clone(), None, Some(back.clone()))),
+            _ => None,
+        });
+        asked
+            .map(|(id, before, undoes)| {
+                let gone = self.gone.iter().find(|gone| gone.said == id);
+                let end = gone.and_then(|gone| gone.end.as_ref());
+                let state = match end {
+                    None => WentState::Going,
+                    Some(Ok(_)) => WentState::Done,
+                    Some(Err(_)) => WentState::Failed,
+                };
+                let going = gone.and_then(|gone| gone.going.as_ref());
+                Went {
+                    id,
+                    before,
+                    undoes,
+                    state,
+                    failed: end.and_then(|end| end.as_ref().err()).cloned(),
+                    left: end
+                        .and_then(|end| end.as_ref().ok())
+                        .cloned()
+                        .unwrap_or_default(),
+                    also: going
+                        .filter(|_| state == WentState::Done)
+                        .map(|going| going.also.clone())
+                        .unwrap_or_default(),
+                    undone: gone.is_some_and(|gone| gone.undone),
+                    can_undo: gone.is_some_and(|gone| self.can_undo(gone)),
+                }
+            })
+            .collect()
+    }
+
+    fn aside_of(&self) -> Option<AsideOf> {
+        let from = self.about.from.as_ref()?;
+        let mut left = from.left.clone();
+        left.extend(self.brought_left.iter().cloned());
+        Some(AsideOf {
+            conversation: from.conversation.clone(),
+            before: from.before.clone(),
+            turns: from.turns,
+            ready: !self.lacks_aside(),
+            failed: self.aside_failed().map(str::to_owned),
+            left,
+        })
     }
 
     /// A title in ACP's `session_info_update`, where `null` clears it.
@@ -1640,7 +2127,9 @@ impl Talk {
 
     /// The session to go on with. One that never got a message holds nothing worth continuing.
     pub fn session(&self) -> Option<&str> {
-        self.session.as_deref().filter(|_| !self.turns.is_empty())
+        // One that is still to be copied is opened anew.
+        let session = self.session.as_deref().filter(|_| self.fork.is_none());
+        session.filter(|_| self.copied || !self.turns.is_empty())
     }
 
     /// The mode that the engine last said it uses.
@@ -1800,6 +2289,8 @@ impl Talk {
     /// The message to send now, if nothing works.
     pub fn next_message(&self) -> Option<&Said> {
         let open = self.closing().is_none() && self.held().is_none();
+        // What is written meanwhile goes out afterwards.
+        let open = open && self.next_back().is_none() && !self.lacks_aside();
         self.waiting().next().filter(|_| open)
     }
 
@@ -1919,6 +2410,8 @@ impl Talk {
         } else if alive
             && (self.is_busy()
                 || self.preparing
+                || self.next_back().is_some()
+                || self.aside_is_due()
                 || self.adding().next().is_some()
                 || self.next_message().is_some())
         {
@@ -1946,6 +2439,22 @@ impl Talk {
             }
         }
         match what {
+            What::Back { before } => self.check_back(before, alive),
+            What::Undo { back } => {
+                self.check_rewinds(alive)?;
+                let gone = self.gone.iter().find(|gone| gone.said == *back);
+                if gone.is_some_and(|gone| self.can_undo(gone)) {
+                    Ok(())
+                } else {
+                    refuse(
+                        "only the latest going back can be undone, and only before another \
+                         message is sent",
+                    )
+                }
+            }
+            What::Stop { .. } if self.next_back().is_some() || self.aside_is_due() => {
+                refuse("Flab is copying files, which can't be stopped")
+            }
             What::Prepare { .. } => {
                 if self.prepare_failed().is_none() {
                     refuse("nothing waits to be prepared")
@@ -2011,7 +2520,7 @@ impl Talk {
                     refuse("only a private copy can become a branch")
                 } else if !self.has_place {
                     refuse("there is no private copy yet")
-                } else if works || self.next_message().is_some() {
+                } else if works || self.next_message().is_some() || self.next_back().is_some() {
                     refuse("something works or waits, and could change the copy")
                 } else if name.as_ref().is_some_and(|name| name.trim().is_empty()) {
                     invalid("the name is empty")
@@ -2023,6 +2532,8 @@ impl Talk {
                 let works = matches!(self.state(alive), State::Working | State::Asking);
                 if works || (alive && self.next_branch().is_some()) {
                     refuse("something works or waits, so stop it first")
+                } else if *what == (What::RemoveCopy {}) && self.next_back().is_some() {
+                    refuse("going back didn't finish yet")
                 } else if *what == (What::Delete {}) {
                     Ok(())
                 } else if !matches!(self.about.place, Place::Copy { .. }) || !self.has_place {
@@ -2042,6 +2553,47 @@ impl Talk {
                     Ok(())
                 }
             }
+        }
+    }
+
+    /// Whether the files and the engine's history of this conversation can be changed now.
+    fn check_rewinds(&self, alive: bool) -> Result<()> {
+        let refuse = |why: &str| Err(Error::Refused(why.to_owned()));
+        let works = matches!(self.state(alive), State::Working | State::Asking);
+        if matches!(self.about.place, Place::Folder { .. }) {
+            refuse(
+                "this conversation works in your own folder, and Flab changes no file there. Go \
+                 on aside instead, in a private copy",
+            )
+        } else if matches!(self.about.place, Place::Copy { .. })
+            && (!self.has_place || self.unprepared)
+        {
+            refuse("the private copy isn't ready yet")
+        } else if self.lacks_aside() {
+            refuse("the files and the history aren't all there yet")
+        } else if self.next_back().is_some() {
+            refuse("Flab is going back already")
+        } else if works || self.next_branch().is_some() {
+            refuse("something works, so stop it or wait first")
+        } else if self.waiting().next().is_some() {
+            refuse("a message waits to be sent, so take it back first")
+        } else if let Some(harness) = &self.harness
+            && let Err(why) = harness.require(harness::GO_BACK)
+        {
+            refuse(why)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn check_back(&self, before: &str, alive: bool) -> Result<()> {
+        let refuse = |why: &str| Err(Error::Refused(why.to_owned()));
+        self.check_rewinds(alive)?;
+        let turn = self.target(before)?;
+        // The time doesn't matter for a point that is before a message.
+        match self.cut(Some(turn), Timestamp::UNIX_EPOCH) {
+            Ok(_) => Ok(()),
+            Err(why) => refuse(&why),
         }
     }
 
@@ -2392,9 +2944,15 @@ impl Talk {
         }
         let (answered, files) = self.last_answer();
         let state = self.state(alive);
+        let (backs, aside_of) = (self.backs(), self.aside_of());
+        let limits = !backs.is_empty() || aside_of.is_some();
         // Without a message that waits, nothing is held.
-        let held = self.held().filter(|_| self.waiting().next().is_some());
+        let held = self.held().or_else(|| self.aside_failed());
+        let held = held.filter(|_| self.waiting().next().is_some());
         Report {
+            limits: if limits { LIMITS.to_vec() } else { Vec::new() },
+            backs,
+            aside_of,
             since: self.since(state),
             wanted: self.wanted(),
             came: self.came(state),

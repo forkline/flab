@@ -82,6 +82,13 @@ pub struct Entries {
     /// The message whose turn goes on, and when it was sent.
     #[serde(default)]
     turn: Option<(u64, Timestamp)>,
+    /// The entry of the message of each turn.
+    #[serde(default)]
+    messages: Vec<u64>,
+    /// Each time that went back, by its line, with the entry of the first message that it left
+    /// behind.
+    #[serde(default)]
+    backs: Vec<(String, Option<u64>)>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -238,6 +245,42 @@ impl Entries {
                 self.added.clear();
                 let n = self.begin(at, MAIN, entry, out);
                 self.turn = Some((n, at));
+                self.messages.push(n);
+            }
+            Event::BackStarting(going) => {
+                let since = going.turn.and_then(|turn| {
+                    let at = (turn as usize).checked_sub(1)?;
+                    self.messages.get(at).copied()
+                });
+                self.backs.push((going.said, since));
+            }
+            // The entries stay, and the page can show which of them are left behind.
+            Event::BackDone { said: id, left, .. } => {
+                let line = said(&id)?;
+                let undone = line.and_then(|line| match line.what {
+                    What::Undo { back } => Some(back),
+                    _ => None,
+                });
+                let (what, back) = match &undone {
+                    Some(back) => ("undone", back.as_str()),
+                    None => ("went_back", id.as_str()),
+                };
+                let since = self.backs.iter().find(|(one, _)| one == back);
+                let about = json!({
+                    "back": id, "undoes": undone,
+                    "since": since.and_then(|(_, since)| *since), "files_left": left.len(),
+                });
+                self.note(at, what, about, out);
+            }
+            Event::BackFailed { said, reason } => {
+                let about = json!({"back": said, "text": reason});
+                self.note(at, "back_failed", about, out);
+            }
+            Event::AsideBrought { left } => {
+                self.note(at, "aside", json!({"files_left": left.len()}), out);
+            }
+            Event::AsideFailed { reason, .. } => {
+                self.note(at, "aside_failed", json!({"text": reason}), out);
             }
             Event::MessageAdding { message, turn } => self.adding.push((message, turn)),
             Event::MessageAdded {

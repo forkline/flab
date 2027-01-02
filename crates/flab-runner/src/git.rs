@@ -209,7 +209,7 @@ pub async fn compare(place: &Path) -> Result<String> {
     command.args(["--no-prefix", "--no-color", "--no-renames", "--text"]);
     command.args(["--no-ext-diff", "--no-textconv", "--", "a", "b"]);
     // 1 means that there are differences.
-    let printed = start::fed(command, &[], &[0, 1]).await?;
+    let printed = start::fed(command, &[] as &[&str], &[0, 1]).await?;
     Ok(with_both_sides(&String::from_utf8_lossy(&printed)))
 }
 

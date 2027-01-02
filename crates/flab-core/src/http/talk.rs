@@ -32,6 +32,9 @@
 //! | `POST /api/conversations/{id}/open-in-editor` | Opens the folder of the conversation in the person's editor, on the computer that runs Flab, and with `file` this file in it, by its path inside the folder. `editor` is the id of the one that the person pressed for, and without it the one of the settings opens. Answers [`crate::Opened`] once the editor is there, after two seconds at most. Only for a press on Flab's own surface, never for a tool that asks |
 //! | `POST /api/conversations/{id}/stop` | Ends the turn that [`Stop`] names. What was added to it and didn't reach the model is taken back, if the engine can: then `added` in its entry is `taken_back`, otherwise `kept` |
 //! | `POST /api/conversations/{id}/prepare` | Where the private copy isn't prepared: runs the commands that the product names, or with `{"without": true}` goes on without them. The result is [`crate::Chosen`]. `asks` means that a person has to allow the commands first. Only for Flab's page |
+//! | `POST /api/conversations/{id}/back` | The conversation goes on from before a message, `before`, with its files as they were then: [`crate::GoBack`]. Answers at once, and `backs` says how far it is, which files stayed as they are, and why. Only for Flab's page |
+//! | `POST /api/conversations/{id}/back/undo` | Undoes the latest going back, named in `back`: [`crate::UndoBack`]. Only for Flab's page |
+//! | `POST /api/conversations/{id}/aside` | Begins a second conversation from [`crate::GoAside`], with the history up to a point and its own copy of the files as they were then. Answers the new one, whose `aside_of` says how far it is. The first one isn't changed. Only for Flab's page |
 //! | `POST /api/conversations/{id}/change` | Another title or model, taking something back, or the work item that it works on, with [`ChangeConversation`]. Says what was taken back |
 //! | `POST /api/conversations/{id}/put-tool-away` | Says that the person doesn't want a tool that its agent shows, with its `tool` and `revision` |
 //! | `POST /api/conversations/{id}/branch` | Makes a branch out of the private copy, with [`NewBranch`] |
@@ -62,8 +65,8 @@ use crate::terminals::Terminals;
 use crate::tools::{InTalk, Tools};
 use crate::{
     ChangeConversation, ChoosePreparing, ConversationFilter, Core, EntryFilter, Error, Fact,
-    NewAlong, NewBranch, NewConversation, NewLooking, NewMessage, NewNext, NewSummary, Reply,
-    Result, SearchFilter, Stop, Sure, cards, may_talk,
+    GoAside, GoBack, NewAlong, NewBranch, NewConversation, NewLooking, NewMessage, NewNext,
+    NewSummary, Reply, Result, SearchFilter, Stop, Sure, UndoBack, cards, may_talk,
 };
 
 /// A message with all its cards.
@@ -115,6 +118,12 @@ pub fn routes() -> Router<Core> {
         )
         .route("/api/conversations/{id}/stop", post(stop))
         .route("/api/conversations/{id}/prepare", post(prepare))
+        .route("/api/conversations/{id}/back", post(back))
+        .route("/api/conversations/{id}/back/undo", post(undo_back))
+        .route(
+            "/api/conversations/{id}/aside",
+            post(aside).layer(DefaultBodyLimit::max(LARGEST_MESSAGE)),
+        )
         .route("/api/conversations/{id}/change", post(change))
         .route("/api/conversations/{id}/put-tool-away", post(put_tool_away))
         .route("/api/conversations/{id}/branch", post(branch))
@@ -444,6 +453,33 @@ async fn prepare(
     Json(new): Json<ChoosePreparing>,
 ) -> Answer {
     reply(core.prepare_copy(&id, new, &by).await?)
+}
+
+async fn back(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(new): Json<GoBack>,
+) -> Answer {
+    reply(core.go_back(&id, new, &by).await?)
+}
+
+async fn undo_back(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(new): Json<UndoBack>,
+) -> Answer {
+    reply(core.undo_back(&id, new, &by).await?)
+}
+
+async fn aside(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(new): Json<GoAside>,
+) -> Answer {
+    reply(core.go_aside(&id, new, &by).await?)
 }
 
 async fn change(

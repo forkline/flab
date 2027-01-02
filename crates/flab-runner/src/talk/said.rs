@@ -13,6 +13,7 @@ use serde_json::{Map, Value};
 use super::pictures::{self, PICTURES, Picture, WithBytes};
 use super::state::Talk;
 use crate::asker::{self, Asker};
+use crate::git::trees::Left;
 use crate::{Error, Result, at, record};
 
 const ABOUT: &str = "conversation.json";
@@ -47,6 +48,45 @@ pub struct Conversation {
     /// an older version of Flab began it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asked: Option<Value>,
+    /// The conversation that this one went on from, aside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Box<Aside>>,
+}
+
+/// Where a conversation that went on aside came from, and what it took along. See
+/// `docs/decisions/0061-a-conversation.md#going-back-and-going-on-aside`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Aside {
+    pub conversation: String,
+    /// The message before which it left off. Missing if it went on from where that one was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    /// How many turns of that one it has the history of.
+    pub turns: u32,
+    /// The files that it begins with, as a tree in its own `trees.git`.
+    pub tree: String,
+    /// The files that aren't in that tree, and why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<Left>,
+    /// What the engine of that one had of it. Missing if there was nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<Fork>,
+    /// Which engine that is, such as `opencode`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+}
+
+/// A copy of an engine's session, up to a point.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fork {
+    pub session: String,
+    /// The last point of it that the copy has, as the engine named it. For Claude Code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+    /// The copy has no message of the person from this time on, nor what came after it. For
+    /// OpenCode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<Timestamp>,
 }
 
 /// What a conversation is for, as the person began it. It is shown, and allows nothing.
@@ -240,6 +280,14 @@ pub enum What {
     Mode {
         mode: String,
     },
+    /// The conversation goes on from before this message, with the files as they were then.
+    Back {
+        before: String,
+    },
+    /// What going back did is undone: the files and the conversation are as they were before it.
+    Undo {
+        back: String,
+    },
     /// The private copy goes, and the conversation can't go on.
     RemoveCopy {},
     /// All of the conversation goes. Nothing can be said after it.
@@ -287,6 +335,7 @@ impl What {
             Self::Message { .. } => 'm',
             Self::Stop { .. } => 's',
             Self::Branch { .. } => 'b',
+            Self::Back { .. } | Self::Undo { .. } => 'g',
             Self::Prepare { .. } => 'p',
             Self::RemoveCopy {} | Self::Delete {} => 'd',
             Self::Answer { .. } | Self::Form { .. } => 'a',

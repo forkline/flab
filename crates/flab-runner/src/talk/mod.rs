@@ -18,6 +18,7 @@
 //! with [`work`] if [`has_runner`] says that there is none. In that order, no message can fall in
 //! between.
 
+mod aside;
 mod choices;
 mod compare;
 mod copy;
@@ -38,7 +39,8 @@ mod wide;
 
 pub use crate::access::is_note;
 pub use crate::git::Unkept;
-pub use crate::git::trees::{LeftOut, TREES};
+pub use crate::git::trees::{Left, LeftOut, TREES};
+pub use aside::{WentAside, go_aside};
 pub use choices::Choices;
 pub use copy::{
     CopyFile, CopyLook, Elsewhere, Held, KEPT_DIFF, elsewhere, held as copy_held,
@@ -55,16 +57,16 @@ pub use pictures::{
 };
 pub use runner::{Context, LOOK, work};
 pub use said::{
-    Automation, Card, Choice, Conversation, ELSEWHERE, Engine, Makes, NOTES, Place, Prompt,
-    READ_NOTES, Said, ShownMode, What, create, load as said, mark, prompt, say, say_unchanged,
-    say_with_pictures,
+    Aside, Automation, Card, Choice, Conversation, ELSEWHERE, Engine, Fork, Makes, NOTES, Place,
+    Prompt, READ_NOTES, Said, ShownMode, What, create, load as said, mark, prompt, say,
+    say_unchanged, say_with_pictures,
 };
 pub use same::Covers;
 pub use shows::{Named, Shows};
 pub use started::Started;
 pub use state::{
-    Allowed, Allows, Asks, Became, Closing, ContextUse, Kind, Look, MAIN, Open, Report, RunsOn,
-    State, Unprepared, Usage, Watch, has_runner,
+    Allowed, Allows, AsideOf, Asks, Became, Closing, ContextUse, Kind, LIMITS, Look, MAIN, Open,
+    Report, RunsOn, State, Unprepared, Usage, Watch, Went, WentState, has_runner,
 };
 pub use tasks::{Task, Tasks};
 pub use turns::{ChangedFile, Changes, changes, repository_of};

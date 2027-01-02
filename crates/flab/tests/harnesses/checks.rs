@@ -12,20 +12,21 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use flab_fake_model::Reply;
 use flab_runner::Description;
 use flab_runner::harness::{
-    ADD_TO_TURN, CHOOSE_MODE, CHOOSE_MODEL, CONTINUE_SESSION, DELETE_SESSION, Holder, LIST_TASKS,
-    SAY_IF_WORKING, SHOW_AGENTS, TAKE_BACK_ADDED, TAKE_PICTURES,
+    ADD_TO_TURN, CHOOSE_MODE, CHOOSE_MODEL, CONTINUE_SESSION, DELETE_SESSION, GO_ASIDE, GO_BACK,
+    Holder, LIST_TASKS, SAY_IF_WORKING, SHOW_AGENTS, TAKE_BACK_ADDED, TAKE_PICTURES,
 };
 use flab_runner::talk::{Choice, State, What};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+use crate::back;
 use crate::bench::{Chat, Harness, Running, StartMode, folder, until};
 
 /// Gets what the description says: it can, or it can't for this reason.
 type Check = fn(&Case, Result<(), &str>) -> Result<(), String>;
 
 /// By the names that the descriptions use. An operation of a description without a line here fails.
-const CHECKS: [(&str, Check); 10] = [
+const CHECKS: [(&str, Check); 12] = [
     (CONTINUE_SESSION, continue_session),
     (DELETE_SESSION, delete_session),
     (SAY_IF_WORKING, say_if_working),
@@ -36,6 +37,8 @@ const CHECKS: [(&str, Check); 10] = [
     (LIST_TASKS, list_tasks),
     (ADD_TO_TURN, add_to_turn),
     (TAKE_BACK_ADDED, take_back_added),
+    (GO_BACK, |case, can| back::go_back(case.harness, can)),
+    (GO_ASIDE, |case, can| back::go_aside(case.harness, can)),
 ];
 
 /// A red square of 16 pixels, and the same as a request names it.

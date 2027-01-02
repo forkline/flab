@@ -123,6 +123,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 163 | [Where does the time of a page job go, and would a cache help?](0163-where-the-time-of-a-page-job-goes.md) | Mostly into the tests, and about a quarter into compiling Rust. A cache would save at most 2 of a job's 6 to 16 minutes. |
 | 164 | [Is a change of 10,000 lines as quick to read as a small one?](0164-a-change-of-10000-lines.md) | Yes: 0.15 to 0.18 s from the press to the first lines, and 0.10 s with 100. Going through it is smooth, because only the rows near the ones in view are drawn. |
 | 165 | [Is a long conversation still smooth with folded steps and coloured code?](0165-reading-a-long-conversation.md) | Yes. With 200 turns and 2,000 lines of code, the last message is there after 49 ms, all colours after 65 ms, and no frame is late. The tool grows by 15 kB, 5.7 kB compressed. |
+| 166 | [Can Flab copy a history from before a message into another folder?](0166-going-on-from-a-copy-of-a-history.md) | Yes. OpenCode over one command that ends by itself, and Claude Code when it starts, kept once it got a prompt. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

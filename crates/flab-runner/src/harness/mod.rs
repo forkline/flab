@@ -52,11 +52,16 @@ pub const LIST_TASKS: &str = "list_tasks";
 pub const ADD_TO_TURN: &str = "add_to_turn";
 /// Take one of those back with "Stop", as long as the model didn't get it.
 pub const TAKE_BACK_ADDED: &str = "take_back_added";
+/// Go on from an earlier message in the same conversation.
+pub const GO_BACK: &str = "go_back";
+/// Go on in a second conversation with a copy of the history.
+pub const GO_ASIDE: &str = "go_aside";
 
 const CANT_CONTINUE: &str = "this engine can't continue a session";
 const CANT_DELETE: &str = "this engine doesn't offer to delete a session";
 const CANT_SEE: &str = "this engine doesn't say that it takes pictures";
 const CANT_ADD: &str = "this engine doesn't say that it takes a message into a running turn";
+const CANT_COPY: &str = "Flab can copy the history only for Claude Code and OpenCode";
 const NOT_KNOWN: &str = "Flab doesn't know whether this engine can do that";
 const CANNOT: &str = "this engine can't do that";
 
@@ -648,6 +653,14 @@ pub(crate) fn describe(about: &InitializeResponse) -> (&'static dyn Harness, Des
     description.set(TAKE_PICTURES, can(pictures, CANT_SEE));
     if harness.steering().is_none() {
         description.set(ADD_TO_TURN, Err(CANT_ADD));
+    }
+    for operation in [GO_BACK, GO_ASIDE] {
+        let can = if description.id.is_some() {
+            Ok(())
+        } else {
+            Err(CANT_COPY)
+        };
+        description.set(operation, can);
     }
     harness.initialized(about, &mut description);
     (harness, description)
