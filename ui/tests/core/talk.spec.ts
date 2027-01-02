@@ -910,12 +910,12 @@ for (const [width, height] of [
       expect(seen, part).toBeGreaterThanOrEqual(all - 1)
     }
 
-    // The field is one line, and what stops the engine stays.
+    // The field is one line. With nothing written, what stops the engine stands where “Send” would.
     await expect(press(page, 'Stop')).toBeVisible()
     await expect(press(page, 'Send')).toBeHidden()
     await field(page).click()
-    await expect(press(page, 'Send')).toBeVisible()
     await field(page).fill('Kept')
+    await expect(press(page, 'No, and send this')).toBeVisible()
 
     // What was written stays, and so does the button that sends it with the “No”.
     await page.reload()
