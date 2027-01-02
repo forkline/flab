@@ -51,9 +51,10 @@ fn an_id<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error>
     }
 }
 
-/// Where Flab's page shows a conversation, as what follows `#` in its address.
-pub fn place_of_conversation(id: &str) -> String {
-    format!("work/conversation/{id}")
+/// Where Flab's page shows a conversation, as what follows `#` in its address. There is none for
+/// what can't be an id, which could say anything in an address.
+pub fn place_of_conversation(id: &str) -> Option<String> {
+    is_id(id).then(|| format!("work/conversation/{id}"))
 }
 
 /// Where Flab's page is about a folder, as what follows `#` in its address. The page reads it with
@@ -379,6 +380,15 @@ mod tests {
 
     fn mode(path: &Path) -> u32 {
         fs::metadata(path).unwrap().mode() & 0o777
+    }
+
+    #[test]
+    fn only_an_id_is_part_of_an_address() {
+        let place = place_of_conversation("a-1_b").unwrap();
+        assert_eq!(place, "work/conversation/a-1_b");
+        for strange in ["", "x\"><img src=y>", "a/b", "..", "a b", &"x".repeat(65)] {
+            assert_eq!(place_of_conversation(strange), None, "{strange}");
+        }
     }
 
     fn wish(folder: &str) -> Wish {

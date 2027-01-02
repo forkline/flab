@@ -918,9 +918,10 @@ fn changed(
     let mut changed = Vec::new();
     for entry in fs::read_dir(runs).map_err(at(runs))? {
         let entry = entry.map_err(at(runs))?;
-        // The hidden ones are being prepared.
+        // The hidden ones are being prepared. An id goes into paths and addresses, and an engine
+        // can write to a folder of Flab's, so one with another name is none.
         let id = entry.file_name().into_string().ok();
-        let Some(id) = id.filter(|id| !id.starts_with('.') && entry.path().is_dir()) else {
+        let Some(id) = id.filter(|id| flab_local::is_id(id) && entry.path().is_dir()) else {
             continue;
         };
         let stamp = stamp(&entry.path());
@@ -1352,6 +1353,26 @@ mod tests {
             )
             .unwrap();
         assert_ne!(summary, "old");
+    }
+
+    #[test]
+    fn a_folder_whose_name_is_no_id_is_no_run_and_no_conversation() {
+        let dir = tempfile::tempdir().unwrap();
+        let strange = r#"x"><img src=y>"#;
+        for kind in ["runs", "conversations"] {
+            for name in ["fine", strange] {
+                fs::create_dir_all(dir.path().join(kind).join(name)).unwrap();
+            }
+        }
+        let mut index = Index::open(&dir.path().join("flab.db")).unwrap();
+        index.sync().unwrap();
+        for table in ["run", "conversation"] {
+            let query = format!("SELECT id FROM {table}");
+            let mut query = index.db.prepare(&query).unwrap();
+            let ids = query.query_map([], |row| row.get::<_, String>(0)).unwrap();
+            let ids: Vec<String> = ids.collect::<rusqlite::Result<_>>().unwrap();
+            assert_eq!(ids, ["fine"], "{table}");
+        }
     }
 
     #[test]

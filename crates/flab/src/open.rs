@@ -143,6 +143,7 @@ fn write_page(folder: &Path, url: &str) -> anyhow::Result<PathBuf> {
     let mut page = tempfile::Builder::new()
         .suffix(".html")
         .tempfile_in(folder)?;
+    let url = escaped(url);
     write!(
         page,
         "<!doctype html>\n<meta charset=\"utf-8\">\n<title>Flab</title>\n\
@@ -151,9 +152,32 @@ fn write_page(folder: &Path, url: &str) -> anyhow::Result<PathBuf> {
     Ok(page.into_temp_path().keep()?)
 }
 
+/// For a text or a quoted attribute of HTML. The link has the code that signs a page in, so nothing
+/// in it may become markup of that page.
+fn escaped(text: &str) -> String {
+    let text = text.replace('&', "&amp;").replace('<', "&lt;");
+    let text = text.replace('>', "&gt;").replace('"', "&quot;");
+    text.replace('\'', "&#39;")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nothing_in_a_link_becomes_markup_of_the_page_that_leads_to_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let url = r#"http://localhost:1/#code/x"><img src=y onerror='z'>&amp"#;
+        let page = fs::read_to_string(write_page(folder.path(), url).unwrap()).unwrap();
+        assert!(!page.contains("<img"), "{page}");
+        let escaped =
+            "http://localhost:1/#code/x&quot;&gt;&lt;img src=y onerror=&#39;z&#39;&gt;&amp;amp";
+        assert!(
+            page.contains(&format!("content=\"0; url={escaped}\"")),
+            "{page}"
+        );
+        assert!(page.contains(&format!("href=\"{escaped}\"")), "{page}");
+    }
 
     #[test]
     fn a_port_is_only_chosen_if_flab_is_there() {
