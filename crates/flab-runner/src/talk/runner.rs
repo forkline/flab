@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use agent_client_protocol as acp;
 use agent_client_protocol::v1::schema::RequestPermissionRequest;
+use jiff::Timestamp;
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::time::{Instant, sleep, timeout};
@@ -19,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use super::choices::Choices;
 use super::form;
 use super::pictures::{PICTURES, Picture, WithBytes, get as get_picture};
-use super::said::{self, Pen, Place, Prompt, What, prompt};
+use super::said::{self, Fork, Pen, Place, Prompt, What, keep_steps_out, prompt};
 use super::same;
 use super::shows::Shows;
 use super::state::{Answer, Closing, Talk, stop_came_to};
@@ -32,12 +33,12 @@ use crate::engine::{
     Wanted, internal,
 };
 use crate::git::checkout::{self, Copied};
-use crate::git::trees::{Pace, Taken};
-use crate::harness::{ENGINE_ENDED, by_command};
+use crate::git::trees::{Left, LeftOut, Pace, Store, Taken};
+use crate::harness::{ENGINE_ENDED, by_command, opencode};
 use crate::models::{self, Spot};
 use crate::prepare;
 use crate::record::{
-    self, Event, Joined, Mode, Moment, Recorder, Settled, Stopped, TREE_FORMAT, TreeMoment,
+    self, Event, Going, Joined, Mode, Moment, Recorder, Settled, Stopped, TREE_FORMAT, TreeMoment,
 };
 use crate::rest::Live;
 use crate::run::{Branch, Content, Leave, leave_branch, short_name};
@@ -271,6 +272,8 @@ impl<'a> Runner<'a> {
         let talk = &self.talk;
         let chosen = talk.unprepared && talk.prepare_choice().is_some();
         Ok(talk.next_message().is_some()
+            || talk.next_back().is_some()
+            || talk.aside_is_due()
             || talk.next_branch().is_some()
             || talk.has_to_forget()
             || chosen && talk.closing().is_none())
@@ -494,6 +497,14 @@ impl<'a> Runner<'a> {
                     self.forget().await?;
                 }
                 return Ok(());
+            }
+            if self.talk.next_back().is_some() {
+                self.go_back().await?;
+                continue;
+            }
+            if self.talk.aside_is_due() {
+                self.bring_aside().await?;
+                continue;
             }
             if self.talk.next_branch().is_some() {
                 self.make_branch().await?;
@@ -845,6 +856,221 @@ impl<'a> Runner<'a> {
         self.kept(taken, vec![TreeMoment { turn, moment }], busy)
     }
 
+    /// Takes the conversation back, or undoes that. What is to happen is written down before any
+    /// file changes, so that after a stop in the middle it is done again.
+    async fn go_back(&mut self) -> Result<()> {
+        let Some(said) = self.talk.next_back() else {
+            return Ok(());
+        };
+        let (said, what) = (said.id.clone(), said.what.clone());
+        // A step reads these files and this repository, so none begins while they change. One that
+        // began just before ends in a few minutes at the latest.
+        let _no_steps = loop {
+            if let Some(held) = keep_steps_out(&self.dir)? {
+                break held;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        };
+        let going = match self.talk.going(&said) {
+            Some(going) => going.clone(),
+            None => match self.plan_back(&said, &what).await {
+                Ok(going) => {
+                    self.record(Event::BackStarting(Box::new(going.clone())))?;
+                    going
+                }
+                Err(error) => {
+                    let reason = error.to_string();
+                    return self.record(Event::BackFailed { said, reason });
+                }
+            },
+        };
+        let (expected, its_left_out) = going
+            .from
+            .as_ref()
+            .map_or((&going.keep, &going.keep_left_out), |(tree, out)| {
+                (tree, out)
+            });
+        let trees = (expected.as_str(), going.to.as_str());
+        let left_out = (&its_left_out[..], &going.to_left_out[..]);
+        let left = match self.restore(trees, left_out, &going.skip).await {
+            Ok(left) => left,
+            Err(error) => {
+                let reason = format!(
+                    "{error}. Some files may have changed. What was there is kept, and nothing \
+                     else is lost"
+                );
+                return self.record(Event::BackFailed { said, reason });
+            }
+        };
+        let (tree, left_out) = match self.take_tree().await {
+            Ok(taken) => (Some(taken.tree), taken.left_out),
+            Err(error) => {
+                eprintln!("flab: no tree was kept after going back: {error}");
+                (None, Vec::new())
+            }
+        };
+        self.record(Event::BackDone {
+            said,
+            left,
+            tree,
+            left_out,
+        })
+    }
+
+    /// Everything that going back needs, before anything is changed: the files as they are now are
+    /// kept, and the engine copied its history.
+    async fn plan_back(&mut self, said: &str, what: &What) -> Result<Going> {
+        let refused = |why: String| Error::Refused(why);
+        let (mut from, mut skip) = (None, Vec::new());
+        let (turn, to, to_left_out, mut session, mut fork, cut) = match what {
+            What::Back { before } => {
+                let turn = self.talk.turn_of(before);
+                let turn = turn.ok_or_else(|| refused(format!("no message {before} was sent")))?;
+                let (to, to_left_out) = turns::files_before(&self.dir, turn)?;
+                let cut = self
+                    .talk
+                    .cut(Some(turn), Timestamp::now())
+                    .map_err(refused)?;
+                (Some(turn), to, to_left_out, None, None, cut)
+            }
+            What::Undo { back } => {
+                let before = self.talk.before_going(back).ok_or_else(|| {
+                    refused("Flab didn't keep what it would need to undo this".to_owned())
+                })?;
+                (from, skip) = (Some(before.went), before.left_as_it_was);
+                let (to, to_left_out) = before.keep;
+                (None, to, to_left_out, before.session, before.fork, None)
+            }
+            _ => return Err(refused("this doesn't ask to go back".to_owned())),
+        };
+        let now = self.take_tree().await.map_err(|error| {
+            refused(format!(
+                "Flab couldn't keep what is there now, so it changed nothing: {error}"
+            ))
+        })?;
+        match cut {
+            None => {}
+            Some(cut) if self.talk.harness_id() == Some("claude") => fork = Some(cut),
+            Some(cut) => session = Some(self.copy_of(&cut, None).await?),
+        }
+        let also = match turn {
+            Some(turn) => self.also(turn, &now, &to).await?,
+            None => Vec::new(),
+        };
+        Ok(Going {
+            said: said.to_owned(),
+            turn,
+            keep: now.tree,
+            keep_left_out: now.left_out,
+            from,
+            skip,
+            to,
+            to_left_out,
+            session,
+            fork,
+            also,
+        })
+    }
+
+    /// The files that going back to before `turn` changes although no turn had changed them last.
+    async fn also(&self, turn: u32, now: &Taken, to: &str) -> Result<Vec<String>> {
+        let outside = turns::changed_outside(&self.dir, turn, (&now.tree, &now.left_out)).await?;
+        let store = Store::new(&self.dir);
+        let borrowed = turns::borrowed(&store, &self.dir, &self.talk.about.place).await;
+        let changes = store.differing(borrowed.as_deref(), &now.tree, to).await?;
+        let changes = changes.iter().map(|one| String::from_utf8_lossy(&one.path));
+        let also = changes.filter(|path| outside.contains(path.as_ref()));
+        Ok(also.map(std::borrow::Cow::into_owned).collect())
+    }
+
+    /// Has OpenCode copy a session. It stays in its folder without `folder`.
+    async fn copy_of(&self, fork: &Fork, folder: Option<&Path>) -> Result<String> {
+        let work = self.dir.join("fork");
+        make_dir(&work).map_err(at(&work))?;
+        let command = &self.talk.about.engine.command;
+        let copied = opencode::fork(command, &work, &fork.session, fork.before, folder).await;
+        let _ = std::fs::remove_dir_all(&work);
+        copied.map_err(Error::Refused)
+    }
+
+    /// A tree of the folder as it is now.
+    async fn take_tree(&self) -> Result<Taken> {
+        let (taking, _) = self.taking(AFTER);
+        taking.await
+    }
+
+    /// Makes the files of the folder, as far as they are as the tree `now` says, as `to` has them.
+    async fn restore(
+        &self,
+        (now, to): (&str, &str),
+        left_out: (&[LeftOut], &[LeftOut]),
+        skip: &[String],
+    ) -> Result<Vec<Left>> {
+        let place = self.talk.about.place.clone();
+        if matches!(place, Place::Folder { .. }) {
+            return Err(Error::Refused(
+                "Flab changes no file in your own folder".to_owned(),
+            ));
+        }
+        let folder = turns::folder(&self.dir, &place, self.talk.base()).await?;
+        let store = Store::new(&self.dir);
+        let borrowed = turns::borrowed(&store, &self.dir, &place).await;
+        let scratch = self.dir.join("restore");
+        store
+            .restore(
+                borrowed.as_deref(),
+                &folder,
+                (now, to),
+                (left_out, skip),
+                &scratch,
+            )
+            .await
+    }
+
+    /// Makes what a conversation that went on aside begins with: its folder, the files in it, and
+    /// for OpenCode its copy of the history. After a stop in the middle it goes on from there.
+    async fn bring_aside(&mut self) -> Result<()> {
+        let Some(from) = self.talk.about.from.clone() else {
+            return Ok(());
+        };
+        let lines = self.talk.lines();
+        let failed = |reason: String| Event::AsideFailed { reason, lines };
+        if !self.talk.is_brought() {
+            if !self.talk.has_place
+                && let Some(reason) = self.make_place().await?
+            {
+                return self.record(failed(reason));
+            }
+            let brought = async {
+                let now = self.take_tree().await?;
+                let left_out = (&now.left_out[..], &[][..]);
+                self.restore((&now.tree, &from.tree), left_out, &[]).await
+            };
+            // What isn't in the new copy's own trees has nothing to do with what is brought.
+            let left = match brought.await {
+                Ok(left) => left,
+                Err(error) => return self.record(failed(error.to_string())),
+            };
+            let taken = self.take_tree().await;
+            let moment = Moment::After;
+            self.kept(taken, vec![TreeMoment { turn: 0, moment }], false)?;
+            self.record(Event::AsideBrought { left })?;
+        }
+        if self.talk.lacks_aside()
+            && let Some(history) = &from.history
+        {
+            let folder = self.folder();
+            match self.copy_of(history, Some(&folder)).await {
+                Ok(session) => {
+                    let from = history.session.clone();
+                    self.record(Event::SessionForked { session, from })?;
+                }
+                Err(error) => return self.record(failed(error.to_string())),
+            }
+        }
+        Ok(())
+    }
+
     /// Leaves the private copy as a branch in the person's repository.
     async fn make_branch(&mut self) -> Result<()> {
         let event = match self.create_branch().await {
@@ -1021,8 +1247,10 @@ impl<'a> Runner<'a> {
     ) -> acp::Result<Why> {
         let session = self.talk.session().map(str::to_owned);
         let had_mode = self.talk.mode().is_some() && !self.talk.takes_own_mode();
+        let fork = self.talk.fork().cloned().filter(|_| session.is_none());
         let opened = {
-            let mut opening = std::pin::pin!(engine.open(session.as_deref(), had_mode, access));
+            let opening = engine.open(session.as_deref(), had_mode, fork.as_ref(), access);
+            let mut opening = std::pin::pin!(opening);
             loop {
                 tokio::select! {
                     opened = &mut opening => break opened,
@@ -1382,6 +1610,10 @@ impl<'a> Runner<'a> {
                 }));
             }
             let is_free = turn.is_none() && rest.is_none() && open.is_empty();
+            // The engine ends, because its history is about to be another one.
+            if is_free && keeping.is_none() && self.talk.next_back().is_some() {
+                return Ok(Why::Idle);
+            }
             if is_free && self.talk.next_branch().is_some() {
                 self.make_branch().await.map_err(internal)?;
                 used = Instant::now();
@@ -1942,6 +2174,7 @@ mod tests {
             automation: None,
             makes: None,
             asked: None,
+            from: None,
             engine: said::Engine {
                 name: "x".into(),
                 command: vec!["x".into()],

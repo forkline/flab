@@ -34,7 +34,7 @@ use crate::models;
 use crate::process::{self, Process};
 use crate::record::{Cost, Event, Mode, Recorder, Settled, Stopped, Tokens, Usage};
 use crate::rest::Live;
-use crate::talk::WithBytes;
+use crate::talk::{Fork, WithBytes};
 use crate::{CancellationToken, Error, Permissions, Result, Stage};
 
 /// How long an engine may take to exit once its connection is closed.
@@ -387,11 +387,13 @@ impl From<NoSession> for acp::Error {
 
 impl<'a> Connected<'a> {
     /// Agrees with the engine on what both can do, and opens a session: this one, or a new one.
-    /// `had_mode` says that the conversation of a new one had a mode in an earlier session.
+    /// `had_mode` says that the conversation of a new one had a mode in an earlier session, and
+    /// `fork` that a new one begins as a copy, which only Claude Code's adapter takes.
     pub async fn open(
         self,
         session: Option<&str>,
         had_mode: bool,
+        fork: Option<&Fork>,
         access: Option<&Access>,
     ) -> std::result::Result<Session<'a>, NoSession> {
         let engine = self.engine;
@@ -443,8 +445,16 @@ impl<'a> Connected<'a> {
         } else {
             record(Event::SessionCreating)?;
             let mut new = NewSessionRequest::new(self.folder).mcp_servers(servers);
+            let mut meta = Meta::new();
             if had_mode {
-                new = new.meta(Meta::from_iter([("flab/hadMode".to_owned(), true.into())]));
+                meta.insert("flab/hadMode".to_owned(), true.into());
+            }
+            if let Some(fork) = fork {
+                let copy = json!({"from": fork.session, "at": fork.at});
+                meta.insert(flab_claude::FORK.to_owned(), copy);
+            }
+            if !meta.is_empty() {
+                new = new.meta(meta);
             }
             let settings = self.settings.clone();
             let created = ask(&engine, new, move |created| {
@@ -1042,7 +1052,7 @@ impl Turn<'_> {
         refused: &Mutex<Option<String>>,
     ) -> acp::Result<StopReason> {
         let record = |event| self.recorder.record(event).map_err(internal);
-        let mut session = engine.open(self.session, false, self.access).await?;
+        let mut session = engine.open(self.session, false, None, self.access).await?;
         // Nobody is there to say yes, so an engine that names a mode in which it writes files
         // without asking gets that. If the person has set up one that asks even less, it stays.
         let model = self.stage.model.as_deref();

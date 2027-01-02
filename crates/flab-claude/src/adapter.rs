@@ -79,7 +79,22 @@ pub struct Start {
     pub folder: PathBuf,
     pub session: String,
     pub resume: bool,
+    /// The new session begins as a copy of this one.
+    pub copy: Option<CopyOf>,
 }
+
+/// A session to copy, and the last message of it that the copy has. Without one, it has all.
+#[derive(Debug, PartialEq)]
+pub struct CopyOf {
+    pub session: String,
+    pub at: Option<String>,
+}
+
+/// Under this in `_meta`, a new session names the [`CopyOf`] to begin as.
+pub const FORK: &str = "flab/fork";
+/// Under this in `_meta` of an update, the adapter names the last message of the session, up to
+/// which a copy can be taken later.
+pub const POINT: &str = "flab/point";
 
 /// What became of a line.
 #[derive(Default)]
@@ -164,7 +179,7 @@ struct Setting {
 }
 
 /// The title of a new session, which `claude` is asked for once. It asks a model, without tools. See
-/// `docs/experiments/0167-a-title-from-claude-code.md`.
+/// `docs/experiments/0168-a-title-from-claude-code.md`.
 #[derive(Default)]
 enum Naming {
     /// None is asked for: the session was resumed, there is no person who reads it, or it was asked.
@@ -229,6 +244,8 @@ pub struct Adapter {
     limit: Option<Option<u64>>,
     /// The model of the latest answer. Plan mode can use another than the one that was set.
     answering: String,
+    /// The latest message of the main agent, until a turn's end says it.
+    point: Option<String>,
     /// What the session cost so far, as of the latest turn.
     cost: f64,
     /// The question about the context whose answer still counts.
@@ -346,28 +363,46 @@ impl Adapter {
         let folder = params["cwd"].as_str().map(PathBuf::from);
         let folder = folder.filter(|folder| folder.is_absolute());
         let folder = folder.ok_or("the folder is missing")?;
+        // Each becomes an argument of `claude`, and a session's id also the name of a file.
+        let uuid = |value: &Value| {
+            let id = value.as_str().filter(|id| is_uuid(id));
+            id.map(str::to_owned)
+                .ok_or("Claude Code has no session or message with such an id")
+        };
         let session = if resume {
-            // It becomes an argument of `claude` and the name of a file.
-            let id = params["sessionId"].as_str().filter(|id| is_uuid(id));
-            id.ok_or("Claude Code has no session with such an id")?
-                .to_owned()
+            uuid(&params["sessionId"])?
         } else {
             new_uuid()?
         };
+        let wanted = &params["_meta"][FORK];
+        let copy = if resume || wanted.is_null() {
+            None
+        } else {
+            let at = &wanted["at"];
+            Some(CopyOf {
+                session: uuid(&wanted["from"])?,
+                at: (!at.is_null()).then(|| uuid(at)).transpose()?,
+            })
+        };
+        let resumed = resume || copy.is_some();
         // Flab's own folder of the run or conversation.
         let kept = std::env::var_os("FLAB_RUN_DIR").map(PathBuf::from);
-        let kept = kept.map(|dir| dir.join(tally::file_of(&session)));
+        let file = |session: &str| kept.as_ref().map(|dir| dir.join(tally::file_of(session)));
+        let tally = match &copy {
+            Some(copy) => Tally::of_copy(file(&session), file(&copy.session)),
+            None => Tally::new(file(&session), resume),
+        };
         // Only a client that shows forms has a person before it. A run has none.
-        if !resume && self.forms {
+        if !resumed && self.forms {
             self.naming = Naming::Waits(None);
         }
         self.session = Some(Session {
             id: session.clone(),
-            tally: Tally::new(kept, resume),
+            tally,
             opening: None,
             place: folder.clone(),
             folder: None,
-            options: Options::of(resume || params["_meta"]["flab/hadMode"] == true),
+            options: Options::of(resumed || params["_meta"]["flab/hadMode"] == true),
             // The same for each process of a session, or its history would name other tools and
             // none of it would still be cached.
             servers: Servers::given(&params["mcpServers"], &session[..8], self.writing),
@@ -376,6 +411,7 @@ impl Adapter {
             folder,
             session,
             resume,
+            copy,
         })
     }
 
@@ -677,8 +713,14 @@ impl Adapter {
             "stream_event" if message["parent_tool_use_id"].is_null() => {
                 self.stream(&message["event"]);
             }
-            "assistant" => self.assistant(&message["message"]),
-            "user" => self.tool_results(&message),
+            "assistant" => {
+                self.is_at(&message);
+                self.assistant(&message["message"]);
+            }
+            "user" => {
+                self.is_at(&message);
+                self.tool_results(&message);
+            }
             "result" => self.result(&message, &mut outcome),
             "control_request" => self.asked(&message),
             "control_response" => self.response(&message["response"], &mut outcome),
@@ -690,6 +732,13 @@ impl Adapter {
             other => self.skip(&format!("a message of the kind {other:?}")),
         }
         outcome
+    }
+
+    /// Keeps the name of the latest message of the main agent.
+    fn is_at(&mut self, message: &Value) {
+        if let Some(id) = message["uuid"].as_str().filter(|id| is_uuid(id)) {
+            self.point = Some(id.to_owned());
+        }
     }
 
     /// What a subagent says and does, under its own session.
@@ -1310,6 +1359,11 @@ impl Adapter {
         {
             outcome.broken = Some(format!("Claude Code didn't start: {}", why()));
             return;
+        }
+        if self.session.is_some()
+            && let Some(point) = self.point.take()
+        {
+            self.update(json!({"sessionUpdate": "session_info_update", "_meta": {POINT: point}}));
         }
         let Some(session) = &mut self.session else {
             return;

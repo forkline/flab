@@ -334,6 +334,7 @@ async fn a_pull_request_is_looked_for_where_a_push_goes() {
             name: "origin".to_owned(),
             url: url.to_owned(),
             written: written.to_owned(),
+            diverted: false,
         };
         let found = on_github(&remote).await;
         found.map(|one| (one.repository, one.pushes_elsewhere))
@@ -345,4 +346,79 @@ async fn a_pull_request_is_looked_for_where_a_push_goes() {
         Some(("acme/shop".into(), true))
     );
     assert_eq!(of("/srv/shop.git", "/srv/shop.git").await, None);
+}
+
+#[tokio::test]
+async fn a_remote_that_is_called_like_the_address_gets_nothing() {
+    let repository = Repository::new();
+    with_identity(&repository);
+    repository.run(
+        ".",
+        "git init --quiet --bare other.git && git -C shop branch topic",
+    );
+    // Git takes no remote whose name begins with a slash from its settings, so not a whole path.
+    repository.run("shop", "git remote set-url origin ../remote.git");
+    let outward = repository.outward().await;
+    let remote = outward.remote("topic").await.unwrap().unwrap();
+    assert_eq!(remote.url, "../remote.git");
+    let commit = outward.tip("topic").await.unwrap();
+    // Git looks the address up as the name of a remote too.
+    let url = &remote.url;
+    for (key, value) in [("pushurl", "$PWD/../other.git"), ("receivepack", "true")] {
+        repository.run(
+            "shop",
+            &format!("git config 'remote.{url}.{key}' \"{value}\""),
+        );
+        let error = outward.push(&remote, "topic", &commit, STEP).await;
+        let error = error.map(|done| done.said).unwrap_err().to_string();
+        assert!(error.contains("another address"), "{key}: {error}");
+        repository.run(
+            "shop",
+            &format!("git config --remove-section 'remote.{url}'"),
+        );
+    }
+    // And in an old kind of file, where the address could be a name.
+    repository.run(
+        "shop",
+        "mkdir -p .git/branches && echo \"$PWD/../other.git\" > .git/branches/shown:shop",
+    );
+    let short = Remote {
+        url: "shown:shop".to_owned(),
+        ..remote
+    };
+    let error = outward.push(&short, "topic", &commit, STEP).await;
+    let error = error.map(|done| done.said).unwrap_err().to_string();
+    assert!(error.contains("another address"), "{error}");
+    assert_eq!(repository.run("other.git", "git branch"), "");
+}
+
+#[tokio::test]
+async fn what_the_repository_sets_for_the_connection_is_named() {
+    let repository = Repository::new();
+    repository.run(
+        "shop",
+        "git config http.proxy there:1 && git config http.sslVerify false && \
+         git config http.https://host/.sslVerify false && git config http.postBuffer 1000 && \
+         git config --global http.cookieFile mine",
+    );
+    let push = repository.outward().await.push_starts().await.unwrap();
+    let named: Vec<_> = push
+        .programs
+        .iter()
+        .map(|one| one.setting.as_str())
+        .collect();
+    assert_eq!(
+        named,
+        [
+            "http.proxy",
+            "http.sslverify",
+            "http.https://host/.sslverify"
+        ]
+    );
+    repository.run(
+        "shop",
+        "git config http.sslVerify true && git config --unset http.proxy",
+    );
+    let push = repository.outward().await.push_starts().await.unwrap();
+    assert_eq!(push.programs.len(), 1);
 }

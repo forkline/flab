@@ -137,7 +137,7 @@ One title, worked out from the two files each time, so that the list, the bar ab
 2. **The engine's:** the latest that the session of the main agent sent, with ACP's `session_info_update`. An agent below it, or another session, names nothing. `null` or an empty one takes it away. OpenCode's stand-in for a missing title, `New session - ` and a date, says nothing and is passed over ([research](../research/opencode.md#titles-of-sessions)). In a new session of the conversation, the old title stays until there is another. Flab's adapter for Claude Code asks `claude` for one (below).
 3. **The beginning of your first message** otherwise: its first line that says something, and further lines only while that is under 20 characters, at most 80 in all. The signs of a heading are left out, and a line that only opens or closes a block of code is passed over, unless the message has nothing else. No model sums it up, and nothing tries to understand it.
 
-- **Claude Code's title.** The adapter asks `claude` for it once, after the first answer of a new conversation, with what you wrote first. It is a few words in the language of your message, from one request to a model without tools ([experiment 167](../experiments/0167-a-title-from-claude-code.md)). Nothing waits for it. If it fails, takes more than 20 seconds or meets a limit of your account, nothing is said, and the beginning of your message stays. A run, a session that goes on, and a command such as `/init` ask for none. Claude Code keeps the title in its own record too.
+- **Claude Code's title.** The adapter asks `claude` for it once, after the first answer of a new conversation, with what you wrote first. It is a few words in the language of your message, from one request to a model without tools ([experiment 167](../experiments/0168-a-title-from-claude-code.md)). Nothing waits for it. If it fails, takes more than 20 seconds or meets a limit of your account, nothing is said, and the beginning of your message stays. A run, a session that goes on, and a command such as `/init` ask for none. Claude Code keeps the title in its own record too.
 - **It sent none until 2 January 2027,** so that no model summed anything up. The list then showed the first 20 characters or so of each conversation with Claude Code, and rows that began alike couldn't be told apart, while OpenCode named its sessions. Rows that can be told apart are worth one small request, so there is no setting for it.
 - **Each is one line,** cut at a word, without characters that can't be seen or that turn text around. A title is text from outside. Yours and the engine's can have 200 characters, and the field for yours holds no more.
 - **A message can give nothing,** such as one of only an attached file. The list and the bar then say "Without a title".
@@ -532,6 +532,40 @@ Flab has one small reader for code, `@forkline/flab-tool/syntax`, and one set of
 
 **The record names each picture,** with its kind, size and name, and has no copy of it. An engine that repeats messages when it loads a session sends the pictures again. Their data is left out before the update is recorded, or the record would grow with every start.
 
+### Going back and going on aside
+
+**Built with H12 and W14, for OpenCode and Claude Code.** From before any of your messages you can go on, in the same conversation or in a second one. Only you can ask for it, on Flab's page. The history is copied with the engine's own fork, and the files come from Flab's [trees](#the-change-of-each-turn). A harness says whether it can, as `go_back` and `go_aside`.
+
+**The point is before a message.** The files are as the tree before that message has them, and the history ends before it. A message that went into a running turn is no such point: take the one that began the turn.
+
+**Going back** keeps the same conversation (`POST /api/conversations/{id}/back`, and `/back/undo`).
+
+- Only while nothing works, no message waits and no step of a commit or a push runs. None of those begins while the files change. The engine is ended first.
+- Before anything changes, Flab keeps a tree of the folder as it is, copies the history and writes `back.starting` into the record. After a stop in the middle, the next runner does the rest from that line: a file that is done is left alone.
+- Only what differs between the two trees is touched. Right before a file is replaced or removed, Flab compares it with what the tree of now has. What somebody wrote in between stays, and is named. Your agents have ended by then, but a program that one of them left running, your editor or a terminal can still write. A write in the moment between that look and the replacing is lost.
+- Commits, the Git index and branches stay as they are.
+- **It can be undone** until your next message, from the tree that was kept. Only the latest one, also one that failed on the way. Undoing changes only the files that going back changed, and only while they are as it made them. So what you wrote while it ran or since stays.
+- The record is only added to. The entries that were left stay readable, and a note says from which one.
+- **In your own folder it is refused,** and Flab offers to go on aside instead. Others write there too, and the trees don't have everything that is there.
+- **Open:** the write in the moment between that look and the replacing, which swapping the two files in one step would keep (`RENAME_EXCHANGE`). And after your next message, nothing in Flab reaches the files that going back left behind, although their tree is kept.
+
+**Going on aside** begins a second conversation (`POST /api/conversations/{id}/aside`).
+
+- The first one is only read, also while a turn of it runs. Without a message to go on from, a running turn is left out: the second one begins from before its message.
+- It has its own private copy from the same commit, with the files written from the tree. One of an empty folder gets an empty folder. One of your own folder gets a private copy of the repository, if that folder is its top and has a commit. Otherwise it is refused.
+- It has the same engine, model and mode. Its entries begin with its own first message, and `aside_of` says where it comes from.
+- Claude Code makes the copy of the history with the first message, as it doesn't keep one without. So if the first conversation is deleted before that, the second one can't get it.
+
+**Why Flab's trees and not the engine's own undo.** OpenCode's overwrites what you changed later in the same file, and Claude Code's knows only what its own tools changed ([96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md), [97](../experiments/0097-what-claude-code-can-do-beyond-a-turn.md)).
+
+**What neither does,** as the API says in `limits`, and in `left` for the files that it can name:
+
+- What Git ignores, files over 5 MB, files that can't be read and files with [names that are usually private](#the-change-of-each-turn) aren't in the trees. Going back leaves them as they are and never removes them. A second conversation doesn't have them, except ignored files that a private copy takes along, as they are in your repository now.
+- A content that Git removed can't be written, and is named.
+- Outside the folder nothing is undone: installed packages, databases, what was sent.
+- After "Remove the copy" there is nothing to go back to.
+- A conversation from before this may not have noted enough to cut its history. Then it is refused.
+
 ## Alternatives
 
 | Option | Why not |
@@ -539,6 +573,9 @@ Flab has one small reader for code, `@forkline/flab-tool/syntax`, and one set of
 | A run with a factory of one stage | Every list, count and comparison of runs would have to leave them out. "Finished", "succeeded" and "checks" mean nothing here. |
 | A run that waits after each answer | The engine would start again with each message, 0.8 s each time. A permission in the middle of a turn doesn't fit at all. |
 | One OpenCode server for everything | It ties Flab to one engine, and everything stops together |
+| Going back with the engine's own undo | It loses what you changed later, or knows only some changes |
+| Going back by resetting the private copy with Git | It removes what is ignored or not committed, and moves its branch |
+| Going back also in your own folder | Nothing else stops there, and the trees don't have all that is in it |
 | Trees as commits or refs in your repository | You would see them, and Git would keep them after you delete the conversation |
 | `git add` with an index of Flab's own in the folder's repository | It runs the filters that the folder's configuration names, and writes objects there |
 | Flab reads each file itself and writes a pack | A second reader of what Git already reads, and one pack for each tree |

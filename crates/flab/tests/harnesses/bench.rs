@@ -437,6 +437,8 @@ pub struct Chat<'a> {
     turns: Cell<usize>,
     /// How many messages were held back, as far as a check expected it.
     held: Cell<usize>,
+    /// The conversation that is looked at.
+    current: &'static str,
     /// The engine is signed in as somebody whose limit it names.
     limits: Cell<bool>,
     /// More variables for the runner, which its engine inherits.
@@ -464,6 +466,7 @@ impl<'a> Chat<'a> {
             model: Model::new(script)?,
             turns: Cell::new(0),
             held: Cell::new(0),
+            current: "c1",
             limits: Cell::new(false),
             variables: Vec::new(),
         };
@@ -480,6 +483,7 @@ impl<'a> Chat<'a> {
             automation: None,
             makes: None,
             asked: None,
+            from: None,
             engine: Engine {
                 name: "harness".into(),
                 command: (harness.command)(chat.dir.path()),
@@ -509,7 +513,72 @@ impl<'a> Chat<'a> {
     }
 
     pub fn run_dir(&self) -> PathBuf {
-        self.path("data/conversations/c1")
+        self.path("data/conversations").join(self.current)
+    }
+
+    /// Looks at this conversation from now on.
+    pub fn look_at(&mut self, id: &'static str) {
+        self.current = id;
+        self.turns.set(self.events("turn.ended").len());
+        self.held.set(self.events("messages.held").len());
+    }
+
+    /// Begins a conversation that goes on aside from this one, as Flab's server does, and looks
+    /// at that one from now on.
+    pub fn go_aside(&mut self, before: Option<&str>) -> Result<(), String> {
+        let told = |error: flab_runner::Error| error.to_string();
+        let source = self.run_dir();
+        let work = tempfile::tempdir_in(self.dir.path()).map_err(|error| error.to_string())?;
+        let went = talk::go_aside(&source, work.path(), before);
+        let went = self.model._runtime.block_on(went).map_err(told)?;
+        let mut about = Conversation::load(&source).map_err(told)?;
+        let id = if self.path("data/conversations/c2").exists() {
+            "c3"
+        } else {
+            "c2"
+        };
+        about.id = id.into();
+        about.place = went.place;
+        about.from = Some(Box::new(went.from));
+        let dir = self.path("data/conversations").join(id);
+        talk::create(&dir, &about).map_err(told)?;
+        let trees = work.path().join(talk::TREES);
+        fs::rename(trees, dir.join(talk::TREES)).map_err(|error| error.to_string())?;
+        self.look_at(id);
+        Ok(())
+    }
+
+    /// How many turns a check has seen end.
+    pub fn turns(&self) -> usize {
+        self.turns.get()
+    }
+
+    /// A turn that a check waited for in its own way.
+    pub fn count_turn(&self) {
+        self.turns.set(self.events("turn.ended").len());
+    }
+
+    /// All that was said to the conversation.
+    pub fn said(&self) -> String {
+        fs::read_to_string(self.run_dir().join("said.jsonl")).unwrap_or_default()
+    }
+
+    /// Writes an event into the record, as a runner would have.
+    pub fn note(&self, mut event: Value) -> Result<(), String> {
+        event["at"] = "2026-12-24T10:00:00Z".into();
+        let file = self.run_dir().join("events.jsonl");
+        fs::write(file, format!("{}{event}\n", self.record())).map_err(|error| error.to_string())
+    }
+
+    /// Takes the last event of this kind out of the record, with all after it, as a stop before
+    /// it was written would have.
+    pub fn forget_from_last(&self, kind: &str) -> Result<(), String> {
+        let record = self.record();
+        let kind = format!(r#""type":"{kind}""#);
+        let found = record.rfind(&kind).ok_or("there is no such event")?;
+        let end = record[..found].rfind('\n').map_or(0, |end| end + 1);
+        let file = self.run_dir().join("events.jsonl");
+        fs::write(file, &record[..end]).map_err(|error| error.to_string())
     }
 
     /// The folder in which the engine works.

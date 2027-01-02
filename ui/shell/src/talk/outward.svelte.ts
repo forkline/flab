@@ -442,9 +442,12 @@ export class Outward {
     this.look = now
     this.isFull = true
     this.steps = now.steps
-    const around = ({ remote, base, hooks, programs }: GitLook) =>
+    const around = ({ remote, base, hooks, programs, program_hashes }: GitLook) =>
       // The first push makes the branch that an empty remote begins with.
-      JSON.stringify([remote?.name, remote?.address, remote?.github, base, hooks, programs])
+      JSON.stringify([
+        ...[remote?.name, remote?.address, remote?.github, base],
+        ...[hooks, programs, program_hashes],
+      ])
     const no = kind === 'push' ? now.no_push : now.no_pull_request
     if (around(was) !== around(now)) {
       this.stop = {
