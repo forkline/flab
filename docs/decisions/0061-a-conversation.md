@@ -244,7 +244,7 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 - **One or two columns, broken lines and white space** are buttons, and stay as somebody chose them. In two columns, a line stands beside the one that replaced it, which is the one that has most words in common, and the words that differ are marked.
 - **Without white space** the tool itself compares the lines. So it holds for the change that is there, and nothing is read again.
 - **What was added has a solid edge and what was removed a broken one,** so nobody has to tell the two by their colour.
-- **Code has the colours of the theme's groups,** mixed with that of its text, so they can be read in each theme. A small reader in `@forkline/flab-tool/syntax` knows comments, texts, numbers and the words of about twenty languages, and no grammar. It can be wrong in a rare line, such as a regular expression with a quote in it.
+- **Code has the colours of the theme's groups,** the same ones as in an answer. See [Colours for code](#colours-for-code). Each side of a change is read by itself, so a comment that was taken out colours nothing that stays.
 - **Lines that are as before are left out,** with how many. They can't be unfolded: the patch has three of them around each change, and the tool gets no whole files.
 
 **Only the lines near the ones in view are on the page.** The rest has its place and no content, so 10,000 lines can be read 0.15 to 0.18 s after the press, and 100 after 0.10 s ([measured](../experiments/0164-a-change-of-10000-lines.md)).
@@ -395,12 +395,13 @@ The list of the engine and the model has all of the engine's commands behind one
 
 ### Colours for code
 
-The conversation tool colours code itself, with about 300 lines: comments, words of the language, text, numbers, names, and the lines of a diff. It knows about 20 groups of languages by their usual names after a fence, and no grammar. What it doesn't know has no colours. All colours are ones that the theme has already, and a test checks their contrast on the colour behind code in every theme.
+Flab has one small reader for code, `@forkline/flab-tool/syntax`, and one set of colours for what it finds, `@forkline/flab-tool/code`. Answers, the tool Change and the block `diff` use both, so the same line looks the same in each of them. It knows comments, words of the language, text, numbers, names, and the lines of a diff, in about 20 groups of languages by their usual names after a fence or the ending of a file, and no grammar. It can be wrong in a rare line, such as a regular expression with a quote in it. What it doesn't know has no colours. All colours are mixed from the theme's groups and its text, and a test checks their contrast in every theme, on the colour behind code and on those of added and removed lines.
 
 - **What a model writes can be anything,** so no pattern tries the same place in two ways, and a text or a comment without an end is taken whole. The time grows with the length only.
 - It makes elements from parts of the text and never HTML. What you copy is what was written.
 - The first 50 lines have their colours at once. The others get them in pieces of 5 ms, and the browser skips what isn't in view. After 300,000 characters there are no more. [Experiment 165](../experiments/0165-reading-a-long-conversation.md) has the numbers.
 - While an answer arrives, only its last 50 lines are read again.
+- A line of a change with more than 2,000 characters has no colours.
 - A block of code is at most three quarters as high as the window, and scrolls by itself.
 
 ### Pictures in a message

@@ -532,35 +532,6 @@ pre.code {
   contain-intrinsic-height: auto calc(var(--lines) * 1.6em);
 }
 
-/* All of them are tested to be readable on code, in every theme. */
-.code .is-c {
-  color: var(--flab-text-quiet);
-}
-
-.code .is-k {
-  color: var(--flab-kinds-factory);
-}
-
-.code .is-s {
-  color: var(--flab-good-text);
-}
-
-.code .is-n {
-  color: var(--flab-kinds-work);
-}
-
-.code .is-f {
-  color: var(--flab-selected-text);
-}
-
-.code .is-add {
-  color: var(--flab-added-text);
-}
-
-.code .is-del {
-  color: var(--flab-removed-text);
-}
-
 .along pre {
   overflow-wrap: anywhere;
 }
