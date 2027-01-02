@@ -62,11 +62,12 @@ pub struct NextLook {
 /// says. All zero and empty without a copy, and if there is nothing to keep.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct InCopy {
-    /// Those that a branch made now would have.
+    /// Those that a commit made now would have: what is different from the newest branch or commit
+    /// that was made of it, or else from where the copy began.
     pub files: usize,
     pub added: u64,
     pub removed: u64,
-    /// The person's repository has a branch that was made from the copy, with less than this.
+    /// The person's repository has a branch that was made from the copy, without this.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub partly: bool,
     /// Why no branch can be made of the copy as it is, so that something in it can't be kept.
@@ -241,24 +242,26 @@ impl Core {
             });
         }
         let dir = self.conversation_folder(id)?;
-        Ok(match talk::copy_held(&dir).await {
-            Ok(held) => {
-                let held = held.unwrap_or_default();
-                InCopy {
-                    files: held.files,
-                    added: held.added,
-                    removed: held.removed,
-                    partly: held.partly,
-                    blocked: held.blocked,
-                    unsure: held.unsure,
-                    ..InCopy::default()
+        Ok(
+            match talk::copy_held(&dir, &crate::outward::commits(&dir)).await {
+                Ok(held) => {
+                    let held = held.unwrap_or_default();
+                    InCopy {
+                        files: held.files,
+                        added: held.added,
+                        removed: held.removed,
+                        partly: held.partly,
+                        blocked: held.blocked,
+                        unsure: held.unsure,
+                        ..InCopy::default()
+                    }
                 }
-            }
-            Err(error) => InCopy {
-                problem: Some(error.to_string()),
-                ..InCopy::default()
+                Err(error) => InCopy {
+                    problem: Some(error.to_string()),
+                    ..InCopy::default()
+                },
             },
-        })
+        )
     }
 
     /// The first or last entry of the main agent of this type, with its number. After an entry, only

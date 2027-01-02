@@ -267,27 +267,8 @@ pub(super) async fn heads(
         settings,
         said,
     };
-    let mut ask = outside(folder);
     let name = format!("refs/heads/{branch}");
-    ask.args([
-        "ls-remote",
-        "--symref",
-        "--end-of-options",
-        url,
-        "HEAD",
-        &name,
-    ]);
-    let limits = Limits {
-        time: ASKING,
-        bytes: LARGEST_ANSWER,
-        memory: LARGEST_IN_MEMORY,
-    };
-    let mut ask = remote.reach(ask);
-    // It's the person's own remote, which can also be a folder on this computer.
-    ask.env("GIT_ALLOW_PROTOCOL", "https:http:ssh:git:file");
-    let answer = limits.run(ask, folder).await?;
-    let answer = answer.or_said(&remote)?;
-    let answer = String::from_utf8_lossy(&answer);
+    let answer = listed(&remote, folder, &["HEAD", &name]).await?;
     let mut heads = super::outward::Heads::default();
     for line in answer.lines() {
         let Some((left, right)) = line.split_once('\t') else {
@@ -301,7 +282,30 @@ pub(super) async fn heads(
             heads.branch = Some(left.to_owned());
         }
     }
+    if heads.default.is_none() && heads.branch.is_none() {
+        // A long answer is one of a remote that has something.
+        let all = listed(&remote, folder, &["refs/heads/*"]).await;
+        heads.is_empty = all.is_ok_and(|all| all.is_empty());
+    }
     Ok(heads)
+}
+
+/// What the person's own remote has under these names.
+async fn listed(remote: &Remote, folder: &Path, names: &[&str]) -> Result<String> {
+    let mut ask = outside(folder);
+    ask.args(["ls-remote", "--symref", "--end-of-options", &remote.url]);
+    ask.args(names);
+    let limits = Limits {
+        time: ASKING,
+        bytes: LARGEST_ANSWER,
+        memory: LARGEST_IN_MEMORY,
+    };
+    let mut ask = remote.reach(ask);
+    // It can also be a folder on this computer.
+    ask.env("GIT_ALLOW_PROTOCOL", "https:http:ssh:git:file");
+    let answer = limits.run(ask, folder).await?;
+    let answer = answer.or_said(remote)?;
+    Ok(String::from_utf8_lossy(&answer).into_owned())
 }
 
 /// Whether the host is only a name in the person's settings of SSH, such as `git@work:acme/shop`.

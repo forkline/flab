@@ -117,10 +117,12 @@ fn is_address_with_password(word: &str) -> bool {
 
 /// Names of files that usually hold a secret, and their ends.
 const PRIVATE_NAMES: &[&str] = &[
+    ".envrc",
     ".git-credentials",
     ".netrc",
     ".npmrc",
     ".pgpass",
+    ".pypirc",
     "credentials",
     "credentials.json",
     "id_dsa",
@@ -135,12 +137,15 @@ const PRIVATE_NAMES: &[&str] = &[
 ];
 const PRIVATE_ENDS: &[&str] = &[
     ".env",
+    ".jks",
     ".kdbx",
     ".key",
     ".keystore",
     ".p12",
     ".pem",
     ".pfx",
+    ".ppk",
+    ".tfvars",
     ".token",
 ];
 
@@ -271,6 +276,31 @@ mod tests {
     fn made(start: &str, length: usize) -> String {
         let filler = "a1B2c3D4e5".repeat(length / 10 + 1);
         format!("{start}{}", &filler[..length - start.len()])
+    }
+
+    #[test]
+    fn files_that_usually_hold_a_secret_are_known_by_their_name() {
+        for name in [
+            ".env",
+            "prod.env",
+            ".env.local",
+            ".envrc",
+            ".pypirc",
+            "prod.tfvars",
+        ] {
+            assert!(is_private_name(name), "{name}");
+        }
+        for name in ["release.jks", "Work.PPK", "server.pem", "id_ed25519"] {
+            assert!(is_private_name(name), "{name}");
+        }
+        for name in [
+            ".env.example",
+            "prod.tfvars.example",
+            "environment.rs",
+            "keys.md",
+        ] {
+            assert!(!is_private_name(name), "{name}");
+        }
     }
 
     #[test]

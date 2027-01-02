@@ -58,7 +58,7 @@ While an agent works, 21 things were in sight in the panel besides the messages,
 
 | | Looks like | For |
 | --- | --- | --- |
-| **The main one** | Filled, one at most | What leads now: "Send", an answer, "Keep…" |
+| **The main one** | Filled, one at most | What leads now: "Send", an answer, "Commit…" |
 | **A button** | Quiet grey | The other answers, "Take back" |
 | **A choice** | Words with a small arrow, no fill | Engine and model, product, place |
 | **A sign** | An icon with a name and a tooltip | Back, "⋯", "Stop", "Send" |

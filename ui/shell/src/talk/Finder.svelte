@@ -340,7 +340,15 @@ function show(ref: Ref, at?: number) {
             </p>
             <ul class="files">
               {#each copy.files as file, at (at)}
-                <li><bdi>{exactly(file.path)}</bdi> <span class="small quiet">{file.change}</span></li>
+                <li>
+                  <bdi>{exactly(file.path)}</bdi>
+                  <span class="small quiet">{file.change}</span>
+                  {#if file.private}
+                    <span class="small quiet">
+                      · usually holds a secret{asked.how === 'delete' ? '' : ', and the patch has it'}
+                    </span>
+                  {/if}
+                </li>
               {/each}
               {#if copy.more_files > 0}
                 <li class="quiet">and {copy.more_files} more</li>

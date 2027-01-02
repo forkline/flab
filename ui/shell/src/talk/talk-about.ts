@@ -14,6 +14,11 @@ export interface TalkAbout {
   hasWork: boolean
   /** More can be said in it. */
   isOpen: boolean
+  /**
+   * Changes when what can be committed may have changed. Without one, it works where nothing can be
+   * committed.
+   */
+  changes: string | undefined
   /** There is one, and not only the field for a new one. */
   isThere: boolean
 }

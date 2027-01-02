@@ -58,11 +58,13 @@ impl Repository {
         self.run("shop", "echo changed > greeting.txt");
         let outward = self.outward().await;
         let parent = outward.head().await.unwrap();
-        let files = ["greeting.txt".to_owned()];
+        let skip = BTreeSet::new();
+        let files = outward.changed(&parent, &skip).await.unwrap().files;
         let new = NewCommit {
             branch: "topic",
             parent: &parent,
             files: &files,
+            skip: &skip,
             message: "Greet anew",
             in_place: true,
             switch: true,
@@ -180,4 +182,167 @@ fn the_address_for_a_pull_request_is_one_that_the_server_named() {
     );
     assert_eq!(address_in("To https://git.example/shop\n"), None);
     assert_eq!(address_in("remote: javascript:alert(1)\n"), None);
+}
+
+#[tokio::test]
+async fn a_look_names_every_hook_and_every_program_of_the_repository() {
+    let repository = Repository::new();
+    with_identity(&repository);
+    repository.run(
+        "shop",
+        "for name in post-index-change reference-transaction pre-push; do \
+         printf '#!/bin/sh\\n' > .git/hooks/$name && chmod 755 .git/hooks/$name; done && \
+         echo true > .git/hooks/pre-commit && \
+         git config hook.lint.event pre-commit && git config hook.lint.command true && \
+         git config hook.off.event pre-commit && git config hook.off.enabled false && \
+         git config --add hook.was.event pre-push && git config --add hook.was.event '' && \
+         git config filter.big.clean cat && git config core.sshCommand ssh && \
+         git config gpg.program gpg && git config --global core.askPass mine",
+    );
+    let outward = repository.outward().await;
+    let named = |starts: &Starts| {
+        let hooks = starts.hooks.iter();
+        let hooks = hooks.map(|one| (one.name, one.setting.clone()));
+        let programs = starts.programs.iter().map(|one| one.setting.clone());
+        (hooks.collect::<Vec<_>>(), programs.collect::<Vec<_>>())
+    };
+    let commit = outward.commit_starts().await.unwrap();
+    let push = outward.push_starts().await.unwrap();
+    let (hooks, programs) = named(&commit);
+    let lint = Some("hook.lint".to_owned());
+    let file = |name| (name, None);
+    assert_eq!(
+        hooks,
+        [
+            ("pre-commit", lint),
+            file("post-index-change"),
+            file("reference-transaction"),
+        ]
+    );
+    // Nothing is signed, so that program has no part.
+    assert_eq!(programs, ["filter.big.clean"]);
+    let (hooks, programs) = named(&push);
+    assert_eq!(hooks, [file("pre-push"), file("reference-transaction")]);
+    assert_eq!(programs, ["core.sshcommand"]);
+
+    // Another command or another file is another hook.
+    repository.run(
+        "shop",
+        "git config hook.lint.command false && echo exit >> .git/hooks/pre-push && \
+         git config commit.gpgSign true",
+    );
+    let now = outward.commit_starts().await.unwrap();
+    assert_ne!(now.hooks[0].hash, commit.hooks[0].hash);
+    assert_eq!(named(&now).1, ["filter.big.clean", "gpg.program"]);
+    let now = outward.push_starts().await.unwrap();
+    assert_ne!(now.hooks[0].hash, push.hooks[0].hash);
+    assert_eq!(now.hooks[1].hash, push.hooks[1].hash);
+}
+
+#[tokio::test]
+async fn what_changes_after_the_look_is_not_committed() {
+    let repository = Repository::new();
+    with_identity(&repository);
+    repository.run("shop", "echo changed > greeting.txt && echo a > also");
+    let outward = repository.outward().await;
+    let parent = outward.head().await.unwrap();
+    let skip = BTreeSet::new();
+    let files = outward.changed(&parent, &skip).await.unwrap().files;
+    let new = |files| NewCommit {
+        branch: "topic",
+        parent: &parent,
+        files,
+        skip: &skip,
+        message: "Greet anew",
+        in_place: true,
+        switch: true,
+    };
+    // A file that became a folder, and one that has other content.
+    for line in [
+        "rm also && mkdir also && echo b > also/b",
+        "rm -r also && echo c > also",
+    ] {
+        repository.run("shop", line);
+        let error = outward.commit(&new(&files), STEP).await.unwrap_err();
+        assert!(error.to_string().contains("files changed"), "{error}");
+        assert_eq!(repository.run("shop", "git branch --list topic"), "");
+    }
+
+    // A program that writes the file in another way into the repository is no change.
+    repository.run(
+        "shop",
+        "git config filter.loud.clean 'tr a-z A-Z' && echo 'also filter=loud' > .git/info/attributes",
+    );
+    let files = outward.changed(&parent, &skip).await.unwrap().files;
+    let done = outward.commit(&new(&files), STEP).await.unwrap();
+    assert!(done.ok, "{}", done.said);
+    assert_eq!(repository.run("shop", "git show topic:also"), "C");
+}
+
+#[tokio::test]
+async fn a_push_goes_to_the_address_that_was_shown() {
+    let repository = Repository::new();
+    with_identity(&repository);
+    repository.run(
+        ".",
+        "git init --quiet --bare other.git && git -C shop branch topic",
+    );
+    let outward = repository.outward().await;
+    let remote = outward.remote("topic").await.unwrap().unwrap();
+    let commit = outward.tip("topic").await.unwrap();
+    // The name means another one by now.
+    repository.run("shop", "git remote set-url origin \"$PWD/../other.git\"");
+    let done = outward.push(&remote, "topic", &commit, STEP).await.unwrap();
+    assert!(done.ok, "{}", done.said);
+    assert_eq!(repository.run("other.git", "git branch"), "");
+    assert_eq!(repository.run("remote.git", "git rev-parse topic"), commit);
+    assert_eq!(repository.run("shop", "git rev-parse origin/topic"), commit);
+
+    // And so does the address.
+    repository.run(
+        "shop",
+        "git config url.\"$PWD/../other.git\".insteadOf \"$PWD/../remote.git\"",
+    );
+    let error = outward.push(&remote, "next", &commit, STEP).await;
+    let error = error.unwrap_err().to_string();
+    assert!(error.contains("another address"), "{error}");
+    assert_eq!(repository.run("other.git", "git branch"), "");
+}
+
+#[tokio::test]
+async fn a_remote_without_any_branch_is_told_from_one_that_names_no_default() {
+    let repository = Repository::new();
+    let outward = repository.outward().await;
+    let remote = outward.remote("topic").await.unwrap().unwrap();
+    let heads = async || outward.heads(&remote, "topic").await.unwrap();
+    let now = heads().await;
+    assert_eq!(
+        (now.default.as_deref(), now.is_empty),
+        (Some("main"), false)
+    );
+    repository.run("remote.git", "git symbolic-ref HEAD refs/heads/gone");
+    let now = heads().await;
+    assert_eq!((now.default, now.is_empty), (None, false));
+    repository.run("remote.git", "git update-ref -d refs/heads/main");
+    assert!(heads().await.is_empty);
+}
+
+#[tokio::test]
+async fn a_pull_request_is_looked_for_where_a_push_goes() {
+    let of = async |url: &str, written: &str| {
+        let remote = Remote {
+            name: "origin".to_owned(),
+            url: url.to_owned(),
+            written: written.to_owned(),
+        };
+        let found = on_github(&remote).await;
+        found.map(|one| (one.repository, one.pushes_elsewhere))
+    };
+    let (mine, theirs) = ("https://github.com/me/shop", "https://github.com/acme/shop");
+    assert_eq!(of(mine, theirs).await, Some(("me/shop".into(), false)));
+    assert_eq!(
+        of("/srv/shop.git", theirs).await,
+        Some(("acme/shop".into(), true))
+    );
+    assert_eq!(of("/srv/shop.git", "/srv/shop.git").await, None);
 }
