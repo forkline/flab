@@ -1194,8 +1194,10 @@ impl<'a> Runner<'a> {
 
         // As it was before the engine ended, because the end isn't read yet.
         let (open, busy) = (self.talk.has_open_turn(), self.talk.is_busy());
-        let said = self.talk.lines();
         self.read()?;
+        // All that is written by now was written for that turn, also what the runner hadn't read
+        // yet: nothing says before this that the engine is gone.
+        let said = self.talk.lines();
         self.finish_agent_stops()?;
         let ending = self.talk.closing().is_some() || self.shutdown.is_cancelled();
         match end {
