@@ -19,13 +19,19 @@ import { type Lives, lives, oldAfter } from '@forkline/flab-tool/answer'
 import { agoOf } from '@forkline/flab-tool/when'
 import { writing } from '@forkline/flab-tool/writing'
 import { arrivals } from './arriving.ts'
+import { begunFrom } from './begun.ts'
 import { inTheMiddle, neighbour, showAgent, showAll } from './entries.ts'
+import { fileLinks } from './files.ts'
 import { finder } from './find.ts'
-import { type Folding, foldings, type Reading } from './folding.ts'
+import { foldings, type Reading } from './folding.ts'
 import { gathered } from './gather.ts'
+import { withLeftBehind } from './left.ts'
 import { make, setText } from './make.ts'
+import { turnMarks } from './marks.ts'
 import { quotes, type Written } from './passage.ts'
+import { rememberBreaks } from './piece.ts'
 import { isPerson, replies } from './replies.ts'
+import { openRun } from './runs.ts'
 import { aboutThere, noticesOf } from './words.ts'
 
 const flab = await connect<{
@@ -115,6 +121,9 @@ const readRuns = gathered(
 const timeOf = (at: string) =>
   new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
+/** Where it came from, if it went on from another one. */
+let begun: ReturnType<typeof begunFrom> | undefined
+
 /** What its agents started elsewhere. It is only asked for if its record has a start call. */
 let there: { id?: string; rows: AgentRow[]; behind?: string } = { rows: [] }
 
@@ -178,6 +187,7 @@ function keepText(isOn: boolean) {
   keep.setAttribute('aria-pressed', String(isOn))
 }
 keepText(false)
+rememberBreaks(flab.store)
 // Without an answer, it stays as it is.
 void flab.store.get<boolean>('keep-text').then(
   (isOn) => keepText(isOn === true),
@@ -202,7 +212,7 @@ let lastHeight = 0
 let isOpening = false
 /** Whether that is the place where it is. */
 let isAtTurn = false
-let folding: Folding | undefined
+let folding: ReturnType<typeof withLeftBehind> | undefined
 /** What stands above the first message, so that an answer stays where it is when steps fold. */
 let room = 0
 function setFollowing(isOn: boolean) {
@@ -265,7 +275,7 @@ function seek() {
   main.querySelector('article.sought')?.classList.remove('sought')
   entry.classList.add('sought')
   folding?.reveal(entry)
-  if (entry.hidden) entry.hidden = false
+  openRun(entry)
   // One that is higher than the page shows its beginning.
   const show = () =>
     entry.scrollIntoView({ block: entry.offsetHeight < main.clientHeight ? 'center' : 'start' })
@@ -285,6 +295,7 @@ function topOfTurn() {
   return Math.max(top, answer - main.clientHeight * 0.6)
 }
 function stay() {
+  turns.look()
   seek()
   const top = topOfTurn()
   isAtTurn = top !== undefined
@@ -394,7 +405,7 @@ main.addEventListener('keydown', (event) => {
   event.preventDefault()
   setFollowing(false)
   // A line of steps is there to be pressed.
-  const press = next.querySelector<HTMLElement>(':scope.fold > button') ?? next
+  const press = next.querySelector<HTMLElement>(':scope:is(.fold, .run) > button') ?? next
   // What was selected belongs to the one before.
   getSelection()?.removeAllRanges()
   press.focus({ preventScroll: true })
@@ -447,6 +458,8 @@ function goTo(n: number) {
   seek()
 }
 flab.onGo(goTo)
+const turns = turnMarks(main, goTo)
+talk.append(turns.element)
 
 // Not with `:has()`, because the browser would look at it again with each new word.
 const showKeys = () => {
@@ -548,14 +561,20 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
   waited = undefined
   arriving = arrivals()
   pastLine.hidden = true
-  folding = foldings(reading, {
+  const short = {
     isShort,
-    onPast(isThere, at = '') {
+    onPast(isThere: boolean, at = '') {
       pastLine.hidden = !isThere
       const ago = agoOf(Date.parse(at) || 0, Date.now())
       setText(wantedAgo, / (min|h)$/.test(ago) ? `You wanted this ${ago} ago.` : '')
     },
-  })
+  }
+  const undo = (back: string) => flab.request('flab/conversation.back', ref, { undo: back })
+  folding = withLeftBehind(foldings(reading, short), reading, undo)
+  begun = begunFrom(
+    (from) => view.read(from),
+    (from) => void flab.show(from),
+  )
   /** What the last press put into the field, which the next one may take the place of. */
   const putKey = `put ${ref.connection} ${ref.id}`
   let put: string | undefined
@@ -566,8 +585,11 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
     },
     () => {},
   )
+  links = fileLinks(main, (file) => void flab.show({ ...ref, file }))
+  changedIn = undefined
   const uses = {
     arrivals: arriving,
+    files: links,
     replies,
     asking: {
       async put(text: string) {
@@ -588,6 +610,15 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
     signal,
     elsewhere: ref.connection !== 'local',
     keep: ref.connection === 'local' ? keepDecision : undefined,
+    goes:
+      ref.connection === 'local'
+        ? {
+            back: (values: { before: string; text: string }) =>
+              flab.request('flab/conversation.back', ref, values),
+            aside: (values: { before: string; text: string }) =>
+              flab.request('flab/conversation.aside', ref, values),
+          }
+        : undefined,
     open: (address: string) => void flab.open(address),
     stop:
       ref.connection === 'local'
@@ -622,7 +653,7 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
         },
     goTo,
   )
-  showAll(main, ref, uses, signal, stay, came, folding).catch((error: Error) => {
+  showAll(main, ref, uses, signal, stay, came, folding, begun.element).catch((error: Error) => {
     if (signal.aborted) return
     main.setAttribute('aria-busy', 'false')
     main.append(make('p', 'problem', `The messages can’t be read. ${error.message}`))
@@ -651,11 +682,27 @@ async function loadHead(ref: Ref<'flab/conversation'>, view: View) {
     // The runs come after, so that nobody waits for them to read.
     readRuns.ask({ ref, view })
     void readThere(now, view)
+    void readChange(now, view)
   } catch (error) {
     notices.replaceChildren(
       make('p', 'problem', `This conversation can’t be read. ${(error as Error).message}`),
     )
   }
+}
+
+/** The names of files in the answers, which lead to their change. */
+let links: ReturnType<typeof fileLinks> | undefined
+/** When the change was read last, which is once for each turn and once at its end. */
+let changedIn: string | undefined
+
+async function readChange({ ref, turns, state }: Conversation, view: View) {
+  const now = `${turns} ${state === 'working' || state === 'asking'}`
+  if (ref.connection !== 'local' || now === changedIn) return
+  changedIn = now
+  const mine = links
+  // Without an answer, the names are only names.
+  const { files } = (await view.changes(ref).catch(() => undefined)) ?? { files: [] }
+  if (mine === links && files.length > 0) mine?.know(files.map(({ path }) => path))
 }
 
 function showHead(now: Conversation) {
@@ -668,6 +715,8 @@ function showHead(now: Conversation) {
   // What ends while somebody looks is read at the end, where it came.
   if (goes) isOpening = false
   folding?.hear()
+  folding?.tell(now)
+  begun?.hear(now)
   // An answer that nothing more comes to can be drawn in another way, and get longer.
   if (following) stay()
   const { unsure = [] } = now
@@ -677,6 +726,7 @@ function showHead(now: Conversation) {
   // Flab says the rest around the tool: its title above, and what it does now at the field.
   setText(about, now.there ? aboutThere(now) : '')
   const words = noticesOf(now)
+  if (now.backs?.at(-1)?.state === 'going') words.push('It goes back, and puts the files back.')
   if (unsure.length > 0)
     words.push('Nobody knows whether your last message arrived. Look before you send it again.')
   const old = [...notices.children].map(({ textContent }) => textContent)

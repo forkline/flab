@@ -229,6 +229,11 @@ export interface Flab<C extends Contract> {
    * your tool shows, such as the one that a passage at the field is from.
    */
   onGo(hear: (entry: number) => void): void
+  /**
+   * Calls `hear` with the path of a file that the person wants to see in the change that your tool
+   * shows, such as the one that they pressed in an answer. It can come before your inputs.
+   */
+  onFile(hear: (path: string) => void): void
   /** Publishes a selection that other tools can follow. */
   select<N extends keyof C['selects'] & string>(
     selection: N,
@@ -446,6 +451,8 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
   const comments = new Map<string, WaitingComment[]>()
   let hearingFind: (() => void) | undefined
   let hearingGo: ((entry: number) => void) | undefined
+  let hearingFile: ((path: string) => void) | undefined
+  let earlyFile: string | undefined
   const watchingComments = new Map<string, (comments: readonly WaitingComment[]) => void>()
   const watchers = new Map<string, (bound: Bound, before?: Ref | null) => void>()
   const selected = new Map<string, (ref: Ref | null) => void>()
@@ -556,6 +563,10 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
         return hearingFind?.()
       case 'go':
         return hearingGo?.(data.at)
+      case 'file':
+        if (hearingFile) return hearingFile(data.path)
+        earlyFile = data.path
+        return
       case 'selected':
         selections.set(data.name, data.ref)
         return selected.get(data.name)?.(data.ref)
@@ -623,6 +634,11 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
     },
     onGo(hear) {
       hearingGo = hear
+    },
+    onFile(hear) {
+      hearingFile = hear
+      if (earlyFile !== undefined) hear(earlyFile)
+      earlyFile = undefined
     },
     // Without a name, the first one is what to call.
     watch(...given: unknown[]) {

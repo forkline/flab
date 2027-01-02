@@ -414,7 +414,7 @@ export function agents(
       return
     }
     if (!row.stop) {
-      row.stop = make('button', 'flab-stop', 'Stop')
+      row.stop = make('button', 'flab-stop-agent', 'Stop')
       row.stop.type = 'button'
       row.element.insertBefore(row.stop, row.fold)
     }
@@ -889,7 +889,7 @@ export function agents(
     const line = lineAt(event.target)
     if (!line) return
     // Its own button, which chooses nothing.
-    if ((event.target as Element).closest('.flab-stop')) {
+    if ((event.target as Element).closest('.flab-stop-agent')) {
       if (line.node) now.onStop?.(line.node.agent)
       return
     }
@@ -908,7 +908,7 @@ export function agents(
   tree.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.altKey || event.metaKey) return
     // Enter and the space bar press it.
-    if ((event.target as Element).closest('.flab-stop')) return
+    if ((event.target as Element).closest('.flab-stop-agent')) return
     const line = lineAt(event.target)
     if (!line) return
     const at = lines.indexOf(line)
@@ -1042,12 +1042,12 @@ const style = `
 .flab-agents .flab-part[data-state=asking] { color: var(--flab-attention-text); font-weight: 600; }
 .flab-agents .flab-part[data-state=failed] { color: var(--flab-bad-text); font-weight: 600; }
 
-.flab-agents .flab-stop { flex: none; position: relative; align-self: start; margin-block: -3px; min-height: 28px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--flab-text-quiet) 55%, transparent); border-radius: var(--flab-shape-button); background: var(--flab-panel); color: var(--flab-text); font-size: var(--flab-type-size-small); font-weight: 600; cursor: pointer; }
-.flab-agents .flab-stop::after { position: absolute; inset: -6px -4px; content: ''; }
-.flab-agents .flab-stop:hover { background: var(--flab-quiet); }
-@media (pointer: coarse) { .flab-agents .flab-stop::after { inset: -9px -8px; } }
+.flab-agents .flab-stop-agent { flex: none; position: relative; align-self: start; margin-block: -3px; min-height: 28px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--flab-text-quiet) 55%, transparent); border-radius: var(--flab-shape-button); background: var(--flab-panel); color: var(--flab-text); font-size: var(--flab-type-size-small); font-weight: 600; cursor: pointer; }
+.flab-agents .flab-stop-agent::after { position: absolute; inset: -6px -4px; content: ''; }
+.flab-agents .flab-stop-agent:hover { background: var(--flab-quiet); }
+@media (pointer: coarse) { .flab-agents .flab-stop-agent::after { inset: -9px -8px; } }
 /* Where there is little room, the name counts for more than how long it has been. */
-@container (width < 420px) { .flab-agents .flab-agent:has(> .flab-stop) .flab-time { display: none; } }
+@container (width < 420px) { .flab-agents .flab-agent:has(> .flab-stop-agent) .flab-time { display: none; } }
 .flab-agents .flab-end { display: flex; flex: none; flex-direction: column; align-items: end; font-size: var(--flab-type-size-small); line-height: 22px; text-align: right; white-space: nowrap; }
 .flab-agents .flab-state { color: var(--flab-text-quiet); }
 .flab-agents :is([data-state=working], [data-state=starting]) .flab-state { color: var(--flab-selected-text); font-weight: 600; }

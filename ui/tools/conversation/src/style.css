@@ -129,7 +129,7 @@ article {
   contain-intrinsic-height: auto 32px;
 }
 
-article:is([hidden], .folded) {
+article:is([hidden], .folded, .within, .told, .gone, .over) {
   display: none;
 }
 
@@ -171,6 +171,194 @@ main > div > .box:nth-last-child(-n + 2 of .box:not([hidden])) > article,
 /* Its width follows from its words, so nothing in it may be as wide as there is room. */
 .message .flab-text.flab-block {
   container-type: normal;
+}
+
+/*
+ * Under one's own message is a row of what one can do there. It has its place also while nobody sees
+ * it, so that nothing moves when the pointer goes by. The colour is only behind the words.
+ */
+.goes {
+  position: relative;
+  isolation: isolate;
+  min-width: 120px;
+  margin-bottom: 0;
+  padding-bottom: 37px;
+  background: none;
+}
+
+.goes::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 28px;
+  border-radius: inherit;
+  background: var(--flab-selected-fill);
+  content: "";
+}
+
+.goes.sought::before {
+  background: none;
+}
+
+.acts {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  opacity: 0;
+}
+
+.goes:is(:hover, :focus, :focus-within) > .acts {
+  opacity: 1;
+}
+
+#from summary::before {
+  display: none;
+}
+
+#from summary {
+  display: block;
+  width: fit-content;
+  padding: 0;
+  font-size: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.acts > time {
+  white-space: nowrap;
+  margin-right: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.acts > button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  min-height: 26px;
+  padding: 0;
+  background: none;
+  color: var(--flab-text-quiet);
+}
+
+.acts > button[hidden] {
+  display: none;
+}
+
+.acts > button:hover {
+  background: var(--flab-quiet);
+  color: inherit;
+}
+
+.acts > button[aria-disabled="true"],
+.acts > button[aria-busy="true"] {
+  opacity: 0.45;
+}
+
+.acts svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.why:not(:empty) {
+  margin-top: 6px;
+  color: var(--flab-attention-text);
+}
+
+@media (pointer: coarse) {
+  .goes {
+    padding-bottom: 45px;
+  }
+
+  .goes::before {
+    inset: 0 0 36px;
+  }
+
+  .acts {
+    height: 36px;
+    opacity: 1;
+  }
+
+  .goes {
+    min-width: 140px;
+  }
+
+  .acts > button {
+    width: 40px;
+    min-height: 36px;
+  }
+}
+
+/* What the engine doesn't know any more, while somebody looks at it. */
+.behind {
+  opacity: 0.62;
+}
+
+.behind > :is(.acts, .why) {
+  display: none;
+}
+
+.back > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.back {
+  border-bottom: 1px solid var(--flab-line);
+}
+
+.back > ul,
+#from ul {
+  margin: 4px 0 2px;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+:is(.back, .note) > p:empty,
+#from > p:empty {
+  display: none;
+}
+
+:is(.back, .note) .undo {
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: 13px;
+}
+
+#from {
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--flab-line);
+}
+
+#from > p {
+  margin: 0 0 2px;
+}
+
+#from button {
+  min-height: 0;
+  padding: 0;
+  background: none;
+  color: var(--flab-link, inherit);
+  font-size: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#from .wrong,
+:is(.back, .note) .wrong {
+  color: var(--flab-attention-text);
 }
 
 /* None is stretched to the height of the one beside it, which would cut its sides. */
@@ -287,8 +475,161 @@ article + .message {
   contain-intrinsic-height: auto 200px;
 }
 
-.answer > div:first-child {
-  max-width: 62ch;
+/* Words are read in lines that aren't too long. Code and tables get all the room that there is. */
+.answer .flab-text .flab-words {
+  max-width: none;
+}
+
+.answer .flab-words > :is(p, ul, ol, blockquote, hr, .flab-heading) {
+  max-width: 70ch;
+}
+
+/* Under the last answer of a turn. */
+.whole {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  margin: 4px 0 0 -6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.final:not([aria-busy="true"]) > .whole {
+  display: flex;
+}
+
+/* One for each message of the person, at the edge that nothing else uses. */
+#turns {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  translate: 0 -50%;
+}
+
+#turns > button {
+  display: block;
+  width: 22px;
+  height: 11px;
+  min-height: 0;
+  padding: 0;
+  background: none;
+}
+
+#turns > button::before {
+  content: "";
+  display: block;
+  width: 10px;
+  height: 2px;
+  margin-left: auto;
+  border-radius: 1px;
+  background: var(--flab-line);
+}
+
+#turns > button:hover::before {
+  width: 18px;
+  background: var(--flab-text);
+}
+
+#turns > .now::before {
+  width: 16px;
+  background: var(--flab-text-quiet);
+}
+
+/* Beside the words, or not at all. */
+@media (width < 700px) or (pointer: coarse) {
+  #turns {
+    display: none;
+  }
+}
+
+/* What one can do with a piece of an answer, in its corner. */
+.piece {
+  position: relative;
+}
+
+.corner {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  gap: 2px;
+  opacity: 0.6;
+}
+
+.piece:is(:hover, :focus-within) > .corner {
+  opacity: 1;
+}
+
+.mini {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  background: none;
+  color: var(--flab-text-quiet);
+}
+
+.corner > .mini {
+  background: var(--flab-code);
+}
+
+.mini:hover,
+.mini[aria-pressed="true"] {
+  background: var(--flab-quiet);
+  color: inherit;
+}
+
+.mini svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Only where a line is longer than its room, and for whoever is at it. A finger is never just at it. */
+.piece:not(.wide) .break {
+  display: none;
+}
+
+@media (hover: hover) {
+  .piece:not(:hover, :focus-within) .break {
+    display: none;
+  }
+}
+
+/* A finger can't look below the buttons, so they have a row of their own. */
+@media (hover: none) {
+  .piece:has(.break) > :first-child {
+    padding-top: 40px;
+  }
+}
+
+/* Its last column stays free of the button. */
+.piece > .flab-wide {
+  padding-right: 34px;
+}
+
+.file {
+  color: var(--flab-selected-text);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.file > code {
+  color: inherit;
+}
+
+.file:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* The steps of a turn that has ended. The line under it is where the answer begins. */
@@ -297,7 +638,7 @@ article + .message {
   border-bottom: 1px solid var(--flab-line);
 }
 
-.fold > button {
+:is(.fold, .run, .back > div) > button:first-child {
   display: inline-flex;
   /* So that the line is in the middle where a finger needs more room. */
   flex-wrap: wrap;
@@ -315,12 +656,12 @@ article + .message {
   line-height: 1.45;
 }
 
-.fold > button:hover > span:first-child {
+:is(.fold, .run, .back > div) > button:first-child:hover > span:first-child {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-.fold > button::after {
+:is(.fold, .run, .back > div) > button:first-child::after {
   content: "";
   align-self: center;
   width: 6px;
@@ -331,12 +672,16 @@ article + .message {
   rotate: 45deg;
 }
 
-.fold > button[aria-expanded="true"]::after {
+:is(.fold, .run, .back > div) > button:first-child[aria-expanded="true"]::after {
   translate: 0 -2px;
   rotate: 135deg;
 }
 
 :is(.message, .answer) > p:empty {
+  display: none;
+}
+
+:is(.fold, .run) > button > .quiet:empty {
   display: none;
 }
 
@@ -516,6 +861,16 @@ pre {
   white-space: pre-wrap;
 }
 
+/* As it was written, and it scrolls sideways. "Break lines" is for who wants it otherwise. */
+pre.code {
+  white-space: pre;
+}
+
+.breaks pre.code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* One looks at it, and not past it, so it may be as long as most of the page. */
 pre.code {
   max-height: max(300px, 75vh);
@@ -523,6 +878,12 @@ pre.code {
 
 .code :is(code, .lines) {
   display: block;
+}
+
+/* So wide as its longest line, because what the browser may skip is cut at its edge. */
+html:not(.breaks) .code .lines {
+  width: max-content;
+  min-width: 100%;
 }
 
 /* A short piece is laid out at once: a guess would be wrong by each line that is broken, and what
@@ -659,6 +1020,13 @@ pre.code {
 }
 
 /* Quiet until somebody looks at that line. */
+:is(details, .change) > .keep {
+  display: block;
+  width: fit-content;
+  min-height: 28px;
+  font-size: 13px;
+}
+
 .request > .keep {
   display: block;
   min-height: 32px;
@@ -725,14 +1093,19 @@ pre.code {
     top: calc(50% - 8px);
   }
 
+  .mini {
+    width: 36px;
+    min-height: 36px;
+  }
+
   #to-end,
-  .fold > button,
+  :is(.fold, .run) > button,
   .request > .keep {
     min-height: 44px;
   }
 }
 
-:is(#last, #talk, #to-end, pre)[hidden] {
+:is(#last, #talk, #to-end, #turns, pre)[hidden] {
   display: none;
 }
 

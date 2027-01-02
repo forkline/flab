@@ -453,18 +453,22 @@ The [menu at `/`](0057-the-field-is-flabs.md#commands-and-files) has all of the 
 
 ### Reading what it did
 
-**When a turn ends, its steps become one line, "5 steps 12 s".** So your message and the answer to it stand next to each other, however much there was between them. The line opens to all of them, in their order. While a turn works, its steps are seen, because they say what goes on.
+**When a turn ends, its steps become one line, "Changed 2 files, ran 5 commands +12 −3 12 s".** So your message and the answer to it stand next to each other, however much there was between them. The line opens to all of them, in their order.
+
+**While a turn works, steps that are done and stand one after the other are one line too,** in the same words. What it does now stays below as a line of its own, and so does what failed. Until 2 January 2027 each step had its line until the end, and a long turn pushed everything else out of view. A file counts once, however often it was read or changed. Words that the agent says between its steps begin a new line.
 
 | Folded | Stays in view |
 | --- | --- |
 | Steps and agents that are done, thoughts | What still works or asks |
 | What it said between its steps | Its last words, its answer before a message that got one of its own, and every answer with a block that you answered |
-| What you allowed | The last three that failed or that you refused. The line counts more of them, "20 steps, 2 more failed". |
+| What you allowed | The last three that failed or that you refused. The line counts more of them, "Ran 20 commands, 2 more failed". |
 | Questions that were withdrawn | Questions that you answered, in one line with your answer |
 
 - One line never takes the place of one line. Words alone aren't steps, so they don't fold.
 - [A message that you added](#a-message-for-the-turn-that-works) is never folded. The turn goes on around it, so its steps stay in view until the turn ends, and then one line stands for those before and after the message.
 - Each step stays an entry of its own at its place, and is only not drawn. Flab's own search opens the line that it finds something in. The browser's search doesn't look into a closed line, so there is [one of Flab's own](#finding-words-in-it).
+- **What you allowed has no line of its own.** Its step says "allowed" in grey, and "Keep as a decision" is among its details. What you refused is a line, because no step says it. So is what was allowed if no step followed.
+- **A failure is told once.** If the last words of the turn say the same, the line below only says that the turn failed.
 - It works on the entries that the page gets. The steps of another agent and of a run are drawn as before.
 
 **What you read doesn't move.** Before steps fold, the page remembers where the thing is that you look at: the newest one if you follow the end, otherwise the first one in view. It is there afterwards. If nothing above can come down, as in a short conversation, the room above the first message grows by what is missing, and what comes next uses it up. The steps stay open if you are reading them: one of them is in view and you don't follow the end, or one is unfolded or has the focus.
@@ -472,6 +476,14 @@ The [menu at `/`](0057-the-field-is-flabs.md#commands-and-files) has all of the 
 **A conversation opens where its last turn begins,** if that turn has ended and doesn't fit. A long message still leaves two fifths of the height to the beginning of its answer. One that works opens at its end, and so does one in which something comes before you moved.
 
 **An entry says what the page needs for this:** a message has `seconds` once its turn has ended, but not one that was added to the turn, and a form has its `questions`, each with its words and the names of its choices. So an answer is shown in the words that you chose from, and not as `q0: even`. Each engine names the fields of its form in its own way, and the runner reads both.
+
+### Using an answer
+
+- **Words are lines of at most 70 characters, and code and tables take the whole width.** What is wider scrolls by itself.
+- **"Copy" is at each block of code and each table,** and below the last answer of a turn, beside its time. Code is copied without its fence, a table so that a spreadsheet takes it, and an answer as it was written. The tool copies with your press, because its frame can't reach the clipboard in any other way, and never reads it.
+- **"Break lines"** is beside it where a line of code is longer than its room. It counts for every block from then on, in this browser.
+- **The name of a file that this conversation changed is a link,** if it can only mean that one. It opens the change beside the conversation, at that file, also if it changed in an earlier turn. Any other name stays a name: what an agent wrote never leads to [your editor](0109-open-in-your-editor.md), not even with your press.
+- **In a long conversation, marks at the right edge** stand for your messages, with their first words, and lead to them. They come with three messages and two heights of the window, and not on a phone. Keys and screen readers have `n`, `p` and the names of the entries.
 
 ### Finding words in it
 
@@ -581,6 +593,18 @@ Flab has one small reader for code, `@forkline/flab-tool/syntax`, and one set of
 - After "Remove the copy" there is nothing to go back to.
 - A conversation from before this may not have noted enough to cut its history. Then it is refused.
 
+**On the page,** both stand at each message of yours that began a turn, in a row that is there with the pointer, the keyboard or a finger. If one can't be done, its button is pale and says why.
+
+- **"Go back to here" asks nothing,** because it can be undone. The words of the message come back into the field. If something is there already, they are only offered.
+- **What was left is one line, "3 turns left behind",** at the place where you went back, with "Undo" beside it for as long as that works. It opens to all of it, paler and with nothing to press at the messages. The same line names the files that had changed outside of the turns, and those that stayed, each with its reason.
+- **If going back fails after it began,** the line that says why has "Undo" too.
+- **"Go on from here in a new conversation" opens in the same panel,** with the words of the message in its field.
+- **"Ask on the side" is at the field while the agent works,** and in the menu of the conversation. It opens a second Conversation panel beside the first one, and takes along what you had written. The next question on the side takes that panel's place. You can put it elsewhere, keep it or close it as any other panel.
+- A conversation that came from another one says so above its first message, with a link. In the list it stands below that one, as long as both are in the same group, and says "on the side" or "went on from another". The first one shows nothing.
+- All three are also among the commands, for the conversation in front and your last message in it.
+- **Conversation asks for them with `flab/conversation.back` and `flab/conversation.aside`,** as any tool can. Flab does them at a press in its own tool. For any other tool it asks you first, and names the tool.
+- The pictures and cards of the message don't come back into the field yet.
+
 ## Alternatives
 
 | Option | Why not |
@@ -590,6 +614,8 @@ Flab has one small reader for code, `@forkline/flab-tool/syntax`, and one set of
 | One OpenCode server for everything | It ties Flab to one engine, and everything stops together |
 | Going back with the engine's own undo | It loses what you changed later, or knows only some changes |
 | Going back by resetting the private copy with Git | It removes what is ignored or not committed, and moves its branch |
+| Ask before going back | It can be undone, and a question each time teaches you to press "Yes" |
+| A place of its own for a question on the side | It would be a second way to show a conversation. A panel can be moved and replaced. |
 | Going back also in your own folder | Nothing else stops there, and the trees don't have all that is in it |
 | Trees as commits or refs in your repository | You would see them, and Git would keep them after you delete the conversation |
 | `git add` with an index of Flab's own in the folder's repository | It runs the filters that the folder's configuration names, and writes objects there |

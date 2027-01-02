@@ -160,7 +160,7 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | 14 | Titles that a model writes ([text-generation](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/text-generation.md)) | **Lacks**: the first words are the title | Medium: for scanning | W18 |
 | 15 | Archive, delete | **In part**: delete, or remove only the copy, `ui/shell/src/talk/Finder.svelte`. No archive. Deleting is final, [0088](../decisions/0088-finding-and-deleting.md). | Medium | W2 |
 | 16 | Groups of threads (beta) | **In part**: a conversation belongs to a work item or a goal, [0104](../decisions/0104-a-goal-and-its-notes.md) | Low | Otherwise |
-| 17 | A side chat that doesn't disturb the thread | **Lacks** | Medium | H12 |
+| 17 | A side chat that doesn't disturb the thread | **Has**: "Ask on the side", [0061](../decisions/0061-a-conversation.md#going-back-and-going-on-aside) | Medium | H12 |
 | 18 | A thread in a window of its own (beta) | **In part**: one window for each folder, `crates/flab-app/src/window.rs` | Medium: a second screen | No |
 | 19 | Several machines in one sidebar ([remote-access](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/remote-access.md)) | **Lacks**: only the agents of connections are listed | Low for one desktop | Later: V3 |
 
@@ -216,8 +216,8 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 
 | # | T3 Code | Flab at `c0f37a9` | Value | Part |
 | --- | --- | --- | --- | --- |
-| 53 | "Edit from here", with or without the files ([composer](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/composer.md)) | **Lacks**: in "my folder" Flab can take nothing back, [0055](../decisions/0055-where-a-conversation-works.md) | High: after a wrong turn | W14 |
-| 54 | Fork a thread | **Lacks** | Medium | H12 |
+| 53 | "Edit from here", with or without the files ([composer](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/composer.md)) | **Has**: "Go back to here", with the files and "Undo", [0061](../decisions/0061-a-conversation.md#going-back-and-going-on-aside). Not in "my folder". | High: after a wrong turn | W14, built |
+| 54 | Fork a thread | **Has**: "Go on from here in a new conversation", [0061](../decisions/0061-a-conversation.md#going-back-and-going-on-aside) | Medium | H12, built |
 | 55 | Another agent in the middle ([portable-handoffs](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/portable-handoffs.md)) | **Lacks**: accepted in [0061](../decisions/0061-a-conversation.md), not built | Medium: at a limit | H14 |
 | 56 | Go on elsewhere with a summary | **Has**: "Next step" makes a run, a work item, a note or a branch, `ui/shell/src/talk/NextStep.svelte` | High | Has |
 

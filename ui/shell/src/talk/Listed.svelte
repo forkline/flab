@@ -458,7 +458,7 @@ function open(one: ConversationSummary) {
   {const tab = $derived(own === stop ? 0 : -1)}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -- The same menu as its button. -->
   <li
-    class={{ on: own === selected, opened: menu?.row.one.ref.id === own, loud: isLoud(row) }}
+    class={{ on: own === selected, opened: menu?.row.one.ref.id === own, loud: isLoud(row), aside: row.isAside }}
     data-mark={markOf(row) ?? (draft ? 'draft' : undefined)}
     oncontextmenu={(event) => openAnywhere(event, row)}
   >
@@ -824,6 +824,11 @@ function open(one: ConversationSummary) {
 
   li + li {
     margin-top: 2px;
+  }
+
+  /* It went on from the one above it. */
+  .aside {
+    margin-left: 18px;
   }
 
   li:hover,

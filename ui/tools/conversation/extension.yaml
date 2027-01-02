@@ -4,13 +4,13 @@ inputs: { conversation: flab/conversation, product: flab/product }
 talks: conversation
 reads: [flab/connection, flab/conversation, flab/evidence, flab/product, flab/run, flab/work]
 requests:
-  [
-    flab/conversation.comment,
-    flab/conversation.draft,
-    flab/conversation.stop_agent,
-    flab/note.edit,
-    flab/panel.make,
-  ]
+  - flab/conversation.aside
+  - flab/conversation.back
+  - flab/conversation.comment
+  - flab/conversation.draft
+  - flab/conversation.stop_agent
+  - flab/note.edit
+  - flab/panel.make
 settings:
   list:
     {

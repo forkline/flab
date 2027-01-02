@@ -185,6 +185,7 @@ async function load(tries = 0) {
     else main.scrollTop = 0
     sayWhatIsMissing()
     goOnWriting()
+    seek()
   } catch (error) {
     if (mine === asked) say(`Flab can’t read the change: ${(error as Error).message}`)
   } finally {
@@ -553,6 +554,30 @@ function showList() {
   list.replaceChildren(all)
   list.scrollTop = before
 }
+
+/** A file that the person was led to, until it is here. */
+let wanted: string | undefined
+function seek() {
+  if (wanted === undefined || !shown) return
+  const path = wanted
+  const found =
+    files.find((file) => file.path === path) ??
+    files.find((file) => path.endsWith(`/${file.path}`) || file.path.endsWith(`/${path}`))
+  if (found) {
+    wanted = undefined
+    return goTo(found.path)
+  }
+  // It was changed in another turn. What they write here isn't left for it.
+  if (scope === 'all' || isWriting()) wanted = undefined
+  else {
+    scope = 'all'
+    void load()
+  }
+}
+flab.onFile((path) => {
+  wanted = path
+  seek()
+})
 
 function goTo(path: string) {
   const view = views.get(path)

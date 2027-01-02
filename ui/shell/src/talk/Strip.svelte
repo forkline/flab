@@ -24,7 +24,7 @@ import { isOldIn } from './context.ts'
 import { mostCards, mostComments, newOne } from './drafts.svelte.ts'
 import EngineModel from './EngineModel.svelte'
 import { effortFor, nameOfLevel } from './effort.ts'
-import { canAddTo, noPicturesWith } from './engines.ts'
+import { canAddTo, canGoAside, noPicturesWith } from './engines.ts'
 import FieldMenu from './FieldMenu.svelte'
 import Finder from './Finder.svelte'
 import { createFieldPictures } from './field-pictures.svelte.ts'
@@ -102,6 +102,8 @@ interface Props {
   onChoose(conversation: Ref | null, isBegun?: boolean): void
   /** Shows what it changed, beside it. Missing where there is no room for that. */
   onChange?: (() => void) | undefined
+  /** Goes on in a second conversation beside this one. Says what went wrong. */
+  onAside?: (() => Promise<string | undefined>) | undefined
   /** Goes to this entry of the conversation. */
   onGo?: ((at: number) => void) | undefined
   /** What the bar of the panel says of it, and offers. */
@@ -120,6 +122,7 @@ let {
   making,
   onChoose,
   onChange,
+  onAside,
   onGo,
   about = $bindable(),
   queue,
@@ -528,6 +531,7 @@ const hearsMenu = (element: HTMLElement) => {
     'flab:rename': () => {
       renames = which
     },
+    'flab:aside': () => void askAside(),
     'flab:next': () => {
       madeNow = ''
       nextFor = which
@@ -545,6 +549,22 @@ const hearsMenu = (element: HTMLElement) => {
   return () => {
     for (const [name, hear] of Object.entries(hears)) element.removeEventListener(name, hear)
   }
+}
+
+const canAside = $derived(
+  Boolean(onAside && talk && !talk.closing && ((talk.turn ?? 0) > 0 || talk.aside_of)) &&
+    canGoAside(talk?.harness),
+)
+/** Making the second one reads the folder, which takes a moment in a large one. */
+let asksAside = $state(false)
+async function askAside() {
+  const id = which
+  if (!id || !onAside || asksAside) return
+  report(id)
+  asksAside = true
+  const failed = await onAside()
+  asksAside = false
+  if (failed) report(id, failed)
 }
 
 /** Puts Flab’s words into the field, to work in a private copy. Nothing is sent. */
@@ -1687,6 +1707,7 @@ $effect(() => {
   about = {
     title: conversation ? (talk ? visibly(talk.title) || untitled : '') : 'New conversation',
     canGoOn: Boolean(talk && !talk.closing && ((talk.turn ?? 0) > 0 || waiting.length > 0)),
+    canGoAside: canAside,
     hasCopy: talk?.copy === true,
     folder:
       !talk?.place || talk.closing || talk.copy_removed
@@ -2196,6 +2217,18 @@ $effect(() => {
                 />
               {/if}
             </div>
+          {/if}
+          {#if isWorking && canAside}
+            <button
+              class="round aside-ask"
+              aria-label="Ask on the side"
+              title="Ask on the side, in a second conversation with its own copy. This one goes on working. What is in the field goes along."
+              aria-disabled={asksAside}
+              aria-busy={asksAside}
+              onclick={askAside}
+            >
+              <Icon path="M4 5h11v8H9l-3 3v-3H4zM18 9h2v8h-2v3l-3-3h-4" />
+            </button>
           {/if}
           {#if isWorking}
             <button
@@ -2776,6 +2809,16 @@ $effect(() => {
     color: var(--flab-text-quiet);
   }
 
+  .aside-ask {
+    background: none;
+    color: var(--flab-text-quiet);
+  }
+
+  .aside-ask:hover {
+    background: var(--flab-quiet);
+    color: inherit;
+  }
+
   .stop i {
     width: 11px;
     height: 11px;
@@ -2921,10 +2964,21 @@ $effect(() => {
   }
 
   /* What a preview would do is a question too. Where a phone is short, its buttons need the room of
-     the engine’s line. */
+     a line of the field. The mode stays, beside what sends, and the model and what can be added
+     come back with the room. */
   @media (width < 760px) and (height < 640px) {
-    .strip:has(:global(.content .over:not(.empty) > .would)) .row :global(.chooser) {
-      display: none;
+    .strip:has(:global(.content .over:not(.empty) > .would)) .row {
+      /* It takes what the buttons leave, so that it never begins a line of its own. */
+      & .choosing {
+        flex: 1 1 0;
+        justify-content: flex-end;
+        order: 0;
+        margin-left: 0;
+      }
+
+      & :global(:is(.chooser, .adds, .space)) {
+        display: none;
+      }
     }
   }
 

@@ -4,10 +4,10 @@
  * "Escape" leaves the page as it was before. See `docs/decisions/0061-a-conversation.md`.
  */
 import type { Entry, View } from '@forkline/flab-tool'
-import { gather } from './entries.ts'
 import { fills } from './entry.ts'
 import type { Folding } from './folding.ts'
 import { button, make, setText } from './make.ts'
+import { openRun } from './runs.ts'
 
 /** What is searched. Spaces and letters are as in a search of all conversations. */
 interface Folded {
@@ -455,16 +455,9 @@ export function finder(on: Findable) {
     let entry = hit.place
     const again = on.folding()?.reveal(entry)
     if (again) undo.push(again)
-    // Files that were read one after the other are in the line of the first one.
-    if (entry.hidden) {
-      let first = entry.previousElementSibling
-      while (first?.matches('[hidden]')) first = first.previousElementSibling
-      const details = first?.querySelector<HTMLDetailsElement>(':scope > details')
-      if (details) {
-        open(details)
-        gather(entry.parentElement)
-      }
-    }
+    // Steps that stand one after the other can be in one line.
+    const apart = openRun(entry)
+    if (apart) undo.push(apart)
     for (const n of hit.path) {
       const inside = await entryIn(entry, n, isHere)
       if (!isHere()) return

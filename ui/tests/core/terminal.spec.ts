@@ -21,7 +21,9 @@ test('a shell in the folder of the conversation, typed into and read, also after
   const wrong: string[] = []
   const asked: string[] = []
   page.on('console', (message) => {
-    if (message.type() === 'error') wrong.push(message.text())
+    // WebKit says as an error that it doesn’t know one word of how the page fits a phone.
+    if (message.type() === 'error' && !message.text().includes('"interactive-widget"'))
+      wrong.push(message.text())
   })
   page.on('request', (request) => asked.push(new URL(request.url()).pathname))
   await begin(page, bench)
@@ -285,9 +287,12 @@ test('Ctrl+C copies what is selected and stops a program otherwise, and a paste 
   page,
   context,
   create,
+  browserName,
 }) => {
   const bench = await create({ talk: [[{ say: 'One.' }]] })
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  // WebKit knows no permission to write, and lets a page do it.
+  const may = browserName === 'webkit' ? [] : ['clipboard-write']
+  await context.grantPermissions(['clipboard-read', ...may])
   await begin(page, bench)
   await show(page)
   await run(page, 'echo copied-word')
@@ -298,11 +303,14 @@ test('Ctrl+C copies what is selected and stops a program otherwise, and a paste 
   await page.keyboard.press('Control+c')
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/^copied/)
   await expect(rows(page)).not.toContainText('^C')
-  await run(page, 'sleep 60')
+  // The program runs before it is stopped.
+  await run(page, 'echo going; sleep 60')
+  await expect(rows(page).locator('> div', { hasText: /^going/ })).toBeVisible()
   await page.keyboard.press('Control+c')
   await expect(rows(page)).toContainText('^C')
-  // A program that asked for it can tell that it was pasted.
-  await run(page, `printf '\\033[?2004h'; cat -v`)
+  // A program that asked for it can tell that it was pasted. It has asked once it says so.
+  await run(page, `printf '\\033[?2004h'; echo asked; cat -v`)
+  await expect(rows(page).locator('> div', { hasText: /^asked/ })).toBeVisible()
   await page.evaluate(() => navigator.clipboard.writeText('one\ntwo'))
   await page.keyboard.press('Control+Shift+v')
   await expect(rows(page)).toContainText('^[[200~one')
