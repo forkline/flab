@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, expect } from '@playwright/test'
 import { Bench, type Step, type Turns } from './bench.ts'
-import { choose, ended, openTalk, press, ran, strip, talk, write } from './talking.ts'
+import { choose, ended, more, openTalk, press, ran, strip, talk, write } from './talking.ts'
 
 const folder = join(
   process.env.SCREENSHOTS ?? join(import.meta.dirname, '../../screenshots'),
@@ -134,6 +134,27 @@ for (const [width, height, theme] of [
     await picture('long')
     await line.click()
     await picture('long-open')
+    await line.click()
+    const find = talk(page).getByRole('search')
+    if (isPhone) await more(page, /^Find in it/)
+    else await page.keyboard.press('ControlOrMeta+F')
+    await find.getByRole('textbox').fill('round')
+    await expect(find.getByRole('status')).toHaveText(/^\d+ of \d+$/)
+    await find.getByRole('textbox').press('Enter')
+    await picture('find')
+    await find.getByRole('textbox').press('Escape')
+    await talk(page).getByText('The one test that still fails').click({ clickCount: 3 })
+    const beside = talk(page).getByRole('group', { name: 'What you selected' })
+    await expect(beside).toBeVisible()
+    await picture('passage')
+    await beside.getByRole('button', { name: 'Comment' }).click()
+    await page.keyboard.type('Can it ask the one on this computer instead?')
+    await picture('passage-comment')
+    await page.keyboard.press('Enter')
+    await expect(strip(page).getByRole('region', { name: 'What goes along' })).toContainText(
+      'Can it',
+    )
+    await picture('passage-card')
     await page.close()
   } finally {
     await bench.close()

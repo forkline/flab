@@ -248,8 +248,64 @@ pub async fn unmerged(
     Ok(output(list).await?.lines().map(str::to_owned).collect())
 }
 
+/// The default branch of the repository at `url`, and the commit of its `branch`. Of the person's
+/// settings, only those that sign them in count, as for a fetch. `folder` is a new folder, for what
+/// Git writes meanwhile.
+pub(super) async fn heads(
+    view: &View,
+    url: &str,
+    folder: &Path,
+    branch: &str,
+) -> Result<super::outward::Heads> {
+    let said = Said::by(view.place().settings());
+    let mut settings = settings_in(view.git()).await?;
+    settings.extend_from_slice(&said.used);
+    let remote = Remote {
+        address: super::outward::address(url),
+        name: String::new(),
+        url: url.to_owned(),
+        settings,
+        said,
+    };
+    let mut ask = outside(folder);
+    let name = format!("refs/heads/{branch}");
+    ask.args([
+        "ls-remote",
+        "--symref",
+        "--end-of-options",
+        url,
+        "HEAD",
+        &name,
+    ]);
+    let limits = Limits {
+        time: ASKING,
+        bytes: LARGEST_ANSWER,
+        memory: LARGEST_IN_MEMORY,
+    };
+    let mut ask = remote.reach(ask);
+    // It's the person's own remote, which can also be a folder on this computer.
+    ask.env("GIT_ALLOW_PROTOCOL", "https:http:ssh:git:file");
+    let answer = limits.run(ask, folder).await?;
+    let answer = answer.or_said(&remote)?;
+    let answer = String::from_utf8_lossy(&answer);
+    let mut heads = super::outward::Heads::default();
+    for line in answer.lines() {
+        let Some((left, right)) = line.split_once('\t') else {
+            continue;
+        };
+        if right == "HEAD" {
+            if let Some(default) = left.strip_prefix("ref: refs/heads/") {
+                heads.default = Some(default.to_owned());
+            }
+        } else if right == name && is_hash(left) {
+            heads.branch = Some(left.to_owned());
+        }
+    }
+    Ok(heads)
+}
+
 /// Whether the host is only a name in the person's settings of SSH, such as `git@work:acme/shop`.
-async fn is_alias(url: &str, actual: &str, address: &str) -> bool {
+pub(super) async fn is_alias(url: &str, actual: &str, address: &str) -> bool {
     let (Some((alias, path)), Some((host, wanted))) =
         (actual.split_once('/'), address.split_once('/'))
     else {

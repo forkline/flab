@@ -1246,8 +1246,19 @@ flab.watchComments('conversation', (comments) => draw(comments))
 - **`key` is yours,** of at most 500 signs. The same key again changes that comment, and an empty `comment` removes it.
 - **`title` says what it is on, `text` is exactly that,** and the agent gets all three. A `title` has at most 200 signs, and `text` and `comment` at most 20 KB each.
 - **It needs a press in the tool,** such as on a button or `Enter`, and the conversation has to be open at the field. Otherwise it is `refused`, with a `reason`.
+- **Words that nobody added yet are yours to keep.** `writing(flab.store, 'writes')` from `@forkline/flab-tool/writing` does it, for each conversation.
 - **`watchComments` has those of your tool that still wait,** each with its `key` and `comment`. Not those of other tools, and nothing else of the field. Once the message is sent, they are gone.
 - At most 50 wait at one field. Nothing sends them but the person.
+- **Without `comment`, it is a passage that the person chose,** such as from an answer, and one of the 10 cards of a message.
+- **`at` is a number that means a place to your tool.** A press on the card calls what you gave to `flab.onGo`, with that number, if your tool still shows the conversation above its field.
+
+### Finding words in your tool
+
+```ts
+flab.onFind(() => openMyBar())
+```
+
+Then the menu of the panel has "Find in it", and `Ctrl+F` in the panel or in its field calls this. Your page has to watch for the key itself while it has the keyboard, because Flab doesn't see it there. Without `onFind`, the browser's search opens.
 
 ## Themes
 

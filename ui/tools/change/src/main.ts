@@ -9,6 +9,7 @@ import {
   type View,
 } from '@forkline/flab-tool'
 import { visibly } from '@forkline/flab-tool/visibly'
+import { writing } from '@forkline/flab-tool/writing'
 import { bar, icon, mark } from './bar.ts'
 import { belowOf, type Comment, CommentForm } from './comments.ts'
 import { count, FileView, type Hit, type Look, parts, setCounts } from './draw.ts'
@@ -61,6 +62,11 @@ const empty = make('div')
 empty.id = 'empty'
 const says = make('p', 'small quiet')
 says.id = 'says'
+/** Comments that nobody added, on lines that aren't there any more. */
+const lost = make('section')
+lost.id = 'lost'
+lost.setAttribute('aria-label', 'Comments that aren’t added')
+lost.hidden = true
 const list = make('nav')
 list.id = 'files'
 list.setAttribute('aria-label', 'Changed files')
@@ -100,7 +106,7 @@ const top = bar({
 const find = make('search')
 find.id = 'find'
 find.hidden = true
-document.body.append(top.element, find, list, says, main, empty)
+document.body.append(top.element, find, list, says, lost, main, empty)
 
 // Reading it
 
@@ -155,6 +161,7 @@ async function load(tries = 0) {
     if (place) goBackTo(place)
     else main.scrollTop = 0
     sayWhatIsMissing()
+    goOnWriting()
   } catch (error) {
     if (mine === asked) say(`Flab can’t read the change: ${(error as Error).message}`)
   } finally {
@@ -284,7 +291,46 @@ function fits() {
 
 /** What a view depends on besides its file. Its lines stay as they are if that is the same. */
 let drawnFor = ''
-function drawAgain() {
+/**
+ * Lines are drawn again whenever there is news, such as from Flab's field or of a newer turn. That
+ * puts other elements in their place, and the next key of somebody who is on one of them would go
+ * nowhere.
+ */
+function keepsKeyboard(work: () => void) {
+  const at = document.activeElement
+  if (!(at instanceof HTMLElement) || !main.contains(at)) return work()
+  const number = numberAt(at)
+  const was = number && lineOf(number)
+  const side = number?.dataset.side as 'before' | 'after'
+  work()
+  if (document.activeElement === at) return
+  const give = () => {
+    // Such as the field of a comment, which only went to another line.
+    if (at.isConnected) return at.focus({ preventScroll: true })
+    const view = was && views.get(was.view.file.path)
+    const line = view?.lineOf({ side, number: was?.line[side] ?? 0 })
+    const numbers = line && view?.rowOf(line, true)?.querySelectorAll<HTMLElement>('button.number')
+    const all = [...(numbers ?? [])]
+    const next = all.find(({ dataset }) => dataset.side === side) ?? all[0] ?? main
+    next.focus({ preventScroll: true })
+  }
+  if (document.hasFocus()) give()
+  else givesLater = give
+}
+/** Somebody who is somewhere else, such as in another window, finds the keyboard there again. */
+let givesLater: (() => void) | undefined
+addEventListener('focus', () => {
+  const give = givesLater
+  givesLater = undefined
+  // Not if they pressed something else here.
+  setTimeout(() => {
+    if (document.hasFocus() && (document.activeElement ?? document.body) === document.body) give?.()
+  })
+})
+
+const drawAgain = () => keepsKeyboard(drawAllAgain)
+
+function drawAllAgain() {
   const now = lookNow()
   const wanted = JSON.stringify([now.columns, now.wraps])
   const wide = fits()
@@ -576,13 +622,88 @@ let comments: readonly Comment[] = []
 /** Where they are, for those whose lines are in this change. */
 let placed: { comment: Comment; spot: Spot }[] = []
 let form: CommentForm | undefined
+
+/** What somebody wrote and didn't add, also in other conversations and before a reload. */
+interface Written {
+  key: string
+  title: string
+  comment: string
+  /** The turn whose change it is on, or none for the whole conversation. */
+  turn?: number
+}
+const unsent = writing<Written[]>(flab.store, 'writes')
+/** Those of this conversation that have no form: their lines aren't read yet, or are gone. */
+let others: Written[] = []
+
+function keep() {
+  const ref = conversation?.ref
+  if (!ref) return
+  const turn = shown?.turn
+  const now = form?.isTouched && {
+    key: keyOf(form.spot),
+    title: titleOf(form.spot),
+    comment: form.words,
+    ...(turn !== undefined && { turn }),
+  }
+  const all = [...(now ? [now] : []), ...others]
+  unsent.set(ref.id, all.length > 0 ? all : undefined)
+}
+
+/** Once the lines are there, the form is, too. */
+function goOnWriting() {
+  // The page can have gone before Flab heard that one was added.
+  const isThere = (one: Written) =>
+    comments.some(({ key, comment }) => key === one.key && comment === one.comment.trim())
+  others = others.filter((one) => !isThere(one))
+  if (others.length === 0 || shown?.changes.missing) return
+  if (!form) {
+    for (const one of others) {
+      const spot = spotAt(files, one.key)
+      if (!spot) continue
+      others = others.filter((other) => other !== one)
+      folded.delete(spot.path)
+      const view = views.get(spot.path)
+      if (view) view.isFolded = false
+      view?.rowOf(lastOf(spot), true)
+      openForm(spot, { words: one.comment })
+      showBar()
+      break
+    }
+  }
+  showLost()
+}
+
+function showLost() {
+  lost.hidden = others.length === 0
+  lost.replaceChildren(
+    ...others.map((one) => {
+      const box = make('div')
+      const words = make('p', 'said', visibly(one.comment))
+      const remove = icon(`Remove the comment on ${visibly(one.title)}`, mark.close, () => {
+        others = others.filter((other) => other !== one)
+        keep()
+        showLost()
+        main.focus({ preventScroll: true })
+      })
+      remove.title = 'Remove'
+      const why = `You didn’t add this comment on ${visibly(one.title)}. Those lines aren’t in this change.`
+      box.append(make('p', 'small quiet', why), words, remove)
+      return box
+    }),
+  )
+}
+
 /** Somebody wrote something there that they didn't add yet. */
 const isWriting = () => form?.isTouched === true
 /** The lines that somebody goes over with the pointer or the keyboard. */
 let chosen: Spot | undefined
 const marked = new Set<Line>()
 
-const below = (line: Line) => belowOf(line, placed, form, { onChange: openForm, onRemove: unsay })
+const below = (line: Line) =>
+  belowOf(line, placed, form, {
+    onChange: (spot, comment) => openForm(spot, { comment }),
+    onRemove: unsay,
+  })
 const isMarked = (line: Line) => marked.has(line)
 
 function placeComments() {
@@ -603,10 +724,12 @@ function markAgain(before: ReadonlySet<Line>, ...more: (Line | undefined)[]) {
   for (const line of marked) if (!before.has(line)) again.add(line)
   for (const line of before) if (!marked.has(line)) again.add(line)
   if (again.size === 0) return
-  for (const { path, items } of files) {
-    const view = views.get(path)
-    if (view) for (const item of items) if (isLine(item) && again.has(item)) view.again(item)
-  }
+  keepsKeyboard(() => {
+    for (const { path, items } of files) {
+      const view = views.get(path)
+      if (view) for (const item of items) if (isLine(item) && again.has(item)) view.again(item)
+    }
+  })
 }
 
 function change(work: () => void, ...more: (Line | undefined)[]) {
@@ -623,37 +746,46 @@ flab.watchComments('conversation', (now) => {
   })
 })
 
-function openForm(spot: Spot, comment?: Comment) {
+/** With `words`, somebody wrote them before, and the keyboard stays where it is. */
+function openForm(spot: Spot, { comment, words }: { comment?: Comment; words?: string } = {}) {
   const ref = conversation?.ref
   if (!ref || spot.lines.length === 0) return
   if (isWriting()) return form?.focus()
   const old = comment ?? placed.find((one) => one.comment.key === keyOf(spot))?.comment
-  const next = new CommentForm(spot, old?.comment ?? '', {
+  const before = old?.comment ?? ''
+  const next = new CommentForm(spot, before, words ?? before, {
+    onWrite: keep,
     async onAdd(comment) {
       const values = { key: keyOf(spot), title: titleOf(spot), text: linesOf(spot), comment }
+      const rest = others
       const answer = await flab.request('flab/conversation.comment', ref, values)
       if (answer.result !== 'done')
         return ('reason' in answer && answer.reason) || 'It didn’t work.'
+      // They can have gone to another conversation meanwhile.
+      if (form !== next) return void unsent.set(ref.id, rest.length > 0 ? rest : undefined)
       const isHere = document.hasFocus()
       closeForm()
+      keep()
       // Flab may have taken the keyboard to the field already.
       if (isHere) goToLine(spot)
     },
     onCancel() {
       closeForm()
+      keep()
       goToLine(spot)
     },
   })
-  const before = form && lastOf(form.spot)
+  const last = form && lastOf(form.spot)
   change(
     () => {
       form = next
       chosen = undefined
     },
-    before,
+    last,
     lastOf(spot),
   )
-  next.focus()
+  if (words === undefined) next.focus()
+  else next.show()
 }
 
 function closeForm() {
@@ -703,6 +835,8 @@ function choose(number: Element | null) {
   if (!begun || !at || at.view !== begun.view) return
   const spot = spotOf(at.view.file, begun.line, at.line, begun.side)
   if (spot.lines.length === 0) return
+  // Drawing them again puts another number under the pointer, which comes here again.
+  if (chosen && keyOf(chosen) === keyOf(spot)) return
   change(() => {
     chosen = spot
   })
@@ -830,15 +964,20 @@ addEventListener('keydown', (event) => {
 showBar()
 
 // Last, because it may be heard at once.
+/** How many conversations were opened here. */
+let opened = 0
 flab.watch('conversation', async (ref, next) => {
   view = next
   if (!next.isUpdate) {
+    opened++
     conversation = undefined
     shown = undefined
     scope = 'newest'
     folded.clear()
     foldedBySeen.clear()
     form = undefined
+    others = []
+    showLost()
     chosen = undefined
     setFiles()
     drawAgain()
@@ -846,9 +985,18 @@ flab.watch('conversation', async (ref, next) => {
     showBar()
   }
   if (!ref) return say('Open a conversation to see what it changed.')
-  const before = signOf(conversation)
+  const mine = opened
   const now = (await next.read(ref)) as Conversation
+  const written = conversation ? undefined : await unsent.get(ref.id).catch(() => undefined)
+  // They went to another one. An update of this one can have been faster, too.
+  if (mine !== opened) return
   const isFirst = conversation === undefined
+  const before = signOf(conversation)
   conversation = now
+  if (isFirst && written?.length) {
+    others = written
+    const turn = others[0]?.turn
+    if (turn !== now.turns) scope = turn ?? 'all'
+  }
   if (isFirst || before !== signOf(now)) await load()
 })

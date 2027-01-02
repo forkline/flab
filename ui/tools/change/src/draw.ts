@@ -1,4 +1,5 @@
-import { type Open, type Piece, type Syntax, syntaxOf } from '@forkline/flab-tool/syntax'
+import { colouredLine } from '@forkline/flab-tool/code'
+import { colours, languageOfFile, type Piece } from '@forkline/flab-tool/syntax'
 import { visibly } from '@forkline/flab-tool/visibly'
 import { type File, type Item, isLine, type Line, numberOf, type Pair, pairsOf } from './files.ts'
 import { make, setText } from './make.ts'
@@ -75,8 +76,7 @@ export class FileView {
   readonly #body = make('div', 'lines')
   readonly #rows: Row[]
   readonly #chunks: HTMLElement[] = []
-  readonly #syntax: Syntax | undefined
-  #pieces: Map<Line, Piece[]> | undefined
+  #pieces: Map<Line, () => readonly Piece[]> | undefined
   #places: Map<Line, number> | undefined
 
   readonly file: File
@@ -88,7 +88,6 @@ export class FileView {
     this.look = look
     this.#given = given
     this.#rows = look.columns === 2 ? pairsOf(file.items) : file.items
-    this.#syntax = syntaxOf(file.path)
     const path = make('h2')
     const slash = file.path.lastIndexOf('/') + 1
     path.title = file.path
@@ -293,63 +292,41 @@ export class FileView {
     const hits = this.#given.hitsIn(line)
     // A character that Flab writes out moves the others, so these places would be wrong.
     const differs = text === line.text ? line.differs : undefined
-    code.append(...drawn(text, this.#coloured().get(line) ?? [], differs, hits))
+    const marks = differs ? [{ from: differs[0], to: differs[1], name: 'differs' }] : []
+    const found = hits.map(({ isCurrent, ...hit }) => ({
+      ...hit,
+      name: isCurrent ? 'hit current' : 'hit',
+    }))
+    code.append(...colouredLine(text, this.#coloured().get(line)?.() ?? [], marks, found))
     return code
   }
 
-  /** What each line is made of. What is open at the end of one goes on in the next, on each side. */
+  /** What each line is made of, which is read when somebody asks for it. */
   #coloured() {
     if (this.#pieces) return this.#pieces
-    this.#pieces = new Map()
-    const syntax = this.#syntax
-    if (!syntax) return this.#pieces
-    let before: Open | undefined
-    let after: Open | undefined
-    for (const item of this.file.items) {
-      if (!isLine(item)) {
-        before = after = undefined
-        continue
-      }
-      const { pieces, open } = syntax.read(
-        visibly(item.text),
-        item.kind === 'removed' ? before : after,
+    const all = new Map<Line, () => readonly Piece[]>()
+    this.#pieces = all
+    const language = languageOfFile(this.file.path)
+    if (!language) return all
+    let lines: Line[] = []
+    const end = () => {
+      const read = colours(
+        lines.map(({ kind, text }) => ({ kind, text: visibly(text) })),
+        language,
       )
-      this.#pieces.set(item, pieces)
-      if (item.kind !== 'added') before = open
-      if (item.kind !== 'removed') after = open
+      for (const [index, line] of lines.entries()) all.set(line, () => read(index))
+      lines = []
     }
-    return this.#pieces
+    for (const item of this.file.items) {
+      if (isLine(item)) lines.push(item)
+      else end()
+    }
+    end()
+    return all
   }
 }
 
 /** Whose part of the page this is. */
 export const parts = new WeakMap<Element, FileView>()
-
-/** One line with its colours, with what differs in it and with what was searched. */
-function* drawn(
-  text: string,
-  pieces: readonly Piece[],
-  differs: readonly [number, number] | undefined,
-  hits: readonly { from: number; to: number; isCurrent: boolean }[],
-) {
-  const ends = new Set([0, text.length, ...(differs ?? [])])
-  for (const { from, to } of [...pieces, ...hits]) ends.add(from).add(to)
-  const places = [...ends].sort((a, b) => a - b)
-  let piece = 0
-  for (let index = 0; index < places.length - 1; index++) {
-    const from = places[index] as number
-    const to = places[index + 1] as number
-    while ((pieces[piece]?.to ?? Number.POSITIVE_INFINITY) <= from) piece++
-    const part = pieces[piece]
-    const hit = hits.find((one) => one.from <= from && from < one.to)
-    const names = [
-      part && part.from <= from && (part.part === 'number' ? 'number-in-code' : part.part),
-      differs && differs[0] <= from && from < differs[1] && 'differs',
-      hit && (hit.isCurrent ? 'hit current' : 'hit'),
-    ].filter(Boolean)
-    const words = text.slice(from, to)
-    yield names.length > 0 ? make(hit ? 'mark' : 'span', names.join(' '), words) : words
-  }
-}
 
 export { setText }

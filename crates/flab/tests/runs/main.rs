@@ -35,6 +35,7 @@ mod next;
 mod notes;
 mod notify;
 mod opencode;
+mod outward;
 mod page;
 mod panels;
 mod pictures;

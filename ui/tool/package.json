@@ -18,8 +18,10 @@
     "./protocol": "./src/protocol.ts",
     "./syntax": "./src/syntax.ts",
     "./theme": "./src/theme.ts",
+    "./code": "./src/blocks/code.ts",
     "./diff": "./src/blocks/diff.ts",
     "./parse-diff": "./src/blocks/parse-diff.ts",
+    "./writing": "./src/writing.ts",
     "./base.css": "./base.css"
   },
   "sideEffects": [

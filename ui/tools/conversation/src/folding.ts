@@ -44,8 +44,8 @@ export interface Folding {
   settle(isQuiet?: boolean): void
   /** The conversation says something new about itself. */
   hear(): void
-  /** Opens the line that this entry is folded into. */
-  reveal(element: Element): void
+  /** Opens the line that this entry is folded into. Gives back how to close it again. */
+  reveal(element: Element): (() => void) | undefined
   /** The last turn, if it has ended: its first entry in view and the last answer. */
   last(): { first: HTMLElement; answer?: HTMLElement | undefined } | undefined
 }
@@ -284,6 +284,10 @@ export function foldings({ goesOn, hold, isReading }: Reading): Folding {
       if (!turn?.line) return
       turn.isOpen = true
       apply(plan(turn))
+      return () => {
+        turn.isOpen = false
+        apply(plan(turn))
+      }
     },
     last() {
       const turn = turns.at(-1)

@@ -76,6 +76,9 @@ export interface Drawn {
   replied?(reply: string): void
 }
 
+/** Draws what an entry only has when somebody opens it, for who searches in it. */
+export const fills = new WeakMap<Element, () => void>()
+
 /** Bytes of a long output that are read at once. */
 const mostOutput = 2_000_000
 
@@ -299,11 +302,13 @@ function thought(_: Entry, { open }: Uses): Drawn {
     const first = source.trim().split('\n', 1)[0]?.replaceAll('**', '').slice(0, 200) ?? ''
     say({ mark: 'thought', state: 'Thought', title: first })
     // While it's folded, nobody needs its drawing with each new word.
-    if (details.open) {
-      block ??= text(details, { heading: 3, onLink: open })
-      block.show(source)
-    }
+    if (details.open || block) fill()
   }
+  function fill() {
+    block ??= text(details, { heading: 3, onLink: open })
+    block.show(source)
+  }
+  fills.set(element, fill)
   details.addEventListener('toggle', write)
   return {
     element,
@@ -584,6 +589,7 @@ function agent(first: Entry, uses: Uses): Drawn {
   const { details, say } = step(element)
   let latest = first
   const inside = make('div', 'inside')
+  if (first.type === 'agent') element.dataset.agent = first.id
   details.append(inside)
   let following: AbortController | undefined
   // Only while somebody looks at it, so that a busy one in the background costs nothing.
