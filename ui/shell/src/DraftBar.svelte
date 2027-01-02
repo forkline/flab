@@ -12,10 +12,12 @@ interface Props {
   drafting: Drafting
   /** Where the person is already, so nothing has to lead there. */
   isThere?: boolean
+  /** The page has the workspace that was kept, so it can lead there. */
+  isListed: boolean
   onKeep(): void
 }
 
-const { drafting, isThere = false, onKeep }: Props = $props()
+const { drafting, isThere = false, isListed, onKeep }: Props = $props()
 
 const { draft } = $derived(drafting)
 const kept = $derived(drafting.isKept ? draft?.kept : undefined)
@@ -55,7 +57,7 @@ const steady = new Steady(
   () => false,
 )
 $effect(() => {
-  void [low, drafting.canKeep, drafting.version]
+  void [low, drafting.canKeep, drafting.version, isListed]
   steady.touch()
 })
 const press = (can: boolean | undefined, what: () => void) => (event: Event) => {
@@ -92,7 +94,7 @@ const isOff = (can: boolean | undefined) => !can || drafting.busy || !steady.rea
     <button aria-disabled={isOff(true)} onclick={press(true, () => void drafting.takeBack())}>
       Take it back
     </button>
-    {#if !isThere}<a class="button main" href="#{kept.name}">Open it</a>{/if}
+    {#if !isThere && isListed}<a class="button main" href="#{kept.name}">Open it</a>{/if}
   {:else}
     <p role="status"><strong>Not kept yet</strong></p>
     <button

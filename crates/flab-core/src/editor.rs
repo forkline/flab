@@ -152,15 +152,27 @@ impl Core {
     }
 
     /// Opens the folder of a conversation, and a file in it if one is named, with its path from there.
-    pub fn open_in_editor(&self, id: &str, file: Option<String>, by: &Asker) -> Result<Opened> {
+    /// `editor` is the id of the one that the person pressed for, as the button named it. Without one,
+    /// it is the one of the settings.
+    pub fn open_in_editor(
+        &self,
+        id: &str,
+        editor: Option<&str>,
+        file: Option<String>,
+        by: &Asker,
+    ) -> Result<Opened> {
         only_a_press(by)?;
+        if let Some(named) = editor.filter(|named| ids().all(|id| id != *named)) {
+            return Err(Error::Invalid(unknown(named)));
+        }
         let opens = self.to_open(id, file.as_deref())?;
         no_desktop()?;
         let settings = self.settings()?;
         let mut kept_out = self.without_programs(&settings);
         kept_out.push(opens[0].clone());
         let here = look(&search_path(), &kept_out);
-        let (editor, program) = choose(settings.editor.as_deref(), &here)?;
+        let chosen = editor.or(settings.editor.as_deref());
+        let (editor, program) = choose(chosen, &here)?;
         let mut command = Command::new(program);
         command
             .args(&opens)
@@ -559,12 +571,12 @@ mod tests {
             person_with(Some(Through::Api)),
             person_with(Some(Through::Mcp)),
         ] {
-            let opened = core.open_in_editor("none", None, &by);
+            let opened = core.open_in_editor("none", None, None, &by);
             assert!(matches!(opened, Err(Error::NotAllowed(_))), "{by:?}");
             let listed = core.editors(&by);
             assert!(matches!(listed, Err(Error::NotAllowed(_))), "{by:?}");
         }
-        let opened = core.open_in_editor("none", None, &Asker::page(None));
+        let opened = core.open_in_editor("none", None, None, &Asker::page(None));
         assert!(matches!(opened, Err(Error::NotFound(_))), "{opened:?}");
     }
 
