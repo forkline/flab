@@ -1667,14 +1667,16 @@ test('a private copy that turns out not to be possible is said, also if it was c
 
 /**
  * The first message of a new one is on its way until `lose`. Flab has it by then, or never gets it.
- * With `fails`, Flab says that it failed after it made the conversation.
+ * With `fails`, Flab says that it failed after it made the conversation. The page sends it again by
+ * itself once: with `losesTwo`, that one gets no answer either, and the person decides.
  */
-async function onItsWay(page: Page, arrives: boolean, fails = false) {
+async function onItsWay(page: Page, arrives: boolean, { fails = false, losesTwo = false } = {}) {
   const { promise, resolve: lose } = Promise.withResolvers<void>()
   const tries = { count: 0 }
   await page.route(/\/api\/conversations$/, async (route) => {
     if (route.request().method() !== 'POST') return route.fallback()
     tries.count += 1
+    if (tries.count === 2 && losesTwo) return route.abort()
     if (tries.count > 1) return route.continue()
     if (arrives) await route.fetch()
     await promise
@@ -1747,7 +1749,7 @@ for (const fails of [false, true])
     await openTalk(page, bench)
     await choosePlace(page, /^In my own folder/)
     await expect(inMine(page, bench.path('shop'))).toBeVisible()
-    const { lose, tries } = await onItsWay(page, true, fails)
+    const { lose, tries } = await onItsWay(page, true, { fails })
     await begin(page, 'Look')
     await expect.poll(() => conversationsOf(bench)).toHaveLength(1)
     await choosePlace(page, /^In an empty folder/)
@@ -1846,14 +1848,16 @@ test('a mode that is chosen after the first message arrived makes it another one
   await click(page, sendsIn)
   await expect(answers(page)).toHaveText('Here.')
   await command(page, 'New conversation')
-  const { lose } = await onItsWay(page, true)
+  const { lose, tries } = await onItsWay(page, true, { losesTwo: true })
   await begin(page, 'Look')
   await expect.poll(() => conversationsOf(bench)).toHaveLength(2)
+  // The list of modes is off until Flab has answered, or nobody knows whether it will.
+  lose()
+  await expect.poll(() => tries.count).toBe(2)
   await openChoice(page)
   const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
   await mode.selectOption({ label: 'Accept edits' })
   await page.keyboard.press('Escape')
-  lose()
   await expect(alert(page)).toContainText('What you chose below isn’t the same any more')
   await click(page, 'Send')
   await saysItArrived(page, bench, 'in a private copy of shop', 2)
