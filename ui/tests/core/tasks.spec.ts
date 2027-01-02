@@ -1,6 +1,6 @@
 /** The list of tasks that an agent keeps, in the field of a conversation. */
 import type { Locator, Page } from '@playwright/test'
-import { resize } from '../flab.ts'
+import { resize, untilItCounts } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { Bench } from './bench.ts'
 import { asked, asks, choose, ended, field, openTalk, press, talk, write } from './talking.ts'
@@ -47,7 +47,7 @@ for (const [width, height] of sizes)
     await expect(talk(page).getByText('I start.')).toBeVisible()
     // With words in the field, both are there.
     await field(page).fill('And then')
-    await expect(press(page, 'Send')).toBeVisible()
+    await untilItCounts(press(page, 'Send'))
 
     const writing = await boxes(field(page), press(page, 'Stop'), press(page, 'Send'))
     await expect(tasksButton(page)).toHaveCount(0)
@@ -61,6 +61,7 @@ for (const [width, height] of sizes)
     expect(await boxes(field(page), press(page, 'Stop'), press(page, 'Send'))).toEqual(writing)
     expect(await wider(page)).toBeLessThanOrEqual(0)
 
+    await field(page).fill('')
     bench.let('ask')
     await asked(bench)
     const allow = press(page, 'Allow once')

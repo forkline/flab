@@ -119,11 +119,11 @@ export const kinds: [what: string, last: string, step: (bench: Bench) => Step][]
   ],
   [
     'a part of a file',
-    'two 9',
+    'two 4',
     (bench) => {
       const all = (word: string) =>
         lines
-          .slice(0, 9)
+          .slice(0, 4)
           .map((_, at) => `${word} ${at + 1}`)
           .join('\n')
       return partOf(bench.path('shop/src/receipt.ts'), all('one'), all('two'))

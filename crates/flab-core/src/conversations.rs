@@ -2419,6 +2419,7 @@ mod tests {
             second += 1;
             let id = format!("c{second}");
             let about = talk::Conversation {
+                from: None,
                 prepare: None,
                 id: id.clone(),
                 at: Timestamp::from_second(second).unwrap(),

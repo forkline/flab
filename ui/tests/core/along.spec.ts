@@ -175,8 +175,6 @@ for (const [width, height] of [
     await click(page, /^Add (?!a (?:picture|file)\b)/)
     await card(page, /^Work item: Round/).click()
     await expect(field(page)).toBeInViewport({ ratio: 1 })
-    await field(page).fill('With this')
-    await expect(press(page, 'Send')).toBeInViewport({ ratio: 1 })
 
     bench.let('go')
     const question = strip(page).getByRole('article', { name: /^May / })
@@ -190,7 +188,7 @@ for (const [width, height] of [
       const line = strip(page).getByText('1 card goes along.', { exact: true })
       await expect(line).toBeInViewport({ ratio: 1 })
       // With the field open, “Send” is there, so the card that it takes is in sight too.
-      await field(page).click()
+      await field(page).fill('With this')
       await expect(press(page, 'Send')).toBeInViewport({ ratio: 1 })
       await expect(card(page, /^Work item: Round/)).toBeInViewport({ ratio: 1 })
     }

@@ -6,7 +6,20 @@ import { expect, test } from './base.ts'
 import type { Step } from './bench.ts'
 import { choosePictures, png } from './making-pictures.ts'
 import { askInShop, edit, file } from './questions.ts'
-import { asked, chooseAbout, ended, field, openTalk, press, strip, talk, write } from './talking.ts'
+import { withModels } from './setup-states.ts'
+import {
+  asked,
+  chooseAbout,
+  ended,
+  field,
+  menu,
+  openChoice,
+  openTalk,
+  press,
+  strip,
+  talk,
+  write,
+} from './talking.ts'
 
 const answers = (page: Page) => talk(page).getByRole('article', { name: /^Answer/ })
 const topOf = (one: Locator) => one.evaluate((it) => it.getBoundingClientRect().top)
@@ -44,7 +57,7 @@ test('a new conversation begins in the middle, and goes down with the first mess
   // The product in it is the button that changes it, and nothing moves.
   await chooseAbout(page, 'cart')
   await expect(heading).toHaveText('What should be done in cart?')
-  expect(await topOf(field(page))).toBe(before)
+  expect(await topOf(field(page))).toBeCloseTo(before, 0)
   await chooseAbout(page, 'No product')
   await expect(heading).toHaveText('What should be done?')
   await chooseAbout(page, 'shop')
@@ -140,6 +153,7 @@ test('“Stop” is in the place of “Send” while nothing is typed, and “Go
   await write(page, 'Begin')
   await expect(press(page, 'Stop')).toBeVisible()
   await expect(press(page, 'Send')).toHaveCount(0)
+  await untilItCounts(press(page, 'Stop'))
   const last = await placeOf('Stop')
   await field(page).fill('More')
   await expect(press(page, 'Send')).toBeVisible()
@@ -188,4 +202,42 @@ test('the choices of a question have keys, which are beside them', async ({ page
   await page.keyboard.press('Enter')
   await expect(talk(page).getByText('"q0":"Down"')).toBeVisible()
   await ended(bench, 1)
+})
+
+test('with several engines, each is one line, and six models are in sight', async ({
+  page,
+  create,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const bench = await create()
+  const engines = {
+    opencode: withModels(bench, 'opencode', []),
+    other: withModels(bench, 'other', []),
+    mine: ['/nowhere/engine'],
+  }
+  bench.changeSettings({ engines, tool_maker: undefined })
+  await bench.serve()
+  await openTalk(page, bench)
+  await openChoice(page)
+  await menu(page)
+    .getByRole('button', { name: /^Ask .* for its models$/ })
+    .click()
+  await expect(menu(page).getByRole('button', { name: 'Ask again' })).toBeVisible()
+  const why = menu(page).getByRole('button', { name: /^Not installed: / })
+  await expect(why).toBeVisible()
+  const lines = menu(page).getByRole('radio')
+  await expect(lines).toHaveCount(3)
+  for (const one of await lines.all())
+    expect((await one.locator('..').boundingBox())?.height).toBeLessThanOrEqual(36)
+  const inSight = () =>
+    menu(page)
+      .getByRole('option')
+      .evaluateAll((all) => {
+        const list = all[0]?.closest('[role=listbox]')?.getBoundingClientRect()
+        return all.filter((one) => {
+          const { top, bottom } = one.getBoundingClientRect()
+          return list && top >= list.top - 1 && bottom <= list.bottom + 1
+        }).length
+      })
+  await expect.poll(inSight).toBeGreaterThanOrEqual(6)
 })

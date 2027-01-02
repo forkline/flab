@@ -44,7 +44,7 @@ const more = $derived(
     {#if more}
       <button
         type="button"
-        class={['small', problem && 'problem']}
+        class={['small', problem && 'wrong']}
         title={more}
         aria-label={[problem, more].filter(Boolean).join(': ')}
         aria-expanded={open}
@@ -98,7 +98,19 @@ const more = $derived(
   .line {
     display: flex;
     align-items: center;
-    min-height: 36px;
+    min-height: 34px;
+  }
+
+  button {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0 12px;
+    background: none;
+    color: var(--flab-text-quiet);
+    font-weight: 500;
   }
 
   @media (pointer: coarse), (width < 760px) {
@@ -108,17 +120,6 @@ const more = $derived(
     }
   }
 
-  button {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 6px;
-    padding: 0 12px;
-    background: none;
-    color: var(--flab-text-quiet);
-    font-weight: 500;
-  }
-
   button:hover {
     background: none;
     box-shadow: none;
@@ -126,7 +127,7 @@ const more = $derived(
     text-decoration: underline;
   }
 
-  .problem {
+  .wrong {
     color: var(--flab-attention-text);
   }
 

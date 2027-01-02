@@ -71,7 +71,7 @@ const counting = $derived(
       : undefined,
 )
 const how = $derived(counting ? plainly(counting) : shownMode ? wordsOf(shownMode) : 'Mode')
-/** Where there is little room, without the name that the engine gives such a mode. The list has it. */
+/** Without the name that the engine gives such a mode. The list and the title of the button have it. */
 const briefly = $derived(how.startsWith(unsaid) ? unsaid : how)
 const value = $derived(chosen ?? (isThere ? mode?.mode : undefined) ?? '')
 const canChoose = $derived(modes.length > 1)
@@ -238,14 +238,12 @@ function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
   }
 
   /* A screen reader still gets what the engine calls it, and the list has it. */
-  @container strip (width < 720px) {
-    .its {
-      position: absolute;
-      overflow: hidden;
-      width: 1px;
-      height: 1px;
-      clip-path: inset(50%);
-    }
+  .its {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
   }
 
   .mode :global(.panel .pop-row) {

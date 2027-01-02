@@ -137,13 +137,17 @@ let open = $state(false)
 let typed = $state('')
 
 /** Above the field or below it, where there is more room. It never covers the field. */
+/** The engines stand at the left of the models, where there is room, so that more models are in sight. */
+let isBeside = $state(false)
+
 function place() {
   if (!panel || !open) return
   const around = (button.closest('[data-field]') ?? button).getBoundingClientRect()
   const above = around.top - 12
   const below = innerHeight - around.bottom - 12
   const isBelow = above < Math.min(320, below)
-  const wide = Math.min(360, innerWidth - 16)
+  isBeside = (engines?.length ?? 0) > 1 && innerWidth >= 760
+  const wide = Math.min(isBeside ? 560 : 360, innerWidth - 16)
   const { left, right } = button.getBoundingClientRect()
   const begins = (left + right) / 2 > innerWidth / 2 ? right - wide : left
   panel.style.width = `${wide}px`
@@ -264,7 +268,7 @@ $effect(() => {
     <div
       bind:this={panel}
       {id}
-      class="panel"
+      class={['panel', isBeside && 'beside']}
       popover="manual"
       role="dialog"
       aria-label="Engine and model"
@@ -303,6 +307,7 @@ $effect(() => {
           <p class="heading small quiet">{visibly(title)}{conversation?.paid ? ' · paid by use' : ''}</p>
         </EngineRow>
       {/if}
+      <div class="models">
       {#if conversation}
         {const { main, more } = $derived(
           contextOf(conversation.context, title, conversation.isOld),
@@ -351,6 +356,7 @@ $effect(() => {
         <Efforts {efforts} value={takes} usual={usualOne} onChoose={chooseEffort} />
       {/if}
       {#if onAsk}<ModelsAsked engine={title} {known} {onAsk} />{/if}
+      </div>
     </div>
   {/if}
 </div>
@@ -461,7 +467,7 @@ $effect(() => {
    * mask would take the shadow and the ring of the focus too.
    */
   @supports (animation-timeline: scroll()) {
-    .panel::after {
+    .panel:not(.beside)::after {
       content: '';
       position: sticky;
       z-index: 1;
@@ -491,14 +497,37 @@ $effect(() => {
     }
   }
 
-  .panel > :global(*) {
+  .panel > :global(*),
+  .models > :global(*) {
     flex: none;
   }
 
+  .models {
+    display: contents;
+  }
+
   /* The list gives way, and when even that isn't enough, all of it scrolls. */
-  .panel > :global(.list) {
+  .models > :global(.list) {
     flex: 0 1 auto;
     min-height: 96px;
+  }
+
+  .beside {
+    flex-direction: row;
+  }
+
+  .beside > fieldset {
+    flex: 0 0 200px;
+    align-content: start;
+  }
+
+  .beside > .models {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    min-height: 0;
   }
 
   .panel :global(.problem) {
@@ -579,7 +608,15 @@ $effect(() => {
     text-overflow: ellipsis;
   }
 
+  .panel :global(.from button) {
+    min-height: 32px;
+  }
+
   @media (pointer: coarse), (width < 760px) {
+    .panel :global(.from button) {
+      min-height: 44px;
+    }
+
     /* Smaller, and a phone makes the whole page larger when somebody writes. */
     .search {
       min-height: 44px;

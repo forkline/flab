@@ -1413,9 +1413,21 @@ $effect.pre(() => {
   void tick().then(() => {
     if (document.activeElement !== document.body) return
     if (asking) focusQuestion(asking.id)
-    else if (!matchMedia('(pointer: coarse)').matches) focusField()
-    else root?.querySelector<HTMLElement>('.stop')?.focus({ preventScroll: true })
+    else if (!matchMedia('(pointer: coarse), (width < 760px)').matches) focusField()
+    else {
+      inItsPlace = root?.querySelector<HTMLElement>('.stop') ?? undefined
+      inItsPlace?.focus({ preventScroll: true })
+    }
   })
+})
+/** “Stop”, if it has the keyboard only because “Send” went. A question that comes takes it from there. */
+let inItsPlace: HTMLElement | undefined
+$effect(() => {
+  const id = asking?.id
+  if (!id || !inItsPlace) return
+  const hasIt = document.activeElement === inItsPlace
+  inItsPlace = undefined
+  if (hasIt) void tick().then(() => focusQuestion(id))
 })
 
 /** The menu of commands, files and conversations. */
@@ -2524,7 +2536,7 @@ $effect(() => {
     display: flex;
     flex: 0 1 auto;
     flex-direction: column;
-    min-height: 42%;
+    min-height: 39%;
   }
 
   @media (height < 560px) {
