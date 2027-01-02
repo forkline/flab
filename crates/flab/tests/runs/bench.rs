@@ -228,6 +228,8 @@ impl Bench {
             .env("HOME", self.path("home"))
             // No test ever opens a real browser. There is no program with this name.
             .env("FLAB_BROWSER", self.path("no-browser"))
+            // Nor does an agent look at a page with one.
+            .env("FLAB_LOOK_BROWSER", "")
             // Nor a window or a dialog, unless a test names a stand-in for its program.
             .env("FLAB_APP", "")
             .env_remove("DISPLAY")
@@ -466,9 +468,11 @@ impl Server {
         headers: &[(&str, &str)],
         body: Option<&Value>,
     ) -> Answer {
-        let mut answer = String::new();
+        let mut answer = Vec::new();
         let mut stream = self.open(method, path, headers, body);
-        stream.read_to_string(&mut answer).unwrap();
+        stream.read_to_end(&mut answer).unwrap();
+        // A picture isn't text.
+        let answer = String::from_utf8_lossy(&answer);
         let (head, body) = answer.split_once("\r\n\r\n").unwrap();
         let (first, headers) = head.split_once("\r\n").unwrap();
         let headers = headers.lines().map(|line| line.split_once(": ").unwrap());

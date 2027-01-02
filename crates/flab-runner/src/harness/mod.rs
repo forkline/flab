@@ -926,12 +926,17 @@ fn server_in<'a>(name: &'a str, between: &str, tool: &str) -> Option<&'a str> {
     (!server.is_empty()).then_some(server)
 }
 
-/// The tool that `name` names, if it is one of this server.
+/// The tool that `name` names, if it is one of this server. With Claude Code, the server's name ends
+/// with the beginning of the session's id, such as `flab_cadf1b27`: see `flab-claude`.
 pub(crate) fn tool_of<'a>(name: &'a str, server: &str) -> Option<&'a str> {
     let mut ways = ALL.iter().filter_map(|one| one.tool_names());
     ways.find_map(|(before, between)| {
         let rest = name.strip_prefix(before)?.strip_prefix(server)?;
-        rest.strip_prefix(between)
+        let of_session = || {
+            let (id, tool) = rest.strip_prefix('_')?.split_once(between)?;
+            (id.len() == 8 && id.chars().all(|c| c.is_ascii_hexdigit())).then_some(tool)
+        };
+        rest.strip_prefix(between).or_else(of_session)
     })
 }
 

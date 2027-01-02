@@ -204,7 +204,7 @@ W21 left these for later:
 | W14 | Go back to a message, with its files, for both engines. The files come from the trees of W5, and nothing is lost: what was there stays as a tree. The engines' own ways aren't enough: OpenCode's overwrites what a person changed later in the same file, and Claude Code's knows only what its own tools changed. OpenCode can go back without them, over HTTP as in H12. The trees go with the private copy, so after "Remove the copy" there is nothing to go back to, and they don't have ignored files or those over 5 MB. A content that stayed in the repository can be missing because Git removed it. Then it says for that file that it isn't there any more. | 2 parts | W5, H12. Real | Built: the core and the page. [How](../decisions/0061-a-conversation.md#going-back-and-going-on-aside) |
 | H14 | Another engine in the middle: part 17 of making by talking. Both can take what was said before without answering it. Claude Code sends one `result` more for it. | 500 | H2 | Open |
 | W16 | One message to several models, each in its own private copy, and their changes side by side | 400 | W6, H2 | Open |
-| W26 | The agent looks too: it opens the page that you see in the preview, takes a picture of it, and checks its own work | 400 | W24, H9. Real | Open |
+| W26 | The agent looks too: it opens the page that you see in the preview, takes a picture of it, and checks its own work | 400 | W24, H9. Real | Built: the core, both engines and the page. [How](../decisions/0111-the-page-of-a-server-on-this-computer.md#the-agent-looks-at-it-too) |
 
 ### Rows of medium value without a part
 

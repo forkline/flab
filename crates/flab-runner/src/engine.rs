@@ -307,15 +307,43 @@ fn content(text: &str, pictures: &[WithBytes]) -> Vec<ContentBlock> {
     words.into_iter().chain(pictures).collect()
 }
 
-/// An engine can repeat your message with its pictures, each time that it loads the session. Flab
-/// has them, so the record keeps what was said without their bytes, or it would grow by all of
-/// them again with each start.
+/// An engine can repeat your message with its pictures, each time that it loads the session, and
+/// those that a tool gave, in the call's content and again in its raw output. Flab has the first ones
+/// and shows none of the others, so the record keeps what was said without their bytes, or it would
+/// grow by all of them again with each start.
 fn leave_out_pictures(params: &mut Value) {
     let Some(update) = params.get_mut("update") else {
         return;
     };
-    if update["sessionUpdate"] == "user_message_chunk" && update["content"]["type"] == "image" {
-        update["content"]["data"] = "".into();
+    match update["sessionUpdate"].as_str() {
+        Some("user_message_chunk") if update["content"]["type"] == "image" => {
+            update["content"]["data"] = "".into();
+        }
+        Some("tool_call" | "tool_call_update") => {
+            for part in ["content", "rawOutput"] {
+                if let Some(part) = update.get_mut(part) {
+                    without_pictures(part);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Empties what is a picture in Base64, or an address that has one in it.
+fn without_pictures(value: &mut Value) {
+    match value {
+        Value::Array(all) => all.iter_mut().for_each(without_pictures),
+        Value::Object(all) => {
+            if all.get("type").is_some_and(|kind| kind == "image")
+                && let Some(data @ Value::String(_)) = all.get_mut("data")
+            {
+                *data = "".into();
+            }
+            all.values_mut().for_each(without_pictures);
+        }
+        Value::String(text) if text.starts_with("data:image/") => text.clear(),
+        _ => {}
     }
 }
 
@@ -1503,6 +1531,17 @@ mod tests {
         assert_eq!(repeated("user_message_chunk"), "");
         // What an engine says itself stays as it came.
         assert_eq!(repeated("agent_message_chunk"), "R0lG");
+
+        let mut params = json!({"update": {
+            "sessionUpdate": "tool_call_update",
+            "content": [
+                {"type": "content", "content": {"type": "text", "text": "data:image/ is how it begins"}},
+                {"type": "content", "content": {"type": "image", "mimeType": "image/gif", "data": "R0lG"}},
+            ],
+            "rawOutput": {"attachments": [{"type": "file", "url": "data:image/gif;base64,R0lG"}]},
+        }});
+        leave_out_pictures(&mut params);
+        assert!(!params.to_string().contains("R0lG"), "{params}");
     }
 
     /// A stage of a run gets the engine as it is, see [`Turn::run`], and a conversation has its

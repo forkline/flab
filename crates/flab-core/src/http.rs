@@ -106,7 +106,7 @@ mod day;
 mod edits;
 mod end_of_day;
 mod factories;
-mod local_pages;
+pub(crate) mod local_pages;
 mod outward;
 mod product_notes;
 mod ready;

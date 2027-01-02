@@ -59,6 +59,26 @@ An agent builds a page and starts a server for it. You want to see that page bes
 
 **The script answers only the outermost page, and only if that is on `http://localhost`.** So a site in the internet that shows your development server in a frame learns nothing from it. Another page on this computer could ask it the same.
 
+### The agent looks at it too
+
+`look_at_page` is an operation of `flab mcp` ([0031](0031-operations-for-agents.md)), which the agent of every conversation has. It gives the model a picture of the page and the errors in the browser's console, within its turn and without you. In the conversation it is a step like the others, "Looked at /cart", with the picture in it. [Tried first](../experiments/0174-the-agent-takes-a-picture-of-the-page.md).
+
+- **Only where you were:** a server whose page you opened beside this conversation, and any path on it. Flab keeps the last ten of them in the conversation's folder, without what stands after `?`, which can sign in. If there is none, the agent is told to write the address in its answer, so that you can open it.
+- **A browser that is already there takes the picture:** Chromium, Chrome, Edge or Brave. `flab mcp` starts it as its own child, without a window, with an empty profile in a temporary folder, over pipes and not over a port. So it has no sign-in of yours. Nothing is downloaded. If there is none, or it doesn't start, the agent is told so, and what to tell you. `FLAB_LOOK_BROWSER` names another one, and with an empty value there is none.
+- **The agent chooses** the path, as wide as a phone or a desktop, and what is in sight or the whole page, in parts of 2,000 pixels. It can't press or type.
+- **The picture goes to the model as a picture.** The file is in `looks/` in the conversation's folder too, and the answer says where, for an engine that doesn't pass pictures on. Never in your repository.
+- **Flab adds no question.** It is an operation that only reads. Claude Code doesn't ask about those of Flab, in no mode, and OpenCode does as its own rules say.
+
+| Who | What holds it |
+| --- | --- |
+| **The page, and another address in place of it** | Each page that the browser wants to go to is asked about first, each step of a redirect too. If it isn't on the same server and port, it is stopped before it asks, and there is no picture. |
+| **The page with all that it asks for, and Flab** | For this browser, no name leads to a port of Flab |
+| **The page, and the agent** | What the console says can be a stranger's words. It is marked as information, each error once, 20 at most and 300 characters of each. So is what the picture shows, and the agent is told that too. |
+| **A page that never finishes, or a loop in it** | 10 seconds to load, then a picture of what is there, which says so. All together it ends before an engine stops waiting. |
+| **Many looks** | One at a time in each conversation, and the last 40 pictures or 40 MB stay. All of them go with the conversation. |
+
+**Parts of a page can still come from elsewhere,** such as a font or a frame of another site, as they can in the preview.
+
 ### In the window of the app it opens in the browser, as before
 
 There everything but Flab's own port leads nowhere, for all frames alike ([0108](0108-the-desktop-app.md)). A port that is let through for one page is open to every tool as well, because WebKit looks up and connects past the policy of a page. And all frames share one process there, so a loop in the page would stop Flab. So nothing is loosened. **The way that would hold** is a second web view of the window, with a network of its own, which the window puts beside Flab's page. That is a part of its own.
@@ -75,6 +95,8 @@ There everything but Flab's own port leads nowhere, for all frames alike ([0108]
 | Let its windows out of the sandbox, and cut them off with `Cross-Origin-Opener-Policy` on Flab's page | Then the window of a sign-in has no opener to tell who came, and the page gets no hold of that window. Such a sign-in mostly needs both. |
 | To point, Flab's core adds the script to the page on its way | Then the core hands on the page, as above |
 | To point, let the page tell Flab when something was pressed | Then the page gets your presses, and could invent some |
+| For the agent's picture, use Firefox too | A redirect leads it to Flab, and nothing holds it over pipes. Over its port it could be held, and then any program could ask it something meanwhile. |
+| For the agent's picture, a command of `flab` in its shell | A shell gives back words, and no picture. And it would need the key of the conversation there. |
 | A second window of the browser | That is what the button does. It isn't beside the conversation. |
 
 ## Consequences
@@ -89,7 +111,8 @@ There everything but Flab's own port leads nowhere, for all frames alike ([0108]
 - **Without the script, a place is only a place.** The agent has to find out what is there, and Flab can't see how far the page was scrolled, and says both. While you point there, the wheel doesn't scroll the page.
 - **There is no picture with it,** because no browser gives one without a dialog. You can paste one.
 - **The script stays in the page's repository** if the agent adds it. It's a change like any other, which you see.
-- **The agent looks too (W26) doesn't need this frame.** It can open the same address in a browser of its own, which begins without your sign-in.
+- **The agent can't see what you see after you signed in,** because its browser begins without your sign-in.
+- **In the window of the app, the agent can't look yet,** because there you open a page in your browser, and not beside the conversation.
 
 ## See also
 

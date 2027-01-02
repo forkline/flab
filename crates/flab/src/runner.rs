@@ -120,6 +120,13 @@ fn server(run_dir: &Path) -> anyhow::Result<Server> {
             path(&flab).with_context(|| format!("{} isn't UTF-8", flab.display()))?,
             "mcp".to_owned(),
         ],
-        env: vec![(flab_core::DATA_DIR.to_owned(), data)],
+        env: [(flab_core::DATA_DIR.to_owned(), data)]
+            .into_iter()
+            // An engine doesn't pass on what Flab was started with.
+            .chain(
+                env::var(flab_core::LOOK_BROWSER)
+                    .map(|one| (flab_core::LOOK_BROWSER.to_owned(), one)),
+            )
+            .collect(),
     })
 }
