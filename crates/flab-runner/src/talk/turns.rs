@@ -263,6 +263,11 @@ impl History {
 
     fn fail(&mut self, moments: &[TreeMoment], reason: &str) {
         for TreeMoment { turn, moment } in moments {
+            // One that was kept for just before a turn was for an earlier try to send.
+            if *moment == Moment::Before {
+                let of_it = |one: &Point| one.turn == *turn && one.moment == Moment::Before;
+                self.points.retain(|one| !of_it(one));
+            }
             let at = (*turn, *moment == Moment::After);
             self.failed.insert(at, reason.to_owned());
         }
@@ -340,14 +345,18 @@ impl History {
 }
 
 /// The tree of the files as they were just before the message of this turn, and what it names as
-/// not being in it.
+/// not being in it. Only that one: what the turn before left lacks what somebody wrote since, which
+/// going back would take away.
 pub(super) fn files_before(dir: &Path, turn: u32) -> Result<(String, Vec<LeftOut>)> {
-    let place = Conversation::load(dir)?.place;
     let history = History::read(dir)?;
-    let point = history.point(turn, Moment::Before).cloned();
-    let point = point.or_else(|| history.left_before(turn, &place));
-    let point = point.ok_or_else(|| Error::Invalid(history.why_missing(turn, Moment::Before)))?;
-    Ok((point.tree, point.left_out))
+    let point = history.point(turn, Moment::Before).ok_or_else(|| {
+        let why = history.why_missing(turn, Moment::Before);
+        Error::Refused(format!(
+            "Flab doesn't know what the files were just before that message, so it changes none: \
+             {why}"
+        ))
+    })?;
+    Ok((point.tree.clone(), point.left_out.clone()))
 }
 
 /// The commit that the folder was on when this tree of it was taken.
