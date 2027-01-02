@@ -378,5 +378,3 @@ test('a tool that Flab didn’t make can’t show it, read it or type into it', 
   await expect(rows(page)).toContainText('secret-42')
   await expect(raw.locator('#thief')).toHaveValue('')
 })
-  expect(['', 'stopped']).toContain(await got.catch(() => 'stopped'))
-})
