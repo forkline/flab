@@ -553,11 +553,13 @@ article + .message {
 
 .corner {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  /* Within the line around the code, up to its edge: a long line goes on below it, and nothing of that
+     is to be seen through it or beside it. */
+  top: 1px;
+  right: 1px;
   display: flex;
   gap: 2px;
-  /* A long line goes on below it, and isn't to be seen through it. */
+  padding: 5px 5px 0 0;
   background: var(--flab-code);
   border-radius: var(--flab-shape-control, 6px);
 }

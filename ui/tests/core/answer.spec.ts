@@ -48,13 +48,12 @@ test('an answer and its pieces are copied, and long lines are broken from then o
   // What goes on below the buttons isn't seen through them.
   const solid = await code.locator('.corner').evaluate((corner) => {
     const { opacity, backgroundColor } = getComputedStyle(corner)
-    return [
-      opacity,
-      backgroundColor ===
-        getComputedStyle(corner.parentElement?.querySelector('pre') as Element).backgroundColor,
-    ]
+    const code = corner.parentElement?.querySelector('pre') as Element
+    // No letter of a long line is between the buttons and the edge.
+    const beside = code.getBoundingClientRect().right - corner.getBoundingClientRect().right
+    return [opacity, backgroundColor === getComputedStyle(code).backgroundColor, beside <= 1]
   })
-  expect(solid).toEqual(['1', true])
+  expect(solid).toEqual(['1', true, true])
   // Scrolled to its end, and broken, the code stays free of the buttons in the corner.
   const isCovered = () =>
     code.evaluate((piece) => {
