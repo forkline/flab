@@ -207,7 +207,8 @@ export type Request =
 
 /**
  * `commands` asks for the command palette, and `new-work` for the field that makes a work item. Only
- * the tool that has the keyboard gets them.
+ * the tool that has the keyboard gets them. The keys for these are taken by Flab's first script in
+ * the tool's page, so the library asks for the palette no more. An earlier one did.
  */
 export type FromTool =
   | { type: 'alive' }
@@ -241,15 +242,3 @@ export const mostOfAPart = { what: 100, label: 200, text: 1_000, stack: 10_000 }
 
 /** The longest message and stack of an error that the shell takes. */
 export const mostOfAnError = { message: 1_000, stack: 10_000 }
-
-/** Ctrl+K, or ⌘K on a Mac. It opens the palette from the shell and from any tool. */
-export const opensCommands = (event: KeyboardEvent) => isWithControl(event, 'k')
-
-/** Ctrl+I, or ⌘I on a Mac. It opens the field for a new work item, also from any tool. */
-export const opensNewWork = (event: KeyboardEvent) => isWithControl(event, 'i')
-
-const isWithControl = (event: KeyboardEvent, key: string) =>
-  (event.ctrlKey || event.metaKey) &&
-  !event.altKey &&
-  !event.shiftKey &&
-  event.key.toLowerCase() === key

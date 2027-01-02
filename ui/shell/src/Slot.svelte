@@ -61,6 +61,7 @@ import {
   type Would,
 } from './host.ts'
 import Icon from './Icon.svelte'
+import { chosenKeys } from './keys.svelte.ts'
 import { kindName } from './kinds.ts'
 import { whileSeen } from './opened.ts'
 import Panel from './Panel.svelte'
@@ -518,6 +519,7 @@ $effect(() => {
 })
 $effect(() => host?.setTheme(theme))
 $effect(() => host?.setSettings(settings))
+$effect(() => host?.setKeys(chosenKeys.inTools()))
 $effect(() => {
   if (!onPointed || status !== 'ready') return
   host?.point(pointing)

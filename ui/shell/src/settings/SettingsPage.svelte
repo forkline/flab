@@ -17,6 +17,7 @@ import Agents from './Agents.svelte'
 import Connections from './Connections.svelte'
 import Day from './Day.svelte'
 import Engines from './Engines.svelte'
+import Keys from './Keys.svelte'
 import Look from './Look.svelte'
 import Products from './Products.svelte'
 import { PARTS, type PartName, PICTURES, placeOf } from './parts.ts'
@@ -207,6 +208,8 @@ $effect(() => {
             <Products {api} {page} folder={place.path[0] === 'new' ? place.path.slice(1).join('/') : ''} onAsk={onAskChecks} />
           {:else if place.part === 'day'}
             <Day {page} {values} {onEndOfDay} />
+          {:else if place.part === 'keys' && ready}
+            <Keys {ready} {values} />
           {:else}
             <Repository {page} />
           {/if}

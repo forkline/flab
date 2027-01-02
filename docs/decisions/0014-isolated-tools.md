@@ -27,18 +27,22 @@ Isolation leaves three things to settle:
 
 The parts are in [Flab UI](../../ui/README.md#how-isolation-works).
 
-### A tool passes on Ctrl+K, and only while it has the keyboard
+### The keys of Flab are a list that you can change
 
-- The library watches for Ctrl+K (⌘K on a Mac) and sends a message without any content.
-- **The shell opens the palette only if that tool's frame has the focus.**
-- **A tool can open it at most twice in three seconds,** unless you ran a command in between. So a tool that keeps asking leaves you time to close it.
+**Changed on 2 January 2027.** Before, Ctrl+K and Ctrl+I were fixed, and the library in each tool watched for them.
+
+- **Flab's page has the one list of its actions and their usual keys** (`ui/shell/src/keys.ts`): the commands (Ctrl+K), a new work item (Ctrl+I), and undo and redo while arranging (Ctrl+Z and Ctrl+Shift+Z). Where keys are written, `Ctrl` is ⌘ too on a Mac. An extension's actions would join this list; none has keys today.
+- **You change them in Settings, under "Keys",** where a press records the new ones. They are `keys` in `settings.json`, such as `{"commands": "Ctrl+Shift+P"}`. What can't be used there is ignored and named: an unknown action, what Flab can't read, what another action has, and what typing or the browser needs, such as a letter alone, Tab, Enter, Escape or Ctrl+W. The usual keys of an action can always be used.
+- **Flab's script in a tool's page takes the keys,** the one that runs first there. Flab's page tells it, over the script's own port, the keys of the actions that count in a tool. The tool never sees the port, so it neither learns nor changes them. When one is pressed, the tool's code doesn't hear of it, and the script says only which action was meant. A press that a script of the tool makes up counts for nothing.
+- **The shell opens the palette or the field only if that tool's frame has the focus.**
+- **A tool can open the palette at most twice in three seconds,** unless you ran a command in between. A tool built with an earlier library still asks for it by itself when Ctrl+K reaches it, which it only does once Flab has other keys.
 - When the palette closes, the keyboard goes back to the same place in the tool.
 
 ### What you press in a tool happens
 
 **Changed on 29 December 2026.** Before, Flab's page asked again for nearly everything, in a dialog. You had just pressed the button, so the dialog said nothing new, and people stop reading those.
 
-- **Only from your press, and only what the tool declared.** The tool has the keyboard, and the press is a few seconds old at most. Otherwise the answer is no. A press on Flab's page beside the tool isn't one, and neither is a key or a closing dialog that brings the keyboard into it. What the tool wants can arrive before the browser says that you pressed something, so Flab waits a moment for that ([experiment 98](../experiments/0098-four-more-page-tests-that-fail-now-and-then.md#a-press-that-the-browser-says-later)). **A script of Flab's runs first in the page of every tool** and says that somebody pressed something there, and when, but never which key. It says so over a port of its own, and of a press with the mouse or a finger also with a message to Flab's window. The tool could send such a message too, so the script's carry a secret that it makes before anything of the tool runs. Flab is certain if the last press anywhere was in this tool, at most five seconds ago ([experiment 103](../experiments/0103-presses-that-flab-wasnt-sure-of.md)). Some keys don't count for that: a Tab, which can be on its way past the tool, a key that is held down, and `Escape`, Ctrl+K and Ctrl+I, which are for Flab.
+- **Only from your press, and only what the tool declared.** The tool has the keyboard, and the press is a few seconds old at most. Otherwise the answer is no. A press on Flab's page beside the tool isn't one, and neither is a key or a closing dialog that brings the keyboard into it. What the tool wants can arrive before the browser says that you pressed something, so Flab waits a moment for that ([experiment 98](../experiments/0098-four-more-page-tests-that-fail-now-and-then.md#a-press-that-the-browser-says-later)). **A script of Flab's runs first in the page of every tool** and says that somebody pressed something there, and when, but never which key. It says so over a port of its own, and of a press with the mouse or a finger also with a message to Flab's window. The tool could send such a message too, so the script's carry a secret that it makes before anything of the tool runs. Flab is certain if the last press anywhere was in this tool, at most five seconds ago ([experiment 103](../experiments/0103-presses-that-flab-wasnt-sure-of.md)). Some keys don't count for that: a Tab, which can be on its way past the tool, a key that is held down, and `Escape` and [the keys of Flab's actions](#the-keys-of-flab-are-a-list-that-you-can-change), which are for Flab.
 - **Where Flab can't tell for certain that you pressed in the tool, it asks in a dialog.** That is so in Firefox, where a tool can take the keyboard by itself, in Safari, which nobody has measured ([experiment 92](../experiments/0092-was-it-pressed-in-the-preview.md)), and in every browser if you pressed something on Flab's page or in another tool since. A press in a frame that the tool has inside its own page isn't told, so Flab asks there too. Flab's own tools don't need that.
 - **Answering and resuming a run, and making, changing, closing and reopening a work item happen at once.** The same for confirming a note. Flab's page says what happened, with the title that Flab knows, and has the way back or the way there. If one press did two things, it says both. The words lie beside the title of the workspace, or stand at the end of the page where there is no room for them, so nothing moves away under your next press. Their buttons count [after half a second](0057-the-field-is-flabs.md#no-button-counts-right-after-it-appeared), because at the end of the page they can appear under one. After a press on them, the keyboard is in the tool again.
 - **An answer to a run with a message asks,** unless the tool is Flab's own. The next worker takes the message for your words, and it can't be taken back, so the dialog shows all of it.
@@ -104,6 +108,8 @@ What the agent gets exactly is in [Extending Flab](../extensions.md#ask-an-agent
 | **Keys** | |
 | The palette works only outside tools | You'd have to press Tab through a whole tool first |
 | Tools send every key they don't use | Flab would see what you type in a tool, and tools could fake any shortcut |
+| Tell the library in each tool which keys are Flab's | A tool would learn what you chose, and could take those keys for itself |
+| A list of keys in the core | Only the page acts on keys. The core keeps what you chose as text |
 | Trust every request | A tool could take the keyboard while you type somewhere else |
 | **Asking** | |
 | The tool asks by itself | A tool that means harm wouldn't |
@@ -126,8 +132,8 @@ What the agent gets exactly is in [Extending Flab](../extensions.md#ask-an-agent
 - **In WebKit all tools share the process of the page,** in Safari and in Flab's window. A tool that loops freezes Flab, and one that also sends messages takes gigabytes within seconds. Flab's window ends such a page at a limit ([0108](0108-the-desktop-app.md#a-tool-that-takes-too-much-memory)). Because of that limit a tool in the window has no WebGL, and in a browser it does. In Safari nothing of ours can.
 - **The conversation stays an isolated tool like any other.** On a computer that is four times slower it doesn't keep the limit for late frames reliably (experiments [24](../experiments/0024-a-long-conversation-in-its-frame.md) and [40](../experiments/0040-the-conversation-tool-on-a-slow-computer.md)). [Measured again](../experiments/0077-the-real-conversation-tool-with-a-long-conversation.md), 500 messages keep it, and longer ones don't reliably.
 - Menus and pop-ups inside a tool are limited to its panel.
-- Flab keeps Ctrl+K for itself, and a tool can't use it. Another shortcut goes the same way, with its own message and the same check.
-- A tool without the library doesn't pass the keys on, unless it sends the message itself. It also can't be pointed at. You can still describe the part in words.
+- Flab keeps the keys of its actions for itself, and a tool can't use them. Another action takes one line in the list, and what it does in the shell.
+- A tool without the library passes the keys on too, since Flab's script does that. It can't be pointed at. You can still describe the part in words.
 - An action that a tool adds says itself whether Flab asks before it ([0017](0017-tools-communicate-through-flab.md)).
 - Flab records which tool answered a question ([0027](0027-signing-in-a-page.md)).
 - A tool could lie about its part. The agent then looks in the wrong place, and you see that in the preview.

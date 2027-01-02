@@ -18,12 +18,10 @@ import type {
 } from '@forkline/flab-tool'
 import { isPullRequest } from '@forkline/flab-tool'
 import { hostBehindName } from '@forkline/flab-tool/address'
-import {
-  type ActionValues,
-  type Manifest,
-  opensCommands,
-  opensNewWork,
-  type Theme,
+import type {
+  ActionValues,
+  Manifest,
+  Theme,
 } from '@forkline/flab-tool/protocol'
 import { applyTheme } from '@forkline/flab-tool/theme'
 import { readWhen } from '@forkline/flab-tool/when'
@@ -63,6 +61,7 @@ import { eodChanges } from './eod.svelte.ts'
 import FactorySave from './FactorySave.svelte'
 import FirstSteps from './FirstSteps.svelte'
 import { type Consent, type Hold, notCheckedHere, outOfReach, valuesOf, type Would } from './host.ts'
+import { chosenKeys } from './keys.svelte.ts'
 import LinksForm, { type LinkWords } from './LinksForm.svelte'
 import { latePanels } from './late-automations.svelte.ts'
 import { add, addInSight, panelsIn, type Spot } from './layout.ts'
@@ -1759,7 +1758,7 @@ const talkInFront = $derived.by(() => {
 })
 
 const commands = $derived<Command[]>([
-  { label: 'New work item', group: 'Work', run: () => newWork() },
+  { label: 'New work item', group: 'Work', keys: chosenKeys.of('new_work'), run: () => newWork() },
   ...(api.ready
     ? [{ label: 'Setup', group: 'Flab', words: 'get ready', run: () => goTo('setup') }]
     : []),
@@ -1826,6 +1825,7 @@ const commands = $derived<Command[]>([
         { label: 'Engines', group: 'Settings', words: 'model', run: settingsPart('engines') },
         { label: 'Your day', group: 'Settings', words: 'daily file', run: settingsPart('day') },
         { label: 'Flab repository', group: 'Settings', words: 'git', run: settingsPart('repository') },
+        { label: 'Keys', group: 'Settings', words: 'keyboard shortcuts', run: settingsPart('keys') },
       ]
     : []),
   ...(!safe && arranger && rooms.some(({ workspace }) => workspace.id === current && workspace.layout)
@@ -2906,8 +2906,15 @@ function giveBack() {
   })
 }
 
+// What a person chose in `settings.json`, which is read again when Flab may have another one.
+$effect(() => {
+  const written = readyNow?.now?.settings.keys
+  untrack(() => chosenKeys.use(written))
+})
+
 function onkeydown(event: KeyboardEvent) {
-  if (!opensCommands(event) && !opensNewWork(event)) return
+  const action = chosenKeys.actionFor(event)
+  if (action !== 'commands' && action !== 'new_work') return
   event.preventDefault()
   // What somebody writes there must not go away. A form that has closed says so a moment later,
   // and until then only the page shows that no dialog is open.
@@ -2923,7 +2930,7 @@ function onkeydown(event: KeyboardEvent) {
     dialog === 'notes' ||
     talk.forms.size
   if (inForm && document.querySelector('dialog[open]')) return
-  if (opensCommands(event)) openCommands()
+  if (action === 'commands') openCommands()
   else newWork()
 }
 
