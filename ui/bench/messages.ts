@@ -88,11 +88,27 @@ export function toolCall(id: string, title: string, output: string) {
   ]
 }
 
+/** A block of code with this many lines, with a comment, a string and a number here and there. */
+function program(lines: number) {
+  const body = Array.from({ length: lines }, (_, n) => {
+    const at = n % 8
+    if (at === 0) return `/** What line ${n} of a receipt costs, in whole cents. */`
+    if (at === 1) return `export async function cost${n}(amount: number, rate = 0.19) {`
+    if (at === 2) return `  if (amount < 0) throw new Error('less than nothing, in line ${n}')`
+    if (at === 3) return '  // Once, at the end, and not in each step.'
+    if (at === 4) return `  const total = await round(amount * (1 + rate), ${n % 5})`
+    if (at === 5) return "  return { total, words: 'in cents', isWhole: true }"
+    return at === 6 ? '}' : ''
+  })
+  return `\`\`\`ts\n${body.join('\n')}\n\`\`\``
+}
+
 /**
  * The lines of `said.jsonl` and `events.jsonl` for this many messages, after the first turn that
- * the conversation was made with. `by` is who wrote the first one.
+ * the conversation was made with. `by` is who wrote the first one. `lines` are those of a block of
+ * code in one more answer at the end.
  */
-export function conversation(count: number, by: object) {
+export function conversation(count: number, by: object, lines = 0) {
   const random = numbers(7)
   const { pick, sentence, answer, output } = writer(random)
   const said: object[] = []
@@ -165,6 +181,7 @@ export function conversation(count: number, by: object) {
       add(...toolCall(`t${n}`, title, output(step === 3 ? 400 : 5 + Math.floor(random() * 40))))
     }
   }
+  if (lines > 0) add(notified(chunk(`Here it is.\n\n${program(lines)}`, 'code')))
   add({ type: 'turn.ended', stop_reason: 'end_turn', turn })
   return { said, events }
 }

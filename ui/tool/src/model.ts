@@ -1400,6 +1400,8 @@ export type Entry = {
       said?: string
       by?: Asker
       text: string
+      /** How long its turn took. Not there while the turn goes on, and never elsewhere. */
+      seconds?: number
       along?: {
         title: string
         about: Ref | null
@@ -1468,6 +1470,7 @@ export type Entry = {
       type: 'form'
       id: string
       title: string
+      questions?: FormQuestion[]
       state: 'open' | 'answered' | 'skipped' | 'cancelled' | 'lost'
       by?: Asker
       values?: Record<string, unknown> | null
@@ -1492,6 +1495,16 @@ export type Entry = {
       by?: Asker
     }
 )
+
+/** What a form asked. Its answer is in the `values` of the form, under `name`. */
+export interface FormQuestion {
+  name: string
+  question: string
+  /** The value with the answer in the person’s own words, for a question with choices. */
+  own?: string
+  /** What a choice was called, if that isn’t its value. */
+  choices?: { value: string; title: string }[]
+}
 
 export interface FileChange {
   path: string
