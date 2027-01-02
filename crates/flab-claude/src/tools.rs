@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 /// How much of one text of a tool's input or output goes into the record. A request for permission
 /// is never cut.
-const TEXT: usize = 256 * 1024;
+pub const TEXT: usize = 256 * 1024;
 /// How deeply an input may be nested. The record is read with a limit of 128 for a whole line.
 const DEPTH: usize = 100;
 
@@ -131,22 +131,11 @@ pub fn made(tool: &str, result: &Value) -> Option<Value> {
     } else {
         let old = result["oldString"].as_str()?;
         let new = result["newString"].as_str()?;
-        let times = if result["replaceAll"] == true {
-            usize::MAX
-        } else {
-            1
-        };
         let before = before.filter(|before| !old.is_empty() && before.contains(old))?;
-        // Not to build a text that is far too long first.
-        let grows = before
-            .matches(old)
-            .take(times)
-            .count()
-            .saturating_mul(new.len());
-        if grows > TEXT {
-            return Some(left_out(path));
+        match replaced(before, old, new, result["replaceAll"] == true) {
+            Some(after) => after,
+            None => return Some(left_out(path)),
         }
-        before.replacen(old, new, times)
     };
     if after.len() > TEXT || before.is_some_and(|before| before.len() > TEXT) {
         return Some(left_out(path));
@@ -158,12 +147,25 @@ pub fn made(tool: &str, result: &Value) -> Option<Value> {
     Some(diff)
 }
 
+/// A text after an `Edit` of Claude Code, which takes the end of a line away too when it takes away
+/// what stands before it. Nothing if it would get far too long.
+pub fn replaced(before: &str, old: &str, new: &str, all: bool) -> Option<String> {
+    let line = format!("{old}\n");
+    let takes_line = new.is_empty() && !old.ends_with('\n') && before.contains(&line);
+    let old = if takes_line { &line } else { old };
+    let times = if all { usize::MAX } else { 1 };
+    // Not to build it first.
+    let grows = before.matches(old).take(times).count();
+    let is_short = grows.saturating_mul(new.len()) <= TEXT;
+    is_short.then(|| before.replacen(old, new, times))
+}
+
 fn left_out(path: &str) -> Value {
     let text = format!("Flab left out the change to {path}, which is too long.");
     json!({"type": "content", "content": {"type": "text", "text": text}})
 }
 
-/// What a `Write` would replace.
+/// What is at a path that a `Write` or an `Edit` would change.
 pub enum There {
     Nothing,
     Text(String),
@@ -252,6 +254,32 @@ mod tests {
         for words in [json!(null), json!(" "), json!(3)] {
             let input = json!({"command": "cargo test", "description": words});
             assert_eq!(call("1", "Bash", &input)["title"], "cargo test");
+        }
+    }
+
+    /// As the real one does it, see `docs/experiments/0132-an-approval-that-was-hard-to-read.md`.
+    #[test]
+    fn what_is_deleted_takes_the_end_of_its_line_along() {
+        for (before, old, all, after) in [
+            ("a\nb\nc\n", "b", false, "a\nc\n"),
+            ("a\nb\nc\nd\n", "b\nc", false, "a\nd\n"),
+            ("a\nb\nc\n", "b\n", false, "a\nc\n"),
+            ("one two\nthree\n", " two", false, "onethree\n"),
+            ("one two\n", "one ", false, "two\n"),
+            ("a\nb", "b", false, "a\n"),
+            // Only where a line ends there, if there is such a place at all.
+            ("x\ny\nx\nx", "x", true, "y\nx"),
+            ("x y\ny z\nz y\n", "y", true, "x y z\nz "),
+        ] {
+            let result = json!({
+                "filePath": "/a", "oldString": old, "newString": "", "originalFile": before,
+                "replaceAll": all,
+            });
+            assert_eq!(
+                made("Edit", &result).unwrap()["newText"],
+                after,
+                "{before:?} {old:?}"
+            );
         }
     }
 

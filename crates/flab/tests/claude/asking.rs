@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::bench::{Chat, wait_until};
 
 /// A request as Claude Code 2.1.358 sends it, with what "always" would do.
-fn ask(id: &str, tool: &str, input: &Value) -> Value {
+pub fn ask(id: &str, tool: &str, input: &Value) -> Value {
     json!({"ask": {
         "id": id, "tool_name": tool, "tool_use_id": format!("use-{id}"), "input": input,
         "permission_suggestions": [
@@ -436,6 +436,10 @@ fn write_and_edit_show_the_change_that_they_made() {
         tool("big", "Write"),
         done("big", json!({"type": "update", "filePath": "/copy/a.txt",
             "content": "x".repeat(400_000), "originalFile": "one\n"})),
+        tool("d", "Edit"),
+        // What the real one says when it took the text of a line away.
+        done("d", json!({"filePath": "/copy/a.txt", "oldString": "one", "newString": "",
+            "originalFile": "one\nthree\n", "replaceAll": false, "structuredPatch": []})),
     ]]}));
     chat.say("First");
     chat.work();
@@ -453,6 +457,7 @@ fn write_and_edit_show_the_change_that_they_made() {
         .as_str()
         .unwrap();
     assert!(left_out.contains("left out"), "{left_out}");
+    assert_eq!(updates[3]["content"][0]["newText"], "three\n");
     let events = fs::metadata(chat.run_dir().join("events.jsonl")).unwrap();
     assert!(events.len() < 400_000);
 }

@@ -3,7 +3,7 @@ import type { Agent, OpenRequest } from '@forkline/flab-tool'
 import { diff } from '@forkline/flab-tool/diff'
 import { untrack } from 'svelte'
 import { on } from 'svelte/events'
-import { agentIn, askedOf } from './asks.ts'
+import { agentIn, askedOf, type Part } from './asks.ts'
 import type { Answer } from './source.ts'
 import type { Steady } from './steady.svelte.ts'
 
@@ -34,7 +34,9 @@ const {
   onAnswer,
 }: Props = $props()
 
-const asked = $derived(askedOf(request.request, request.covers, folder, request.allows))
+const asked = $derived(
+  askedOf(request.request, request.covers, folder, request.allows, request.shows),
+)
 /** Nobody allows what they can't see. */
 const may = (answer: 'once' | 'conversation') =>
   !asked.hidden && request.answers?.includes(answer) === true
@@ -154,7 +156,10 @@ function watchEnd(article: HTMLElement) {
     place = placeNow
     if (hasMoved) hasFocused = false
     // Below the text are the answers, which stay in place, and they can cover it.
-    text.look(from, Math.min(bottom, bar.getBoundingClientRect().top) - start, isJump)
+    const to = Math.min(bottom, bar.getBoundingClientRect().top) - start
+    text.look(from, to, isJump)
+    // The text fades out above the answers for as long as more of it is under them.
+    bar.classList.toggle('covers', to < length - 1)
     if (box) means.look(top - box.top, bottom - box.top, isJump)
     skipped = from > text.to + 1
     if (!seen) {
@@ -280,6 +285,14 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
 }
 </script>
 
+{#snippet part({ label, text, notes }: Part)}
+  <div class={['part', isSaid(label) && 'command', label === 'In the folder' && 'beside']}>
+    <p class="quiet">{label}</p>
+    {#if text !== undefined}<pre>{text}</pre>{/if}
+    {#each notes as note, index (index)}<p class="note">{note}</p>{/each}
+  </div>
+{/snippet}
+
 <article aria-labelledby="{id}-title" {@attach watchEnd}>
   <h3 id="{id}-title" tabindex="-1">
     <b>May {agentIn(agents, request.agent, engine)} {asked.does}?</b>
@@ -288,17 +301,24 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
       <span class="quiet">“{words}”</span>
     {/each}
   </h3>
-  {#each asked.parts as { label, text }, index (index)}
-    <div class={['part', isSaid(label) && 'command']}>
-      <p class="quiet">{label}</p>
-      <pre>{text}</pre>
-    </div>
-  {/each}
+  {#each asked.parts as one, index (index)}{@render part(one)}{/each}
+  {#each asked.notes as note, index (index)}<p class="setting">{note}</p>{/each}
   {#each asked.changes as change, index (index)}
     <!-- Only another text is drawn anew, and not each time that the conversation is read. -->
     {const path = $derived(change.path)}
     {const patch = $derived(change.patch)}
-    <div class="change" {@attach (place) => show(place, { path, patch })}></div>
+    {#if change.file}{@render part(change.file)}{/if}
+    {#if change.isSame}
+      <p class="setting">The file stays as it is.</p>
+    {:else}
+      {#if change.isPart}
+        <p class="quiet">Flab doesn’t know where in the file this is.</p>
+      {/if}
+      <div
+        class={['change', change.isPart && 'unnumbered']}
+        {@attach (place) => show(place, { path, patch })}
+      ></div>
+    {/if}
   {/each}
   {#if asked.hidden}
     <p>Flab can’t show all of it, so it can’t be allowed here.</p>
@@ -357,6 +377,13 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
     font-size: 13.5px;
   }
 
+  /* Lines of whole pixels. With a part of one left to scroll, the wheel stays in the card at its end, and
+     never gets to what is below it on the page. */
+  article,
+  pre {
+    line-height: round(1.5em, 1px);
+  }
+
   .end {
     height: 1px;
     flex: none;
@@ -370,6 +397,24 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
     gap: 6px;
     padding-block: 2px 4px;
     background: var(--flab-panel);
+  }
+
+  /* More of the text is under them. */
+  .answers:global(.pinned.covers)::before {
+    content: '';
+    position: absolute;
+    inset: auto 0 100%;
+    height: 28px;
+    background: linear-gradient(transparent, var(--flab-panel));
+    pointer-events: none;
+  }
+
+  /* Half of the window is for what was said, so that somebody can look at both. With the keyboard of a
+     phone open, half would be less than the answers and the start of the question. */
+  @media (width >= 760px), (height >= 480px) {
+    :global(.above):has(article) {
+      max-height: 50dvh;
+    }
   }
 
   .answers:global(.pinned) {
@@ -401,7 +446,7 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
   }
 
   /* The question says that it is a command. A screen reader still gets its name. */
-  .command p,
+  .command > .quiet,
   .hidden {
     position: absolute;
     overflow: hidden;
@@ -427,6 +472,22 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
     overflow-wrap: anywhere;
   }
 
+  /* Its name stands before it, so that a short question has room for its answers. */
+  .beside:has(pre) {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: 10px;
+  }
+
+  .note {
+    color: var(--flab-attention-text);
+    font-weight: 600;
+  }
+
+  .beside .note {
+    grid-column: 1 / -1;
+  }
+
   /* It is there only while the end isn't in sight, so it never covers the end. */
   .further {
     position: absolute;
@@ -446,6 +507,29 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
 
   .change {
     min-width: 0;
+  }
+
+  /* Its file stands above it. Between two places in it is a line, and the numbers go on after it. */
+  .change :global(:is(.row.file, .row.hunk)) {
+    display: none;
+  }
+
+  .change :global(.row.hunk ~ .row.hunk) {
+    display: block;
+    height: 0;
+    margin-block: 8px;
+    padding: 0;
+    border-top: 1px dashed var(--flab-line);
+    font-size: 0;
+  }
+
+  .unnumbered :global(.flab-diff .short .row) {
+    padding-left: calc(8px + 2ch);
+    text-indent: -2ch;
+  }
+
+  .unnumbered :global(.flab-diff .short .flab-line-number) {
+    display: none;
   }
 
   .buttons {

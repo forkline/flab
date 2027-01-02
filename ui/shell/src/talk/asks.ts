@@ -1,10 +1,27 @@
 /** What an engine asks for, in Flab's words, and all of what counts, so that nobody allows more than they see. */
-import type { Agent, Allows, Covers } from '@forkline/flab-tool'
+import type { Agent, Allows, Covers, Named, Shows } from '@forkline/flab-tool'
+import { hunksOf } from '@forkline/flab-tool/diff'
 import { exactly, visibly } from '../visibly.ts'
 
 export interface Part {
   label: string
-  text: string
+  /** Missing if the label says it all. */
+  text?: string
+  /** What a person has to know about where it is. */
+  notes?: string[]
+}
+
+export interface Change {
+  /** Its file, if there are several. A single one is among the parts. */
+  file?: Part
+  /** As the engine wrote it. */
+  path: string
+  /** As `git diff` shows it. */
+  patch: string
+  /** It is only a part of the file, and nobody knows which. So its numbers say nothing. */
+  isPart?: true
+  /** Both texts are the same. */
+  isSame?: true
 }
 
 export interface Asked {
@@ -12,8 +29,10 @@ export interface Asked {
   does: string
   /** All that the engine says about it, the most important first. */
   parts: Part[]
-  /** What it would write into files, as `git diff` shows it. */
-  changes: { path: string; patch: string }[]
+  /** What it would write into files. */
+  changes: Change[]
+  /** What the settings of the tool mean. */
+  notes?: string[]
   /** How the engine calls it. A model can have written that. */
   says: string[]
   /** On the button that allows it for the whole conversation, and what that means. */
@@ -40,22 +59,53 @@ export const agentIn = (agents: readonly Agent[] | undefined, id: string, engine
 const isPath = (name: string) => /path|file/i.test(name)
 const folders = ['cwd', 'workdir', 'directory']
 
-/** `folder` is where the conversation works, if that is known. */
+/** A path as a person reads it. Only what surely is in the folder of the conversation is short. */
+function placeOf({ path, short, outside, leads_to, unsure }: Named) {
+  // A line break in a name must not look like the end of it.
+  const inOneLine = (text: string) => exactly(text).replaceAll('\n', '⟨000A⟩')
+  const notes = [
+    ...(short === '' ? ['It is the folder of this conversation.'] : []),
+    ...(outside ? ['It is outside of the folder of this conversation.'] : []),
+    ...(leads_to ? [`It leads to ${inOneLine(leads_to)}`] : []),
+    ...(unsure ? ['Flab can’t tell where this leads.'] : []),
+  ]
+  return { text: inOneLine(short || path), ...(notes.length && { notes }) }
+}
+
+/** Whether a title says no more than the tool and a path that the card shows anyway. */
+function isOnlyName(title: string, tool: string[], paths: string[]) {
+  const name = tool.find((one) => title.toLowerCase().startsWith(one.toLowerCase()))
+  const rest = [title, ...(name ? [title.slice(name.length).trim()] : [])]
+  return rest.some(
+    (one) => one === '' || paths.some((path) => path === one || path.endsWith(`/${one}`)),
+  )
+}
+
+/**
+ * `folder` is where the conversation works, if that is known. `shows` is what the runner wrote down
+ * about where its files are.
+ */
 export function askedOf(
   request: unknown,
   covers: Covers | undefined,
   folder?: string,
   allows?: Allows,
+  shows?: Shows,
 ): Asked {
   const call = fieldsOf(fieldsOf(request).toolCall)
   const { rawInput } = call
   const input = fieldsOf(rawInput)
   const rest = { ...input }
   const parts: Part[] = []
-  const { changes, shown, others, hidden } = contentOf(call.content)
+  const { changes, shown, others, hidden } = contentOf(call.content, input)
   const places = listOf(call.locations).flatMap(({ path }) => (isText(path) ? path : []))
   const paths = [...new Set([...places, ...changes.map(({ path }) => path)])]
   const titles = [...new Set([call.title, input.description].filter(isText).map(visibly))]
+  const files = filesOf(paths, shows)
+  const partOf = (path: string) => {
+    const known = shows?.files?.find((one) => one.path === path)
+    return known ? placeOf(known) : { text: exactly(path) }
+  }
   let does: string
   if (call.kind === 'execute' && isText(input.command)) {
     does = 'run this command'
@@ -65,38 +115,68 @@ export function askedOf(
     parts.push({ label: 'Command', text: exactly(input.command) })
     const where = named ? String(input[named]) : undefined
     if (named) delete rest[named]
-    if (where || folder)
+    if (shows?.folder?.short === '') parts.push({ label: 'In the folder of this conversation' })
+    else if (shows?.folder) {
+      const { unsure, ...known } = shows.folder
+      const place = placeOf(known)
+      const notes = [...(place.notes ?? []), 'Flab doesn’t know in which folder it runs.']
+      parts.push({ label: 'In the folder', ...place, ...(unsure && { notes }) })
+    } else if (where || folder)
       parts.push({ label: 'In the folder', text: exactly(where ?? folder ?? '') })
     const beside = paths.filter((path) => path !== where)
-    if (beside.length) parts.push({ label: 'It also names', text: exactly(beside.join('\n')) })
+    if (shows) {
+      for (const one of files.filter(({ path }) => beside.includes(path)))
+        parts.push({ label: 'It also names', ...placeOf(one) })
+    } else if (beside.length)
+      parts.push({ label: 'It also names', text: exactly(beside.join('\n')) })
   } else {
-    const files = paths.length === 1 ? 'this file' : 'these files'
     const verb = { read: 'read', edit: 'change', delete: 'delete', move: 'move' }[String(call.kind)]
-    does = verb && paths.length ? `${verb} ${files}` : 'do this'
-    if (paths.length) {
-      parts.push({ label: paths.length === 1 ? 'File' : 'Files', text: exactly(paths.join('\n')) })
+    const what = files.length === 1 ? 'this file' : 'these files'
+    does = verb && files.length ? `${verb} ${what}` : 'do this'
+    if (files.length) {
+      // With several changes, each one stands below its own file.
+      const alone = files.filter(
+        ({ path }) => changes.length < 2 || changes.every((change) => change.path !== path),
+      )
+      if (shows) for (const one of alone) parts.push({ label: 'File', ...placeOf(one) })
+      else if (alone.length)
+        parts.push({
+          label: alone.length === 1 ? 'File' : 'Files',
+          text: exactly(alone.map(({ path }) => path).join('\n')),
+        })
+      if (changes.length > 1)
+        for (const change of changes) change.file = { label: 'File', ...partOf(change.path) }
       // Only what is on the screen already is left out. All that says something else stays.
+      const isDrawn = (name: string, text: string) =>
+        texts.includes(name) &&
+        (shown.names.has(name) || shown.lines.some((one) => one.includes(text)))
       for (const [name, value] of Object.entries(rest)) {
-        const isKnown = isPath(name) && paths.includes(String(value))
-        const isShown = texts.includes(name) && shown.some((text) => text.includes(String(value)))
-        if (isKnown || isShown) delete rest[name]
+        if (typeof value !== 'string') continue
+        const isKnown = isPath(name) && paths.includes(value)
+        if (isKnown || isDrawn(name, value)) delete rest[name]
       }
     }
-    if (!isText(verb) || !paths.length) {
+    if (!isText(verb) || !files.length) {
       const tool = [call.name, call.kind].filter(isText).map(exactly)
       if (tool.length)
         parts.push({ label: 'Tool of the engine', text: [...new Set(tool)].join(', ') })
     }
   }
+  for (const name of shows?.said ?? []) delete rest[name]
   // What stands below in full isn't quoted above it.
   const whole = parts.map(({ text }) => text)
-  const says = titles.filter((title) => !whole.includes(title))
+  const tool = [call.name, call.kind].filter(isText).map(visibly)
+  const names = files.flatMap(({ path, short }) => [path, ...(short ? [short] : [])].map(visibly))
+  const says = titles.filter(
+    (title) => !whole.includes(title) && !(files.length && isOnlyName(title, tool, names)),
+  )
   // Input that is no object, such as one text, has no names to leave out.
   if (input !== rawInput && rawInput !== undefined && rawInput !== null)
     parts.push({ label: 'With', text: textOf(rawInput) })
+  // Any name can mean anything, so what isn't said above is here, in sight.
   else if (Object.keys(rest).length) parts.push({ label: 'With', text: textOf(rest) })
   parts.push(...others)
-  if (parts.length === 0) {
+  if (parts.length === 0 && changes.length === 0) {
     parts.push({ label: 'The engine doesn’t say what. This is all of it', text: textOf(call) })
   }
   return {
@@ -104,26 +184,44 @@ export function askedOf(
     parts,
     changes,
     says,
+    ...(shows?.notes?.length && { notes: shows.notes.map(exactly) }),
     ...(covers && { always: alwaysOf(covers, paths.length, allows) }),
     ...(hidden && { hidden }),
   }
 }
 
+/**
+ * The files of a request, each once. A link and the file that it leads to are two things, for example
+ * when both are deleted, so both are there.
+ */
+const filesOf = (paths: string[], shows: Shows | undefined): Named[] =>
+  paths.map((path) => shows?.files?.find((one) => one.path === path) ?? { path })
+
 /** What a tool call brings besides its input: changes, which are drawn, and all else. */
-function contentOf(content: unknown) {
-  const changes: Asked['changes'] = []
-  /** The lines of the changes, as far as they are drawn. */
-  const shown: string[] = []
+function contentOf(content: unknown, input: Fields) {
+  const changes: Change[] = []
+  /** The lines of the changes, as far as they are drawn, and the fields that say no more than them. */
+  const shown = { lines: [] as string[], names: new Set<string>() }
   const others: Part[] = []
   let hidden: true | undefined
   const alone = content === undefined || content === null ? [] : [content]
   const list = Array.isArray(content) ? content : alone
   for (const item of list) {
-    const { type, path, oldText, newText, content: block } = fieldsOf(item)
+    const { type, path, oldText, newText, content: block, _meta } = fieldsOf(item)
     if (type === 'diff' && isText(path) && typeof newText === 'string') {
       const before = typeof oldText === 'string' ? oldText : null
-      changes.push({ path, patch: patchOf(path, before, newText) })
-      shown.push(...drawnOf(before, newText))
+      const said = fieldsOf(_meta)['flab/part']
+      // An adapter from before that sent what the tool was given, and didn't say so.
+      const isPart = said === true || (said === undefined && isGiven(input, before))
+      changes.push({
+        path,
+        patch: patchOf(path, before, newText, isPart),
+        ...(isPart && { isPart }),
+        ...(before === newText && { isSame: true }),
+      })
+      shown.lines.push(...drawnOf(before, newText, isPart))
+      if (before !== null && list.length === 1)
+        for (const name of namesOf(input, before, newText)) shown.names.add(name)
       continue
     }
     const { type: kind, text, data, resource } = fieldsOf(block)
@@ -135,6 +233,36 @@ function contentOf(content: unknown) {
     } else others.push({ label: 'The engine also sends', text: textOf(item) })
   }
   return { changes, shown, others, hidden }
+}
+
+/** What the tools of engines call the text before and after a change. */
+const pairs = [
+  ['oldString', 'newString'],
+  ['old_string', 'new_string'],
+  ['oldText', 'newText'],
+  ['old_text', 'new_text'],
+] as const
+
+/** Whether this is what the tool was given to look for, and so maybe not the whole file. */
+const isGiven = (input: Fields, before: string | null) =>
+  isText(before) && pairs.some(([old]) => input[old] === before)
+
+/**
+ * The fields that say the same as a whole change that is drawn, although not all of their lines are:
+ * those far from the change stay the same.
+ */
+function namesOf(input: Fields, before: string, after: string) {
+  if (before === after) return []
+  const names: string[] = input.content === after ? ['content'] : []
+  for (const [one, other] of pairs) {
+    const [old, now] = [input[one], input[other]]
+    if (!isText(old) || typeof now !== 'string') continue
+    // Without a new text, an engine can take the end of the line away too.
+    for (const from of now === '' ? [old, `${old}\n`] : [old])
+      if (before.replace(from, () => now) === after || before.replaceAll(from, () => now) === after)
+        names.push(one, other)
+  }
+  return names
 }
 
 /** What the tools of engines call the text of a change. The same ones as in `same.rs`. */
@@ -179,8 +307,6 @@ export function allowedOf(request: unknown, covers: Covers) {
   return { verb: verbs[covers] ?? 'Do', parts }
 }
 
-const around = 3
-
 /** The lines of a text. One without an end has a line break here, which no other line can have. */
 function linesOf(text: string | null) {
   if (text === null || text === '') return []
@@ -189,49 +315,37 @@ function linesOf(text: string | null) {
   return last ? [...lines, `${last}\n`] : lines
 }
 
-/** The one place where two texts differ, with a few lines around it. */
-function cut(before: string | null, after: string) {
-  const [old, now] = [linesOf(before), linesOf(after)]
-  const shortest = Math.min(old.length, now.length)
-  let start = 0
-  while (start < shortest && old[start] === now[start]) start++
-  let end = 0
-  while (end < shortest - start && old.at(-1 - end) === now.at(-1 - end)) end++
-  const from = Math.max(0, start - around)
-  const until = (lines: string[]) => lines.length - Math.max(0, end - around)
-  return { old, now, start, end, from, until }
+/** The lines of both texts. Nobody knows what comes after a part, so nothing is said about its end. */
+function sidesOf(before: string | null, after: string, isPart: boolean) {
+  if (!isPart) return [linesOf(before), linesOf(after)] as const
+  const [old, now] = [before, after].map((text) => (text ? text.split('\n') : []))
+  if (old?.at(-1) === '' && now?.at(-1) === '') for (const lines of [old, now]) lines.pop()
+  return [old ?? [], now ?? []] as const
 }
 
-/** What the two texts say in the lines that are drawn. */
-function drawnOf(before: string | null, after: string) {
-  const { old, now, from, until } = cut(before, after)
-  return [old, now].map((lines) =>
-    lines
-      .slice(from, until(lines))
-      .map((line) => (line.endsWith('\n') ? line.slice(0, -1) : `${line}\n`))
-      .join(''),
-  )
-}
-
-/** The one place where two texts differ, as `git diff` shows it. */
-export function patchOf(path: string, before: string | null, after: string) {
-  const { old, now, start, end, from, until } = cut(before, after)
-  const write = (mark: string) => (line: string) =>
-    mark +
-    exactly(line.replace('\n', '')) +
-    (line.endsWith('\n') ? '\n\\ No line break at the end' : '')
-  const range = (lines: string[]) => {
-    const count = until(lines) - from
-    return `${count === 0 ? 0 : from + 1},${count}`
+/** What the two texts say in the lines that are drawn, for each place. */
+function drawnOf(before: string | null, after: string, isPart: boolean) {
+  const places: { old: string; now: string }[] = []
+  for (const line of hunksOf(...sidesOf(before, after, isPart))) {
+    const place = places.at(-1)
+    if (line.startsWith('@@')) places.push({ old: '', now: '' })
+    else if (place) {
+      const text = line.endsWith('\n') ? line.slice(1, -1) : `${line.slice(1)}\n`
+      if (line[0] !== '+') place.old += text
+      if (line[0] !== '-') place.now += text
+    }
   }
+  return places.flatMap(({ old, now }) => [old, now])
+}
+
+/** The places where two texts differ, as `git diff` shows them. */
+export function patchOf(path: string, before: string | null, after: string, isPart = false) {
+  const write = (line: string) =>
+    exactly(line.replace('\n', '')) + (line.endsWith('\n') ? '\n\\ No line break at the end' : '')
   const name = exactly(path.replace(/^\/+/, '').replaceAll('\n', '⟨000A⟩'))
   return [
     `diff --git a/${name} b/${name}`,
     ...(before === null ? ['new file'] : []),
-    `@@ -${range(old)} +${range(now)} @@`,
-    ...old.slice(from, start).map(write(' ')),
-    ...old.slice(start, old.length - end).map(write('-')),
-    ...now.slice(start, now.length - end).map(write('+')),
-    ...old.slice(old.length - end, until(old)).map(write(' ')),
+    ...hunksOf(...sidesOf(before, after, isPart), write),
   ].join('\n')
 }
