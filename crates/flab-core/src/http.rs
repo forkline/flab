@@ -66,6 +66,7 @@
 //! | `POST /api/work/{id}/notes/allow` | Conversations on this goal may write its notes and add items below it |
 //! | `POST /api/work/{id}/notes/withdraw` | Takes that back. After the answer, nothing more is written |
 //! | `POST /api/work/{id}/reopen` | Opens it again |
+//! | `/api/conversations/{id}/repository...` | Commit, push, a pull request and its checks: see the module `outward` |
 //! | `POST /api/branches/look` | Gets a branch or a pull request from elsewhere with [`crate::NewLook`], and says whose it is, what it changes and which commands would run. Runs nothing of it. Only for Flab's page |
 //! | `GET /api/runs?product=&work=` | Runs, the newest first |
 //! | `POST /api/runs/notes` | The notes of the product that a run would get, from [`crate::NewNotesLook`] |
@@ -101,6 +102,7 @@ mod day;
 mod edits;
 mod end_of_day;
 mod factories;
+mod outward;
 mod product_notes;
 mod ready;
 mod recovery;
@@ -338,6 +340,7 @@ fn router(
         .merge(edits::routes())
         .merge(end_of_day::routes())
         .merge(factories::routes())
+        .merge(outward::routes())
         .merge(product_notes::routes())
         .merge(ready::routes())
         .route("/api/work", get(list_work).post(create_work))

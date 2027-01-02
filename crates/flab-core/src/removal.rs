@@ -501,6 +501,12 @@ impl Core {
     async fn remove_one(&self, id: &str, what: Closing, sure: Sure, by: &Asker) -> Result<Removal> {
         let dir = self.conversation_folder(id)?;
         own_folder(&dir)?;
+        // A commit or a push reads the copy and the conversation's folder.
+        if sure.sure.is_some() && crate::outward::step_runs(&dir) {
+            return Err(Error::Conflict(
+                "a commit or a push of this conversation still runs. Wait for its end".to_owned(),
+            ));
+        }
         let conversation = self.conversation(id)?;
         let asked = conversation.summary.closing;
         // It was decided before, and not finished. Who asks what became of it hears what stayed.
