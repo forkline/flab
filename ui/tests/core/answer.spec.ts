@@ -1,6 +1,6 @@
 /** An answer that one can use: what it says is copied, files lead to the change, and steps are few lines. */
 import type { Page } from '@playwright/test'
-import { slot } from '../flab.ts'
+import { allowClipboard, slot } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { Bench, type Step } from './bench.ts'
 import { ended, openTalk, press, ran, strip, talk, write } from './talking.ts'
@@ -25,7 +25,7 @@ test('an answer and its pieces are copied, and long lines are broken from then o
   context,
   create,
 }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await allowClipboard(context)
   const bench = await create({ talk: [[{ say: answer }], [{ say: answer }]] })
   await bench.serve()
   await openTalk(page, bench)

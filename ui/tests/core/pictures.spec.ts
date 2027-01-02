@@ -634,8 +634,12 @@ for (const [width, height] of [
     for (const part of [reason, field(page), press(page, 'Send'), line(page)])
       await expect(part).toBeInViewport({ ratio: 1 })
     await openChoice(page)
-    await expect(menu(page)).toContainText('Version 2.0.0-nightly.20261231')
     await expect(menu(page)).toContainText('Context: 82% full')
+    // The version and the rest are one press away, behind the engine's line.
+    await menu(page)
+      .getByRole('button', { name: /(More about|What) OpenCode( can’t do)?$/ })
+      .click()
+    await expect(menu(page)).toContainText('Version 2.0.0-nightly.20261231')
     await page.keyboard.press('Escape')
     await expect(rows(page)).toHaveCount(2)
     const wider = () => document.documentElement.scrollWidth - innerWidth

@@ -130,7 +130,8 @@ jobs:
             "@opencode/cli@$OPENCODE_VERSION" "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
       # With this, a test whose engine is missing fails, and so does a version of an engine that
       # its harness doesn't list as tried.
-      - run: just test
+      # To the end, so that one failing test program doesn't hide what comes after it.
+      - run: just test --no-fail-fast
         env:
           FLAB_REQUIRE_HARNESSES: 1
 
@@ -175,7 +176,7 @@ jobs:
           log=$RUNNER_TEMP/window.log
           cargo test --locked --package flab-app --features automation --test window \
             -- --nocapture too_much_memory another_name 2>&1 | tee "$log"
-          cargo test --locked --package flab-app -- --nocapture 2>&1 | tee -a "$log"
+          cargo test --locked --package flab-app --no-fail-fast -- --nocapture 2>&1 | tee -a "$log"
           if grep -q 'left out:' "$log"; then
             echo "a test of the window was left out" >&2
             exit 1

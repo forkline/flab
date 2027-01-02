@@ -590,10 +590,11 @@ export class Board {
 
   /**
    * The person wants to talk in this one, or in a new one. If the input follows a selection, that
-   * changes, so both go on showing the same.
+   * changes, so both go on showing the same. `from` is the panel that the person pressed in to get
+   * there.
    */
-  setTalk(slot: Opened, ref: Ref | null) {
-    this.#goingOn(() => this.#setTalk(slot, ref))
+  setTalk(slot: Opened, ref: Ref | null, from?: number) {
+    this.#goingOn(() => this.#setTalk(slot, ref), from)
   }
 
   #setTalk(slot: Opened, ref: Ref | null) {
@@ -623,9 +624,10 @@ export class Board {
   /**
    * Does something that can lead to another conversation. What was opened beside one belongs to it: it
    * goes with the conversation, and comes back with it. What the person pinned, put into the layout or
-   * opened by itself isn't about one, and stays.
+   * opened by itself isn't about one, and stays. So does the panel that the person pressed in, such as
+   * the map of agents, which leads back.
    */
-  #goingOn(change: () => void) {
+  #goingOn(change: () => void, pressed?: number) {
     const before = this.slots
       .filter(({ tool }) => tool.talks)
       .map((slot) => ({ slot, talk: this.talk(slot) }))
@@ -636,7 +638,7 @@ export class Board {
       return (talk ? !now || !isSameRef(talk, now) : now) ? [{ slot, talk, now }] : []
     })
     // All are known before the first one turns, which can put another conversation on the side.
-    for (const { slot, talk, now } of turned) this.#turn(slot, talk, now)
+    for (const { slot, talk, now } of turned) this.#turn(slot, talk, now, pressed)
   }
 
   /** What was opened from this panel for its conversation, also by way of others. */
@@ -647,7 +649,7 @@ export class Board {
     return nearest.flatMap((slot) => [slot, ...this.#openedFrom(slot.id)])
   }
 
-  #turn(by: Opened, was: Ref | null, to: Ref | null) {
+  #turn(by: Opened, was: Ref | null, to: Ref | null, pressed: number | undefined) {
     const open = this.#openedFrom(by.id)
     const kept = new Map(this.#beside)
     const back = to ? kept.get(placeOf(to)) : undefined
@@ -691,7 +693,11 @@ export class Board {
       Object.assign(same, { inputs: inputsOf(next), tool, web, returns })
       same.from = opener(next)
     }
-    for (const slot of open) if (!stays.has(slot)) this.#remove(slot.id)
+    for (const slot of open) {
+      if (stays.has(slot)) continue
+      if (slot.id === pressed) slot.from = by.id
+      else this.#remove(slot.id)
+    }
     for (const next of wanted.toReversed()) {
       if (ids.has(next.id)) continue
       // The layout can have one for it by now.

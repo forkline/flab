@@ -109,6 +109,8 @@ export type FromShell =
   | { type: 'find' }
   /** The person wants to see this entry of the conversation that the tool shows. */
   | { type: 'go'; at: number }
+  /** The person just began this conversation with a message, and waits for what comes. */
+  | { type: 'sent'; conversation: string }
   /** The person wants to see what changed in this file. */
   | { type: 'file'; path: string }
   | { type: 'reply'; id: number; value: unknown }

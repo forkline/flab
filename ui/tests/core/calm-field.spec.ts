@@ -18,6 +18,7 @@ import {
   press,
   strip,
   talk,
+  wordsOf,
   write,
 } from './talking.ts'
 
@@ -65,7 +66,7 @@ test('a new conversation begins in the middle, and goes down with the first mess
   expect(await sticksOut(page)).toEqual(fits)
 
   await write(page, 'Hi')
-  await expect(answers(page)).toHaveText('Hello.')
+  await expect(wordsOf(answers(page))).toHaveText('Hello.')
   await expect(heading).toHaveCount(0)
   await expect(field(page)).toBeFocused()
   await expect.poll(() => topOf(field(page))).toBeGreaterThan(high * 0.75)
@@ -161,7 +162,7 @@ test('words that are pasted right after a press into the field go with Enter', a
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Hi')
-  await expect(answers(page)).toHaveText(['One.'])
+  await expect(wordsOf(answers(page))).toHaveText(['One.'])
   const paste = (text: string) =>
     field(page).evaluate((it, text) => {
       it.focus()
@@ -174,7 +175,7 @@ test('words that are pasted right after a press into the field go with Enter', a
   await paste('Again')
   await page.keyboard.press('Enter')
   await expect(field(page)).toHaveValue('')
-  await expect(answers(page)).toHaveText(['One.', 'Two.'])
+  await expect(wordsOf(answers(page))).toHaveText(['One.', 'Two.'])
 
   // Without a word since the press, Enter may have been meant for the tool.
   await field(page).fill('Not yet')
@@ -215,7 +216,7 @@ test('“Stop” is in the place of “Send” while nothing is typed, and “Go
   await field(page).fill('')
   await untilItCounts(again)
   await again.click()
-  await expect(answers(page).last()).toHaveText('Further.')
+  await expect(wordsOf(answers(page).last())).toHaveText('Further.')
   await expect(talk(page).getByText('Go on', { exact: true })).toBeVisible()
   await expect(again).toHaveCount(0)
 })

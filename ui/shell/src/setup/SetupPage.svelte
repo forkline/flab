@@ -5,6 +5,8 @@
  */
 import { onDestroy, tick, untrack } from 'svelte'
 import type { FlabApi } from '../api.ts'
+import Elsewhere from '../Elsewhere.svelte'
+import { elsewhere } from '../elsewhere.svelte.ts'
 import Row from '../form/Row.svelte'
 import Icon from '../Icon.svelte'
 import type { ReadyState } from '../ready.ts'
@@ -163,8 +165,9 @@ $effect(() => {
     </div>
     {#if onCommands}
       <!-- On a phone, the navigation has no button for the commands. -->
-      <button aria-label="Commands" onclick={onCommands}>
+      <button aria-label={elsewhere.commands} onclick={onCommands}>
         <Icon path="M11 5a6 6 0 100 12 6 6 0 000-12M15.500 15.500L20 20" />
+        <Elsewhere />
       </button>
     {/if}
   </header>
