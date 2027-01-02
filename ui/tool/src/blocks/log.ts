@@ -1,3 +1,4 @@
+import { isGap, setPrinted } from '../printed.ts'
 import { visibly } from '../visibly.ts'
 import { type Block, type BlockOptions, createBlock } from './block.ts'
 import { make, setText } from './dom.ts'
@@ -6,6 +7,18 @@ import { maxHeight, virtualRows } from './virtual.ts'
 export interface LogOptions extends BlockOptions {
   /** How many lines to keep. The oldest ones go first. A million if you leave it out. */
   keep?: number
+  /**
+   * With this, an address of a web page in a line is a link that a press gives to it. A tool can't
+   * open one by itself.
+   */
+  onLink?(target: string): void
+  /**
+   * Nothing more comes. Without it, an address at the end of a line that isn't ended yet is no
+   * link, because it may go on.
+   */
+  ended?: boolean
+  /** The first line begins in the middle, because what came before it isn't here. */
+  startsInside?: boolean
 }
 
 export interface Log extends Block<string | readonly string[], LogOptions> {
@@ -47,12 +60,18 @@ export function log(place: Element, options: LogOptions = {}): Log {
   let seen = 0
   let waiting = false
 
+  let shown: LogOptions = options
+
   const virtual = virtualRows({
     scroller,
     rowHeight,
     draw(index, old) {
       const row = old ?? make('div', 'flab-line')
-      setText(row, clean(lines[index] ?? ''))
+      const isFirst = index === 0 && forgotten === 0
+      setPrinted(row, clean(lines[index] ?? ''), shown.onLink, {
+        start: (isFirst && shown.startsInside) || isGap(lines[index - 1]),
+        end: (index === lines.length - 1 && open && !shown.ended) || isGap(lines[index + 1]),
+      })
       return row
     },
   })
@@ -157,6 +176,14 @@ export function log(place: Element, options: LogOptions = {}): Log {
     },
     { passive: true },
   )
+  // Following the end would take a link away from under the keyboard, or from under a press.
+  function stay({ target }: Event) {
+    if (!(target as Element).closest('a')) return
+    following = false
+    say()
+  }
+  scroller.addEventListener('focusin', stay)
+  scroller.addEventListener('pointerdown', stay)
   toEnd.onclick = () => {
     following = true
     if (document.activeElement === toEnd) scroller.focus()
@@ -189,8 +216,9 @@ export function log(place: Element, options: LogOptions = {}): Log {
     changed(changes) {
       if ('keep' in changes) setKeep(changes.keep)
     },
-    draw(_, { label }) {
-      scroller.setAttribute('aria-label', label ?? 'Log')
+    draw(_, options) {
+      shown = options
+      scroller.setAttribute('aria-label', options.label ?? 'Log')
       changed = 0
       flush()
     },
@@ -231,8 +259,10 @@ export function clean(line: string) {
   let text = line.length > maxLine * 10 ? line.slice(0, maxLine * 10) : line
   if (text.includes('\x1b')) text = text.replace(terminalCodes, '')
   if (text.includes('\r')) {
-    // "10 %\r20 %\r" leaves the last one.
-    text = text.replace(/\r+$/, '')
+    // "10 %\r20 %\r" leaves the last one. A pattern for the ones at the end tries each of thousands.
+    let end = text.length
+    while (text[end - 1] === '\r') end--
+    text = text.slice(0, end)
     text = text.slice(text.lastIndexOf('\r') + 1)
   }
   text = visibly(text)

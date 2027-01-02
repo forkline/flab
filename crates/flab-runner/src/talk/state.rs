@@ -12,8 +12,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::form;
+use super::pictures::{
+    MOST_BYTES_IN_A_CONVERSATION, MOST_IN_A_CONVERSATION, MOST_IN_A_MESSAGE, Picture, megabytes,
+};
 use super::said::{Card, Choice, Conversation, Place, SAID, Said, Tail, What};
 use super::same::{Covers, Same};
+use super::shows::Shows;
 use super::started::{Started, Starts};
 use super::title::{first_line, of_message, short};
 use super::wide::Wide;
@@ -22,7 +26,7 @@ use crate::engine;
 use crate::harness::opencode::is_placeholder_title;
 use crate::harness::{self, Description};
 use crate::models::{LONGEST_DESCRIPTION, fits, shown};
-use crate::record::{self, Cost, Event, Mode, Opened, Tokens};
+use crate::record::{self, Cost, Event, Mode, Moment, Opened, Tokens, TreeMoment};
 use crate::run::Branch;
 use crate::{Error, Result};
 
@@ -211,6 +215,10 @@ pub struct Open {
     pub covers: Option<Covers>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allows: Option<Allows>,
+    /// What there is to know about a request for permission beside its text, for showing it. A
+    /// runner from before that wrote none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shows: Option<Shows>,
     /// It is a form with a field that Flab doesn't know.
     pub only_skip: bool,
 }
@@ -332,6 +340,7 @@ struct Asked {
     same: Option<Same>,
     /// What the runner said that a yes would count for, if that is more than the same request.
     wide: Option<Wide>,
+    shows: Option<Shows>,
     end: AskedEnd,
     /// When it was answered.
     answered: Option<Timestamp>,
@@ -384,6 +393,8 @@ pub struct Talk {
     context_is_new: bool,
     /// The turn is over, and something may still work.
     settling: bool,
+    /// Something was sent since a tree was last taken after what it began.
+    pub(super) lacks_tree: bool,
     /// The engine couldn't be asked when Flab last waited for agents of the latest turn.
     unasked: bool,
     /// When the main agent waited for others, and each burst of what it did by itself meanwhile.
@@ -408,6 +419,8 @@ pub struct Talk {
     /// The ids of the "Stop"s that were done.
     stopped: HashSet<String>,
     session: Option<String>,
+    /// How many turns there were when the latest session was first opened.
+    turns_before_session: usize,
     /// All that were opened for this conversation, each once.
     sessions: Vec<String>,
     /// Those that the engine was asked to delete and nothing is known of yet.
@@ -512,6 +525,7 @@ impl Asked {
             answers,
             covers: self.covers(),
             allows: self.allows(),
+            shows: self.shows.clone(),
             only_skip,
         }
     }
@@ -621,12 +635,14 @@ impl Talk {
             asked: Vec::new(),
             context_is_new: false,
             settling: false,
+            lacks_tree: false,
             unasked: false,
             waits: Vec::new(),
             interrupted: None,
             held: None,
             stopped: HashSet::new(),
             session: None,
+            turns_before_session: 0,
             sessions: Vec::new(),
             asking_to_delete: Vec::new(),
             asked_to_delete: Vec::new(),
@@ -728,6 +744,12 @@ impl Talk {
     }
 
     fn add_event(&mut self, at: Timestamp, event: Event) {
+        // A tree is Flab's own note. Nothing happened in the conversation with it.
+        if let Event::TreeKept { moments, .. } | Event::TreeFailed { moments, .. } = event {
+            let is_after = |one: &TreeMoment| one.turn > 0 && one.moment == Moment::After;
+            self.lacks_tree &= !moments.iter().any(is_after);
+            return;
+        }
         if !matches!(event, Event::EngineNotified { .. }) {
             self.last = self.last.max(at);
         }
@@ -773,6 +795,7 @@ impl Talk {
                 }
                 if self.session.as_ref() != Some(&session) {
                     self.usage.context = None;
+                    self.turns_before_session = self.turns.len();
                 }
                 self.session = Some(session);
                 self.harness = None;
@@ -803,6 +826,7 @@ impl Talk {
                 self.mode = mode;
             }
             Event::MessageSending { message, .. } => {
+                self.lacks_tree = true;
                 let crowded = self.settling;
                 self.unasked = false;
                 self.settling = false;
@@ -991,6 +1015,7 @@ impl Talk {
                 request,
                 leads_away,
                 wide,
+                shows,
             } => {
                 // What was allowed before says nothing about where this one leads.
                 let same = Same::of(&request).filter(|_| !leads_away);
@@ -999,6 +1024,7 @@ impl Talk {
                 self.add_asked(id, at, Kind::Permission, request, same);
                 if let Some(asked) = self.asked.last_mut() {
                     asked.wide = wide.filter(|_| asked.same.is_some());
+                    asked.shows = shows;
                 }
                 self.asks_the_person();
             }
@@ -1090,6 +1116,7 @@ impl Talk {
             request,
             same,
             wide: None,
+            shows: None,
             end: AskedEnd::Open,
             answered: None,
         });
@@ -1298,6 +1325,25 @@ impl Talk {
             || self.runs_on()
             || self.agents.work()
             || asked.any(|one| one.end == AskedEnd::Open)
+    }
+
+    /// The commit of the private copy with the files that were taken along.
+    pub(super) fn base(&self) -> Option<&str> {
+        self.base.as_deref()
+    }
+
+    /// Whether the turn that ends now may have failed because of a picture: one went into the
+    /// session that the engine works in, which it sends again with every message, and nobody
+    /// stopped the turn.
+    pub fn a_picture_may_be_why(&self) -> bool {
+        let turns = &self.turns[self.turns_before_session..];
+        let arrived = turns.iter().filter(|turn| !turn.unsent);
+        let messages: HashSet<&str> = arrived.map(|turn| turn.message.as_str()).collect();
+        let pictured = self.said().any(|one| {
+            matches!(&one.what, What::Message { pictures, .. } if !pictures.is_empty())
+                && messages.contains(one.id.as_str())
+        });
+        pictured && !self.is_stopping(None)
     }
 
     /// The session to go on with. One that never got a message holds nothing worth continuing.
@@ -1513,13 +1559,16 @@ impl Talk {
             }
         }
         match what {
-            What::Message { text, along } if text.trim().is_empty() && along.is_empty() => {
+            What::Message {
+                text,
+                along,
+                pictures,
+            } if text.trim().is_empty() && along.is_empty() && pictures.is_empty() => {
                 invalid("the message is empty")
             }
+            What::Message { pictures, .. } => self.check_pictures(pictures),
             What::Mode { mode } if mode.trim().is_empty() => invalid("the mode is empty"),
-            What::Message { .. } | What::Title { .. } | What::Model { .. } | What::Mode { .. } => {
-                Ok(())
-            }
+            What::Title { .. } | What::Model { .. } | What::Mode { .. } => Ok(()),
             What::TakeBack { message } => {
                 if self.waiting().any(|said| said.id == *message) {
                     Ok(())
@@ -1596,6 +1645,63 @@ impl Talk {
                 }
             }
         }
+    }
+
+    /// Whether these pictures can go with another message.
+    fn check_pictures(&self, pictures: &[Picture]) -> Result<()> {
+        if pictures.is_empty() {
+            return Ok(());
+        }
+        if pictures.len() > MOST_IN_A_MESSAGE {
+            return Err(Error::Invalid(format!(
+                "one message takes {MOST_IN_A_MESSAGE} pictures at most"
+            )));
+        }
+        let mut new = HashSet::new();
+        if !pictures.iter().all(|one| new.insert(one.id.as_str())) {
+            let message = "the message names a picture twice";
+            return Err(Error::Invalid(message.to_owned()));
+        }
+        // What the engine said last. Before its first session, nothing is known.
+        let harness = self.harness.as_ref();
+        if let Some(why) = harness.and_then(|harness| harness.cannot(harness::TAKE_PICTURES)) {
+            return Err(Error::Refused(why.to_owned()));
+        }
+        // Those of the messages that the engine got or is still to get. One that was taken back, or
+        // that didn't arrive, costs no later turn anything.
+        let arrived = self.turns.iter().filter(|turn| !turn.unsent);
+        let counted: HashSet<&str> = arrived
+            .map(|turn| turn.message.as_str())
+            .chain(self.waiting().map(|said| said.id.as_str()))
+            .collect();
+        let said = self.said().filter_map(|said| match &said.what {
+            What::Message { pictures, .. } if counted.contains(said.id.as_str()) => Some(pictures),
+            _ => None,
+        });
+        // Each counts once, however often it was sent.
+        let all: BTreeMap<&str, u64> = said
+            .flatten()
+            .chain(pictures)
+            .map(|one| (one.id.as_str(), one.bytes))
+            .collect();
+        if all.len() > MOST_IN_A_CONVERSATION {
+            return Err(Error::Refused(format!(
+                "a conversation takes {MOST_IN_A_CONVERSATION} pictures at most: begin a new \
+                 conversation for this one"
+            )));
+        }
+        let bytes = all
+            .values()
+            .fold(0_u64, |sum, &one| sum.saturating_add(one));
+        if bytes > MOST_BYTES_IN_A_CONVERSATION {
+            return Err(Error::Refused(format!(
+                "the pictures of a conversation can have {} together, and these would be {}: begin a \
+                 new conversation, which starts without them",
+                megabytes(MOST_BYTES_IN_A_CONVERSATION),
+                megabytes(bytes)
+            )));
+        }
+        Ok(())
     }
 
     /// Finds a question that still can be answered.

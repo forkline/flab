@@ -38,6 +38,7 @@ impl Chat {
             place,
             automation: None,
             makes: None,
+            asked: None,
             engine: Engine {
                 name: "test".into(),
                 command,
@@ -67,7 +68,13 @@ impl Chat {
     pub fn say(&self, text: &str) -> String {
         let along = Vec::new();
         let text = text.to_owned();
-        self.try_say(What::Message { text, along }).unwrap().id
+        let pictures = Vec::new();
+        let what = What::Message {
+            text,
+            along,
+            pictures,
+        };
+        self.try_say(what).unwrap().id
     }
 
     pub fn stop(&self) {
@@ -118,14 +125,7 @@ impl Chat {
 
     /// What the engine said in all turns, one piece after the other.
     pub fn words(&self) -> Vec<String> {
-        let notified = self.bench.events_of("engine.notified").into_iter();
-        let words = notified.filter_map(|event| {
-            let update = &event["params"]["update"];
-            let is_words = update["sessionUpdate"] == "agent_message_chunk";
-            let text = update["content"]["text"].as_str()?;
-            is_words.then(|| text.to_owned())
-        });
-        words.collect()
+        words_in(&self.bench.events_of("engine.notified"))
     }
 
     /// Looks only at what the engine said. The record also has its command, with the whole script.
@@ -147,6 +147,17 @@ impl Chat {
         let kinds = events.map(|event| event["type"].as_str().unwrap().to_owned());
         kinds.filter(|kind| kind != "engine.notified").collect()
     }
+}
+
+/// The words in these messages of an engine, whether as it wrote them or as the record has them.
+pub fn words_in(messages: &[Value]) -> Vec<String> {
+    let words = messages.iter().filter_map(|message| {
+        let update = &message["params"]["update"];
+        let is_words = update["sessionUpdate"] == "agent_message_chunk";
+        let text = update["content"]["text"].as_str()?;
+        is_words.then(|| text.to_owned())
+    });
+    words.collect()
 }
 
 fn says(text: &str) -> Value {
@@ -183,12 +194,16 @@ fn two_messages_are_two_turns_of_one_engine() {
             "session.described",
             "mode.set",
             "model.set",
+            "tree.kept",
             "message.sending",
             "turn.ended",
             "usage",
+            // One tree, for the end of the first turn and the start of the second.
+            "tree.kept",
             "message.sending",
             "turn.ended",
             "usage",
+            "tree.kept",
             "engine.idle",
             "engine.stopping",
             "engine.exited",
@@ -843,7 +858,11 @@ fn a_line_from_a_newer_flab_is_ignored_and_the_same_key_counts_once() {
     let say = || {
         let text = "First".to_owned();
         let along = Vec::new();
-        let what = vec![What::Message { text, along }];
+        let what = vec![What::Message {
+            text,
+            along,
+            pictures: Vec::new(),
+        }];
         talk::say(&chat.dir(), &Asker::command(), Some("k1"), what).unwrap()
     };
     let first = say();
@@ -861,6 +880,7 @@ fn a_line_from_a_newer_flab_is_ignored_and_the_same_key_counts_once() {
     let empty = What::Message {
         text: " \n".into(),
         along: Vec::new(),
+        pictures: Vec::new(),
     };
     assert!(chat.try_say(empty).is_err());
 }
@@ -921,6 +941,7 @@ fn a_delete_has_the_engine_delete_the_sessions_of_this_conversation_and_no_other
     let message = What::Message {
         text: "Late".into(),
         along: Vec::new(),
+        pictures: Vec::new(),
     };
     for what in [title, message, What::Delete {}] {
         let error = chat.try_say(what).unwrap_err().to_string();

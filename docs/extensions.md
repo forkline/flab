@@ -1194,6 +1194,8 @@ See [0017](decisions/0017-tools-communicate-through-flab.md#when-something-a-too
 
 - **An entry is what a person sees as one thing:** your message, an answer, a tool call, a request, or a note from Flab. Its number is unique in the conversation, and it says which agent it belongs to. The core makes the entries from the record and keeps them in a database of their own. It can be made again from the files, with the same numbers.
 - **Long content isn't in an entry.** The entry of a changed file has its path and the number of lines. The change itself is `flab/evidence`, as in a run, and is read when somebody opens it. A tool needs both `flab/evidence` and `flab/conversation` for that.
+- **So is the change of a whole turn and of the conversation,** from [the trees that the runner keeps](decisions/0061-a-conversation.md#the-change-of-each-turn). A tool can't list these changes yet.
+- **A picture in a message is only named there,** with its kind, size and name. Flab's own tool gets the picture itself with `view.picture`. For any other tool that is refused ([0057](decisions/0057-the-field-is-flabs.md#pictures)).
 - **`entries` gives the newest first,** and its `end` says how far the record went at that moment. `follow` goes on from there, until the input points at something else or the tool closes.
 - **There is no connection for each conversation.** While a conversation is working and a page follows it, the core looks at the size of that one file every 25 ms. If it grew, the page's stream says `conversation.grew` with the id, and the page asks for the parts after the last one that it has: `GET /api/conversations/{id}/entries?since=…`.
 - **After a new start of the core or a lost connection,** the page asks again from the last part that it has.

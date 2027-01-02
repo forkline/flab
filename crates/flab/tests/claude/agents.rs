@@ -76,6 +76,9 @@ fn agents_are_on_the_map_and_a_turn_ends_when_claude_says_that_nothing_works() {
     let open = chat.look().open[0].clone();
     assert_eq!(open.request["sessionId"], "back");
     assert_eq!(open.request["toolCall"]["rawInput"]["cwd"], "unknown");
+    // It isn't a folder of that name in the one of the conversation.
+    let folder = open.shows.as_ref().unwrap().folder.as_ref().unwrap();
+    assert!(folder.unsure && folder.short.is_none(), "{folder:?}");
     let both = [("Count the files", "done"), ("Run the slow one", "asking")];
     let both = both.map(|(title, state)| (title.to_owned(), state.to_owned()));
     assert_eq!(agents(&chat), both);

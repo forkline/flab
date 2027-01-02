@@ -23,6 +23,7 @@ test = false
 [dependencies]
 agent-client-protocol = "5.10"
 anyhow.workspace = true
+base64 = "0.23"
 clap.workspace = true
 flab-claude.workspace = true
 flab-factory.workspace = true

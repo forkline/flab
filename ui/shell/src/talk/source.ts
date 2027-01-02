@@ -6,13 +6,15 @@ import type {
   Card,
   Conversation,
   ConversationSummary,
+  Picture,
   Ref,
   There,
   ThereChange,
 } from '@forkline/flab-tool'
+import type { PictureData } from '@forkline/flab-tool/protocol'
 import { type DraftWorkspace, type KeptWorkspace, type NewNotes, Refusal } from '../api.ts'
 
-export type { Card }
+export type { Card, Picture }
 
 /** A card for each thing that there is one for. */
 export type Carded =
@@ -66,6 +68,10 @@ export interface ChangedFile {
   stays?: string
 }
 
+/**
+ * `seen` is the folder that the page shows. Flab only compares it, and begins nothing if its settings
+ * name another one now.
+ */
 export type NewPlace =
   | {
       type: 'copy'
@@ -73,15 +79,18 @@ export type NewPlace =
       commit: string | undefined
       taken: string[]
       included: string[]
+      seen: string
     }
-  | { type: 'folder'; repository: string }
+  | { type: 'folder'; repository: string; seen: string }
   /** Your Flab repository itself. Which folder that is, only Flab says. */
-  | { type: 'flab' }
+  | { type: 'flab'; seen: string }
   | { type: 'empty' }
 
 export interface NewTalk {
   text: string
   along?: Card[] | undefined
+  /** The ids of those that Flab has already. */
+  pictures?: string[] | undefined
   product?: string | undefined
   place: NewPlace
   engine?: string | undefined
@@ -199,15 +208,26 @@ export interface TakenBack {
   id: string
   text: string
   along?: Card[]
+  pictures?: Picture[]
 }
 
+export type AddedPicture =
+  | { result: 'done'; picture: Picture }
+  | {
+      result: 'refused' | 'unknown'
+      reason?: string | undefined
+      /** The same one could be taken later. */
+      again: boolean
+    }
+
 /**
- * - `refused`: nothing happened, and `reason` says why.
+ * - `refused`: nothing happened, and `reason` says why. With a `conversation`, the message had arrived
+ *   there, and was sent again with other choices.
  * - `unknown`: nobody can tell. Asking again with the same `key` is safe.
  */
 export type Talked =
   | { result: 'done'; conversation: Conversation; taken_back?: TakenBack[] }
-  | { result: 'refused'; reason: string }
+  | { result: 'refused'; reason: string; conversation?: string | undefined }
   | { result: 'unknown'; reason?: string | undefined }
 
 /** A conversation with the places where the words are. Every `text` in it is data. */
@@ -343,9 +363,24 @@ export interface EngineCheck {
   signed_in_at?: string
 }
 
+/** The editors of the person that Flab may start. See `docs/decisions/0109-open-in-your-editor.md`. */
+export interface EditorsHere {
+  editors: { id: string; name: string }[]
+  /** The one that opens. */
+  usual: string | null
+  /** Why none can. */
+  problem: string | null
+}
+
 export interface Talks {
   /** All of them, the newest first, with what each takes on the disk. */
   all(): Promise<{ conversations: ConversationSummary[]; more: boolean; left?: LeftOver[] }>
+  /** This one as it is now. Nothing if nobody can say it. */
+  one(id: string): Promise<Conversation | undefined>
+  /** Only looks, and starts nothing. */
+  editors(): Promise<EditorsHere>
+  /** Opens its folder. Only for a press on Flab's own button, and never for a tool that asks. */
+  openInEditor(id: string): Promise<Outcome<{ editor: string }>>
   /** Whether there is surely no conversation with this id. */
   isGone(id: string): Promise<boolean>
   /** How far removing its private copy is. It only looks. Nothing if Flab doesn't say it. */
@@ -362,7 +397,13 @@ export interface Talks {
   begin(talk: NewTalk): Promise<Talked>
   /** The exact text of each thing, as it is now. Changes nothing. */
   along(things: Ref[]): Promise<Carded>
-  write(id: string, text: string, key: string, along?: Card[]): Promise<Talked>
+  write(id: string, text: string, key: string, along?: Card[], pictures?: string[]): Promise<Talked>
+  /** Gives Flab a picture, so that a message can name it. */
+  addPicture(name: string, picture: Blob, signal: AbortSignal): Promise<AddedPicture>
+  /** Lets one go that no message names. If it doesn't arrive, Flab does that after a day. */
+  dropPicture(id: string): Promise<void>
+  /** One that a message of this conversation names, also one that waits. */
+  picture(conversation: string, id: string): Promise<Blob>
   answer(id: string, request: string, answer: Answer): Promise<Talked>
   /** `turn` is the one that the person saw. With `send`, the messages that wait go out after it. */
   stop(id: string, turn: number, send: boolean): Promise<Talked>
@@ -413,10 +454,13 @@ export interface Talks {
 interface Core {
   get(path: string): Promise<unknown>
   post(path: string, body: unknown): Promise<unknown>
+  /** Sends bytes as they are. */
+  give(path: string, body: Blob, signal: AbortSignal): Promise<unknown>
+  picture(conversation: string, id: string): Promise<PictureData>
   pathOf(...parts: string[]): string
 }
 
-export function talksOf({ get, post, pathOf }: Core): Talks {
+export function talksOf({ get, post, give, picture, pathOf }: Core): Talks {
   async function change(path: string, body: unknown): Promise<Talked> {
     try {
       const { taken_back, ...conversation } = (await post(path, body)) as Conversation & {
@@ -426,7 +470,7 @@ export function talksOf({ get, post, pathOf }: Core): Talks {
     } catch (error) {
       // Flab says no before it does anything. When it fails, it may have done a part.
       if (error instanceof Refusal && error.status < 500)
-        return { result: 'refused', reason: error.message }
+        return { result: 'refused', reason: error.message, conversation: error.conversation }
       return { result: 'unknown', reason: error instanceof Refusal ? error.message : undefined }
     }
   }
@@ -463,6 +507,9 @@ export function talksOf({ get, post, pathOf }: Core): Talks {
       }
     },
     all: () => get('conversations?sizes=true&limit=500') as ReturnType<Talks['all']>,
+    one: (id) => (get(pathOf('conversations', id)) as Promise<Conversation>).catch(() => undefined),
+    editors: () => get('editors') as Promise<EditorsHere>,
+    openInEditor: (id) => outcome(of(id, 'open-in-editor'), {}),
     async isGone(id) {
       try {
         await get(pathOf('conversations', id))
@@ -493,7 +540,28 @@ export function talksOf({ get, post, pathOf }: Core): Talks {
     summarize: (id, key, note) => outcome(of(id, 'summary'), { key, note }),
     summary: (id, message) =>
       get(pathOf('conversations', id, 'summary', message)) as Promise<Summary>,
-    write: (id, text, key, along) => change(of(id, 'messages'), { text, key, along }),
+    write: (id, text, key, along, pictures) =>
+      change(of(id, 'messages'), { text, key, along, pictures }),
+    async addPicture(name, bytes, signal) {
+      try {
+        const added = await give(`pictures?${new URLSearchParams({ name })}`, bytes, signal)
+        return { result: 'done', picture: added as Picture }
+      } catch (error) {
+        if (!(error instanceof Refusal)) return { result: 'unknown', again: true }
+        // 400 is about the picture itself, and it won't be another one.
+        const { message: reason, status } = error
+        return { result: 'refused', reason, again: status === 409 || status >= 500 }
+      }
+    },
+    dropPicture: (id) =>
+      post(pathOf('pictures', id, 'remove'), {}).then(
+        () => {},
+        () => {},
+      ),
+    async picture(conversation, id) {
+      const { mime, data } = await picture(conversation, id)
+      return new Blob([data], { type: mime })
+    },
     answer: (id, request, answer) => change(of(id, 'answer'), { request, ...answer }),
     stop: (id, turn, send) => change(of(id, 'stop'), { turn, send }),
     change: (id, what) => change(of(id, 'change'), what),
@@ -577,6 +645,9 @@ export const noTalks: Talks = {
   begin: refused,
   all: async () => ({ conversations: [], more: false }),
   search: async () => ({ conversations: [], more: false }),
+  one: async () => undefined,
+  editors: async () => ({ editors: [], usual: null, problem: null }),
+  openInEditor: async () => ({ result: 'refused', reason }),
   isGone: async () => false,
   copyRemoval: async () => undefined,
   remove: async () => ({ result: 'refused', reason }),
@@ -591,6 +662,9 @@ export const noTalks: Talks = {
       ? { result: 'done', cards: [], left_out: [] }
       : { result: 'refused', reason },
   write: refused,
+  addPicture: async () => ({ result: 'refused', reason, again: false }),
+  dropPicture: async () => {},
+  picture: () => Promise.reject(new Error(reason)),
   answer: refused,
   stop: refused,
   change: refused,

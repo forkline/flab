@@ -567,7 +567,12 @@ impl Core {
     pub(crate) async fn keep_forgetting_looks(self) {
         loop {
             let core = self.clone();
-            let _ = tokio::task::spawn_blocking(move || core.forget_looks()).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                core.forget_old_pictures();
+                core.forget_unfinished_conversations();
+                core.forget_looks()
+            })
+            .await;
             tokio::time::sleep(TIDYING).await;
         }
     }

@@ -12,9 +12,11 @@ interface Props {
   view: View
   /** Whether more may still arrive. */
   growing: boolean
+  /** Where a press on an address in it leads. */
+  onOpen: (address: string) => void
 }
 
-const { item, view, growing }: Props = $props()
+const { item, view, growing, onOpen }: Props = $props()
 
 // What is going on now, and what went wrong, is open.
 let open = $state(untrack(() => growing || (item.type === 'check' && item.status === 'failed')))
@@ -47,10 +49,10 @@ function followed(from: Live): Attachment {
   return (place) => {
     // Nothing here may be read by the attachment itself. It would be made again when that changes,
     // and you would lose your place.
-    const made = untrack(() => log(place, { label: `Output of ${item.name}` }))
+    const made = untrack(() => log(place, { label: `Output of ${item.name}`, onLink: onOpen }))
     let added = 0
     let restarts = 0
-    $effect(() => made.change({ empty: growing ? 'Nothing so far.' : 'It wrote nothing.' }))
+    $effect(() => made.change({ empty: growing ? 'Nothing so far.' : 'It wrote nothing.', ended: !growing }))
     $effect(() => {
       if (from.parts === 0) return
       const { pieces, dropped } = from.newest
@@ -58,11 +60,28 @@ function followed(from: Live): Attachment {
         restarts = from.newest.restarts
         added = 0
       }
-      if (added === 0) made.show('')
+      if (added === 0) {
+        made.change({ startsInside: from.newest.isCut || dropped > 0 })
+        made.show('')
+      }
       for (let at = Math.max(added, dropped); at < dropped + pieces.length; at++) {
         made.add(pieces[at - dropped] as string)
       }
       added = dropped + pieces.length
+    })
+    return () => made.remove()
+  }
+}
+
+/** A log of what was there when it was read. */
+function read(from: Text): Attachment {
+  return (place) => {
+    const made = untrack(() =>
+      log(place, { label: `Output of ${item.name}`, empty: 'It wrote nothing.', onLink: onOpen }),
+    )
+    $effect(() => {
+      made.change({ ended: from.next === undefined })
+      made.show(from.pieces.join(''))
     })
     return () => made.remove()
   }
@@ -90,13 +109,7 @@ function followed(from: Live): Attachment {
   {:else if text?.problem}
     <p class="small" role="alert">This can’t be read. {text.problem}</p>
   {:else if text}
-    <div
-      class="log"
-      {@attach block(
-        (place) => log(place, { label: `Output of ${item.name}`, empty: growing ? 'Nothing so far.' : 'It wrote nothing.' }),
-        () => text?.pieces.join(''),
-      )}
-    ></div>
+    <div class="log" {@attach read(text)}></div>
     {#if text.next !== undefined}
       <button onclick={() => text?.read(view)}>Read more</button>
     {/if}

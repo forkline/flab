@@ -186,8 +186,16 @@ impl Entries {
                 if let Some(said) = said {
                     entry.insert("said".into(), json!(said.at));
                     entry.insert("by".into(), json!(said.by));
-                    if let What::Message { text, along } = said.what {
+                    if let What::Message {
+                        text,
+                        along,
+                        pictures,
+                    } = said.what
+                    {
                         entry.insert("text".into(), text.into());
+                        if !pictures.is_empty() {
+                            entry.insert("pictures".into(), json!(pictures));
+                        }
                         let cards = along.iter().enumerate().map(|(number, card)| {
                             json!({
                                 "title": card.title,
@@ -820,6 +828,9 @@ pub fn evidence(dir: &Path, place: &str, name: &str) -> Result<Long> {
         }
         let patch = std::fs::read(&path).map_err(at(&path))?;
         return Ok(Long::Change(String::from_utf8_lossy(&patch).into_owned()));
+    }
+    if place == "changes" {
+        return super::turns::patch_now(dir, name).map(Long::Change);
     }
     if let Some(number) = number("along-", ".txt") {
         let said = said::load(dir)?;

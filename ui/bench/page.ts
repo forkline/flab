@@ -89,6 +89,10 @@ const bench = {
                 api.follow(target, from, signal ?? new AbortController().signal, async (parts) =>
                   show(parts),
                 ),
+              picture: async (target, id) => {
+                const { mime, data } = await api.picture(target, id)
+                return new Blob([data], { type: mime })
+              },
               list: (kind, of) => reader.list(kind, of ?? null) as Promise<never>,
               query: (query) => reader.query(query),
               history: (work) => reader.history(work),

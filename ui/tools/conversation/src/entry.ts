@@ -9,6 +9,7 @@ import {
   plain,
   type Ref,
   sayOperation,
+  setPrinted,
   type TextOptions,
   text,
   type View,
@@ -23,6 +24,7 @@ import {
 } from '@forkline/flab-tool/answer'
 import type { arrivals } from './arriving.ts'
 import { button, make, setText } from './make.ts'
+import { picturesOf } from './pictures.ts'
 import type { replies } from './replies.ts'
 import {
   agentStates,
@@ -43,6 +45,10 @@ export interface Uses {
   /** Asks Flab for the blocks of an answer that have a query. Without it, they are only shown. */
   live?: Lives | undefined
   view: View
+  /** Gives a picture of a message. */
+  picture(id: string): Promise<Blob>
+  /** Aborts when this conversation isn't shown any more. */
+  signal: AbortSignal
   open(address: string): void
   /** Shows what another agent said and did, until `signal` aborts. */
   agent(place: HTMLElement, id: string, signal: AbortSignal): void
@@ -101,13 +107,14 @@ function article(type: string) {
 const timeOf = (at: string) =>
   new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
-function said(first: Entry, { open, view, elsewhere, asking, live }: Uses): Drawn {
+function said(first: Entry, { open, view, picture, signal, elsewhere, asking, live }: Uses): Drawn {
   const element = article(first.type)
   const words = make('div')
   const along = make('div')
   const below = make('p', 'small quiet')
   element.append(words, along, below)
   let isAlong = false
+  let pictures: HTMLElement | undefined
   let source = ''
   let block: Block<string, TextOptions> | undefined
   const answer: Answer = { arriving: false, asking, live }
@@ -150,6 +157,12 @@ function said(first: Entry, { open, view, elsewhere, asking, live }: Uses): Draw
       if (entry.type === 'message' && entry.along && !isAlong) {
         isAlong = true
         along.append(...entry.along.map((card) => wentAlong(card, view)))
+      }
+      if (entry.type === 'message' && entry.pictures?.length && !pictures) {
+        pictures = picturesOf(entry.pictures, picture, signal)
+        element.prepend(pictures)
+        // It can be only pictures.
+        words.hidden = entry.text === ''
       }
       if (entry.text === source && block) return
       source = entry.text
@@ -366,7 +379,8 @@ function toolCall(first: Entry, uses: Uses): Drawn {
       own !== undefined ||
       (plain(whatExactly) === plain(title) && !title.includes('\n') && title.length < 60)
     const text = entry.output ? plain(entry.output) : ''
-    setText(output, text)
+    // Where only the end of it is here, or more may come, an address there may be a part of one.
+    setPrinted(output, text, uses.open, { start: Boolean(all_output), end: works })
     output.hidden = text === ''
     // Something that scrolls has to be reachable with the keyboard.
     output.tabIndex = text.split('\n', 16).length > 15 ? 0 : -1
@@ -386,7 +400,7 @@ function toolCall(first: Entry, uses: Uses): Drawn {
   async function showAll(ref: Ref<'flab/evidence'>) {
     all.replaceChildren()
     output.hidden = true
-    const lines = log(all, { label: 'All that it printed' })
+    const lines = log(all, { label: 'All that it printed', onLink: uses.open })
     try {
       let next: number | undefined = 0
       while (next !== undefined && next < mostOutput) {
@@ -397,6 +411,9 @@ function toolCall(first: Entry, uses: Uses): Drawn {
         next = part.next
       }
       if (next !== undefined) all.append(make('p', 'small quiet', 'The rest is too long for here.'))
+      else if (latest.type === 'tool') {
+        lines.change({ ended: latest.state !== 'pending' && latest.state !== 'in_progress' })
+      }
     } catch (error) {
       lines.fail(`It can’t be read. ${(error as Error).message}`, '', () => void showAll(ref))
     }

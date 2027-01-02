@@ -8,7 +8,7 @@
     'config:recommended',
   ],
   configMigration: true,
-  // Each rebase runs all checks again, so a pull request is rebased only when it can't be merged.
+  // Each rebase runs the checks again, so a pull request is rebased only when it can't be merged.
   rebaseWhen: 'conflicted',
   customManagers: [
     {
@@ -62,7 +62,8 @@
     },
     // Patch and minor updates merge once the check "All checks" passed. That includes Rust: the
     // checks run clippy with warnings as errors, so new lints stop it. Major updates, those of 0.x
-    // versions and new commits behind the same tag of an action wait for a person.
+    // versions and new commits behind the same tag of an action wait for a person. A pull request
+    // runs what its change needs (docs/releasing.md): an update of Cargo leaves WebKit to main.
     {
       matchUpdateTypes: [
         'patch',

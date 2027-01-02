@@ -66,6 +66,7 @@ let {
   }
 
   header {
+    position: relative;
     display: flex;
     flex: none;
     align-items: center;
@@ -113,7 +114,7 @@ let {
     margin-left: auto;
   }
 
-  header > :global(.menu ~ .close) {
+  header > :global(:is(.menu ~ .close, .your-editor ~ .menu)) {
     margin-left: 0;
   }
 
