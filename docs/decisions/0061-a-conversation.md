@@ -259,6 +259,37 @@ The list of the engine and the model has all of the engine's commands behind one
 
 **It is only shown.** The agent reads it as information, and it gives no right to anything. No agent and no program can set it, and it can't be changed later.
 
+### Reading what it did
+
+**When a turn ends, its steps become one line, "5 steps 12 s".** So your message and the answer to it stand next to each other, however much there was between them. The line opens to all of them, in their order. While a turn works, its steps are seen, because they say what goes on.
+
+| Folded | Stays in view |
+| --- | --- |
+| Steps and agents that are done, thoughts | What still works or asks |
+| What it said between its steps | Its last words, and every answer with a block that you answered |
+| What you allowed | The last three that failed or that you refused. The line counts more of them, "20 steps, 2 more failed". |
+| Questions that were withdrawn | Questions that you answered, in one line with your answer |
+
+- One line never takes the place of one line. Words alone aren't steps, so they don't fold.
+- Each step stays an entry of its own at its place, and is only not drawn. Flab's own search opens the line that it finds something in. **The browser's search doesn't look into a closed line.**
+- It works on the entries that the page gets. The steps of another agent and of a run are drawn as before.
+
+**What you read doesn't move.** Before steps fold, the page remembers where the thing is that you look at: the newest one if you follow the end, otherwise the first one in view. It is there afterwards. If nothing above can come down, as in a short conversation, the room above the first message grows by what is missing, and what comes next uses it up. The steps stay open if you are reading them: one of them is in view and you don't follow the end, or one is unfolded or has the focus.
+
+**A conversation opens where its last turn begins,** if that turn has ended and doesn't fit. A long message still leaves two fifths of the height to the beginning of its answer. One that works opens at its end, and so does one in which something comes before you moved.
+
+**An entry says what the page needs for this:** a message has `seconds` once its turn has ended, and a form has its `questions`, each with its words and the names of its choices. So an answer is shown in the words that you chose from, and not as `q0: even`. Each engine names the fields of its form in its own way, and the runner reads both.
+
+### Colours for code
+
+The conversation tool colours code itself, with about 300 lines: comments, words of the language, text, numbers, names, and the lines of a diff. It knows about 20 groups of languages by their usual names after a fence, and no grammar. What it doesn't know has no colours. All colours are ones that the theme has already, and a test checks their contrast on the colour behind code in every theme.
+
+- **What a model writes can be anything,** so no pattern tries the same place in two ways, and a text or a comment without an end is taken whole. The time grows with the length only.
+- It makes elements from parts of the text and never HTML. What you copy is what was written.
+- The first 50 lines have their colours at once. The others get them in pieces of 5 ms, and the browser skips what isn't in view. After 300,000 characters there are no more. [Experiment 165](../experiments/0165-reading-a-long-conversation.md) has the numbers.
+- While an answer arrives, only its last 50 lines are read again.
+- A block of code is at most three quarters as high as the window, and scrolls by itself.
+
 ### Pictures in a message
 
 **A picture comes on its own first, and the message names it.** `POST /api/pictures` takes the bytes and answers with an id, the kind, the size and the name. A message has `pictures`, a list of such ids. A message is sent again when its answer got lost, and can wait or be held for long. With ids the bytes cross once, and nothing about the message depends on how often it is sent.
@@ -313,6 +344,9 @@ The list of the engine and the model has all of the engine's commands behind one
 | Flab reads each file itself and writes a pack | A second reader of what Git already reads, and one pack for each tree |
 | A picture inside the message, as base64 | It would cross again with every try, and a held message would keep it in a line of `said.jsonl` |
 | A path of a file on the disk | A page has no paths, and a program could have Flab send any file |
+| Shiki, highlight.js or Prism for code | Each brings a grammar or a set of patterns for every language, and a tool is [one file](0035-one-file-for-a-tool.md) that loads nothing later. They would also run on whatever a model writes, and many of their patterns weren't made for that. They know languages better. We compared what they are and measured none of them. |
+| The CSS Custom Highlight API for its colours | It needs no elements, but copies, themes and the oldest browsers would each have to be tried. Parts of 50 lines are fast enough. |
+| Fold steps while they arrive, and show only the last few | You would see less of what goes on, and things would move all the time |
 | Read old conversations from the engine | Each engine keeps something else, and requests for permission aren't in there |
 | A socket between core and runner | A second way in, which is gone after a crash. The file is needed anyway. |
 | Keep every engine running | Half a gigabyte for each conversation of the day |

@@ -170,7 +170,7 @@ W21 left these for later:
 | W5 | The whole change of a conversation and of each turn, as evidence. The runner keeps a Git tree after each turn. | 400 | 0b | Merged. [How](../decisions/0061-a-conversation.md#the-change-of-each-turn). |
 | W6 | A tool that shows it: files, one or two columns, white space, find. It follows the conversation that is open. The files are open at first. "This turn" and "all" are in view, and "this turn" follows the newest one. In a narrow window the list gives way to it. | 600 | W5, W19 | Open |
 | W8 | Comments on lines. They collect as cards at the field, with file and line, go as one message together with text and pictures, and stay visible in it. Which files you have seen. | 500 | W6 | Open |
-| W22 | Reading an answer: the steps of a finished turn fold into one line, as [the conversation window](conversation-window.md#what-there-is-and-what-became-of-it) has decided, coloured code, and an answered question stands there with its answer, for both engines | 400 | 0b | Open |
+| W22 | Reading an answer: the steps of a finished turn fold into one line, as [the conversation window](conversation-window.md#what-there-is-and-what-became-of-it) has decided, coloured code, and an answered question stands there with its answer, for both engines | 400 | 0b | Built. [How](../decisions/0061-a-conversation.md#reading-what-it-did). |
 | W23 | "Keep…" shows the change first, before it asks what should become of it, and proposes a short title | 150 | W6, W18 | Open |
 | H5 | How full the context is, on a press, and by itself only when it gets full. The agent's list of tasks, and what each command does. For Claude Code the context comes from `get_context_usage`. The size that the adapter passes on today can be too large, and is repaired here. | 2 parts, 500 | H2, and D14 for the list. Real | How full the context is and what each command does are built. The list of tasks waits for D14. |
 | H6 | Recordings of real sessions, without private data, that the tests play again. With scripted models, both engines can make them without an account. | 400 | H3. Real | Open |
@@ -217,7 +217,7 @@ Proposed, and looked at again at each milestone.
 | One conversation in several repositories (3) | No, for now. It's large, and only for code that is split. |
 | A conversation in a window of its own (18) | No, until somebody misses it |
 | Free HTML in an answer (41) | Otherwise: [blocks](../decisions/0028-shape-of-blocks.md) and tools |
-| Pictures and maths in an answer (45) | No, for now. Flab loads no pictures for an answer. Coloured code comes with W22. |
+| Pictures and maths in an answer (45) | No, for now. Flab loads no pictures for an answer. Code has [colours](../decisions/0061-a-conversation.md#colours-for-code). |
 | Other actions of a project, as buttons (59) | Otherwise: a tool with [named commands](../decisions/0016-named-commands.md) |
 | A tree of files (67) | Otherwise: your editor, with W3 |
 | Merging a pull request, and stacks (63) | No. The Git host does it. |

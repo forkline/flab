@@ -561,6 +561,8 @@ function showHead(now: Conversation) {
   // What ends while somebody looks is read at the end, where it came.
   if (goes) isOpening = false
   folding?.hear()
+  // An answer that nothing more comes to can be drawn in another way, and get longer.
+  if (following) stay()
   const { unsure = [] } = now
   setText(title, plain(now.title))
   showMap(now)

@@ -159,6 +159,29 @@ test('what somebody reads stays where it is when the steps above it fold', async
   }).toPass({ intervals: [50] })
 })
 
+test('who follows an answer sees its end when the turn ends', async ({ page, create }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  const table = '| Receipt | Before | Now |\n| --- | ---: | ---: |\n| 1041 | 12.34 | 12.35 |'
+  // A line that is broken into several, which nobody knows before it is laid out.
+  const code = `\`\`\`rust\nlet cents = ${'lines.iter().map(cents) + '.repeat(12)}0;\n\`\`\``
+  const say = [long, code, table, 'That is the end.'].join('\n\n')
+  const bench = await create({ talk: [[...steps(12), { say }, Bench.until('go')]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Why is it so?')
+  await expect(talk(page).getByText('That is the end.')).toBeAttached()
+  await stands(page, 'That is the end.')
+  const main = (await frameOf(page, 'Conversation')).locator('main')
+  const isBelow = () => main.evaluate((one) => one.scrollHeight - one.scrollTop - one.clientHeight)
+  expect(await isBelow()).toBeLessThan(2)
+
+  bench.let('go')
+  await ended(bench, 1)
+  await expect(line(page, /^13 steps/)).toBeAttached()
+  await stands(page, 'That is the end.')
+  expect(await isBelow()).toBeLessThan(2)
+})
+
 test('steps that somebody reads stay open when the turn ends', async ({ page, create }) => {
   const bench = await create({ talk: [[...steps(60), { say: long }, Bench.until('go')]] })
   await bench.serve()

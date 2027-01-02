@@ -299,6 +299,9 @@ article + .message {
 
 .fold > button {
   display: inline-flex;
+  /* So that the line is in the middle where a finger needs more room. */
+  flex-wrap: wrap;
+  align-content: center;
   align-items: baseline;
   gap: 8px;
   min-height: 28px;
@@ -522,7 +525,9 @@ pre.code {
   display: block;
 }
 
-.code .lines {
+/* A short piece is laid out at once: a guess would be wrong by each line that is broken, and what
+ * comes after it would move. A long one scrolls by itself, so its height is known. */
+.code .lines:not(:only-child) {
   content-visibility: auto;
   contain-intrinsic-height: auto calc(var(--lines) * 1.6em);
 }
