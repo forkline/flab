@@ -81,6 +81,8 @@ pub struct Start {
     pub resume: bool,
     /// The new session begins as a copy of this one.
     pub copy: Option<CopyOf>,
+    /// A person can choose that it asks nothing. It doesn't begin so.
+    pub may_ask_nothing: bool,
 }
 
 /// A session to copy, and the last message of it that the copy has. Without one, it has all.
@@ -95,6 +97,11 @@ pub const FORK: &str = "flab/fork";
 /// Under this in `_meta` of an update, the adapter names the last message of the session, up to
 /// which a copy can be taken later.
 pub const POINT: &str = "flab/point";
+/// Under this in `_meta`, a session that is opened says that it is a conversation of the person, who
+/// can choose that `claude` asks nothing in it.
+pub const MAY_ASK_NOTHING: &str = "flab/mayAskNothing";
+/// Under this in `_meta`, the adapter says which mode the person's own settings name.
+pub const OWN_MODE: &str = "flab/ownMode";
 
 /// What became of a line.
 #[derive(Default)]
@@ -239,6 +246,11 @@ pub struct Adapter {
     /// How often it was asked.
     asked: u64,
     setting: Option<Setting>,
+    /// The mode that the person's yes to the end of plan mode sets, until `claude` is in it or the
+    /// turn ends.
+    after_plan: Option<String>,
+    /// `claude` is told to go back to the mode of the session.
+    goes_back: bool,
     /// What the client waits for an answer to, by the id of the `stop_task` that `claude` got.
     stopping: BTreeMap<String, Value>,
     stops: u64,
@@ -292,6 +304,8 @@ const HELLO: &str = "flab-initialize";
 const SETTINGS: &str = "flab-settings";
 /// The id of the request that sets something.
 const SET: &str = "flab-set";
+/// The id of the request that takes back a mode which nobody chose.
+const GO_BACK: &str = "flab-go-back";
 /// Of `stop_task`, with a number after it.
 const STOP_TASK: &str = "flab-stop";
 /// What the ids of the requests that ask how full the context is begin with.
@@ -389,6 +403,7 @@ impl Adapter {
             })
         };
         let resumed = resume || copy.is_some();
+        let may_ask_nothing = params["_meta"][MAY_ASK_NOTHING] == true;
         // Flab's own folder of the run or conversation.
         let kept = std::env::var_os("FLAB_RUN_DIR").map(PathBuf::from);
         let file = |session: &str| kept.as_ref().map(|dir| dir.join(tally::file_of(session)));
@@ -406,7 +421,10 @@ impl Adapter {
             opening: None,
             place: folder.clone(),
             folder: None,
-            options: Options::of(resumed || params["_meta"]["flab/hadMode"] == true),
+            options: Options::of(
+                resumed || params["_meta"]["flab/hadMode"] == true,
+                may_ask_nothing,
+            ),
             // The same for each process of a session, or its history would name other tools and
             // none of it would still be cached.
             servers: Servers::given(&params["mcpServers"], &session[..8], self.writing),
@@ -416,7 +434,21 @@ impl Adapter {
             session,
             resume,
             copy,
+            may_ask_nothing,
         })
+    }
+
+    /// `claude` ended before it said a word, so it starts once more, and this time it may not ask
+    /// nothing. `false` if it is too late for that.
+    pub fn starts_as_ever(&mut self) -> bool {
+        if !self.is_opening() || self.version.is_some() {
+            return false;
+        }
+        let session = self.session.as_mut().expect("it is opening");
+        session.options.asks_as_ever();
+        self.to_claude.clear();
+        self.control(HELLO, json!({"subtype": "initialize", "hooks": null}));
+        true
     }
 
     /// What the runner wants said, or why it can't be.
@@ -668,6 +700,12 @@ impl Adapter {
         };
         let open = self.open.remove(known);
         let response = open.answer(&message["result"]);
+        if let Some(mode) = open
+            .after_plan()
+            .filter(|_| response["behavior"] == "allow")
+        {
+            self.after_plan = Some(mode.to_owned());
+        }
         self.respond(&open.theirs.into(), &response);
         self.answered_agent(open.agent);
     }
@@ -968,7 +1006,8 @@ impl Adapter {
         self.end_turn(Ok(result));
     }
 
-    /// The mode can change without Flab, such as when plan mode is left.
+    /// The mode can change without Flab, such as when plan mode is left. But only the person lets
+    /// `claude` ask nothing: a hook of the project can set that mode too, while a question is open.
     fn mode_now(&mut self, mode: &Value) {
         let Some(session) = &mut self.session else {
             return;
@@ -976,6 +1015,24 @@ impl Adapter {
         let opening = session.opening.is_some();
         match mode.as_str() {
             Some(mode) if !opening && mode != session.options.mode => {
+                let allowed = self.after_plan.take().is_some_and(|after| after == mode);
+                let set = self.setting.as_ref();
+                let set = set.is_some_and(|one| one.name == "mode" && one.value == mode);
+                if mode == BYPASS && !allowed && !set {
+                    let back = match session.options.mode.as_str() {
+                        // The plan is over for `claude`, so it can't go back there.
+                        "plan" => "default",
+                        mode => mode,
+                    };
+                    if !std::mem::replace(&mut self.goes_back, true) {
+                        eprintln!(
+                            "flab claude-acp: something set the mode {BYPASS}, and not the person: back to {back}"
+                        );
+                        let request = Options::request("mode", back).expect("there is such a one");
+                        self.control(GO_BACK, request);
+                    }
+                    return;
+                }
                 session.options.now_in(tools::cut(mode, 100));
                 self.options_changed(None);
             }
@@ -1195,6 +1252,7 @@ impl Adapter {
                 }
             }
             Some(SET) if self.setting.is_some() => self.was_set(response),
+            Some(GO_BACK) if self.goes_back => self.went_back(response),
             Some(id) if id.starts_with(STOP_TASK) => {
                 let Some(request) = self.stopping.remove(id) else {
                     return self.skip("an answer to a question that nobody asked");
@@ -1316,16 +1374,41 @@ impl Adapter {
         // For Flab's description of this engine.
         let version = self.version.as_deref().filter(|one| *one != "unknown");
         let harness = json!({"name": "Claude Code", "version": version, "tried": TRIED});
-        let result = json!({
+        let mut result = json!({
             "sessionId": session.id, "configOptions": session.options.list(),
             "_meta": {"flab/harness": harness},
         });
+        if let Some(mode) = &session.options.own_mode {
+            result["_meta"][OWN_MODE] = mode.as_str().into();
+        }
         self.reply(&request, result);
         let names = self.names.clone();
         self.speaker = None;
         self.update(
             json!({"sessionUpdate": "available_commands_update", "availableCommands": names}),
         );
+    }
+
+    /// The mode is as it was. If `claude` stays in the other one, that is what counts and is shown.
+    fn went_back(&mut self, response: &Value) {
+        self.goes_back = false;
+        let now = match response["subtype"].as_str() {
+            Some("success") => response["response"]["mode"].as_str(),
+            _ => Some(BYPASS),
+        };
+        if let Some(now) = now {
+            self.is_in(now);
+        }
+    }
+
+    /// Says it if the session wasn't in this mode.
+    fn is_in(&mut self, mode: &str) {
+        if let Some(session) = &mut self.session
+            && session.options.mode != mode
+        {
+            session.options.now_in(tools::cut(mode, 100));
+            self.options_changed(None);
+        }
     }
 
     fn was_set(&mut self, response: &Value) {
@@ -1367,6 +1450,11 @@ impl Adapter {
         {
             outcome.broken = Some(format!("Claude Code didn't start: {}", why()));
             return;
+        }
+        self.after_plan = None;
+        if self.goes_back {
+            // Nobody knows whether it did, so the freer one is shown until it answers.
+            self.is_in(BYPASS);
         }
         if self.session.is_some()
             && let Some(point) = self.point.take()
@@ -1631,7 +1719,7 @@ impl Adapter {
 /// For the engine's log.
 fn warn_of(options: &Options) {
     if options.mode == BYPASS {
-        eprintln!("flab claude-acp: the mode is {BYPASS}, so nothing is asked");
+        eprintln!("flab claude-acp: the mode is {BYPASS}, so almost nothing is asked");
     }
 }
 
@@ -2475,6 +2563,86 @@ mod tests {
         let sent = a.to_claude[0].clone();
         assert_eq!(sent["message"]["content"][0]["text"], "see `/deploy`");
         assert_eq!(sent["client_composed"], true);
+    }
+
+    /// A turn in plan mode, which had this mode before, and whose end the person allowed.
+    fn allowed_to_leave_plan(before: &str) -> Adapter {
+        let mut adapter = open();
+        let options = &mut adapter.session.as_mut().expect("open").options;
+        options.begins_in(before.to_owned());
+        options.now_in("plan".to_owned());
+        prompt(&mut adapter, 2);
+        claude(
+            &mut adapter,
+            &json!({"type": "control_request", "request_id": "r", "request":
+                {"subtype": "can_use_tool", "tool_name": "ExitPlanMode", "tool_use_id": "u",
+                    "input": {"plan": "Go."}}}),
+        );
+        let asked = adapter.to_client.last().expect("it asks")["id"].clone();
+        let outcome = json!({"outcome": "selected", "optionId": "allow"});
+        client(
+            &mut adapter,
+            &json!({"id": asked, "result": {"outcome": outcome}}),
+        );
+        adapter.to_claude.clear();
+        adapter
+    }
+
+    fn says_mode(adapter: &mut Adapter, mode: &str) {
+        system(adapter, "status", json!({"permissionMode": mode}));
+    }
+
+    fn mode(adapter: &Adapter) -> &str {
+        &adapter.session.as_ref().expect("open").options.mode
+    }
+
+    /// What `claude` was told to go back to.
+    fn back_to(adapter: &Adapter) -> Option<&str> {
+        let mut all = adapter.to_claude.iter();
+        let back = all.find(|one| one["request_id"] == GO_BACK)?;
+        back["request"]["mode"].as_str()
+    }
+
+    #[test]
+    fn a_yes_to_the_end_of_plan_mode_allows_only_the_mode_that_it_carried() {
+        let mut adapter = allowed_to_leave_plan(BYPASS);
+        says_mode(&mut adapter, BYPASS);
+        assert_eq!((mode(&adapter), back_to(&adapter)), (BYPASS, None));
+
+        // Something else sets full access, and not this yes.
+        let mut adapter = allowed_to_leave_plan("acceptEdits");
+        says_mode(&mut adapter, BYPASS);
+        assert_eq!(mode(&adapter), "plan");
+        assert_eq!(back_to(&adapter), Some("default"));
+
+        // A yes that changed no mode says nothing about the next turn.
+        let mut adapter = allowed_to_leave_plan(BYPASS);
+        result(&mut adapter);
+        says_mode(&mut adapter, BYPASS);
+        assert_eq!(mode(&adapter), "plan");
+        assert_eq!(back_to(&adapter), Some("default"));
+    }
+
+    #[test]
+    fn without_an_answer_whether_it_went_back_the_freer_mode_is_shown() {
+        let mut adapter = open();
+        prompt(&mut adapter, 2);
+        says_mode(&mut adapter, BYPASS);
+        assert_eq!(mode(&adapter), "default");
+        adapter.to_client.clear();
+        result(&mut adapter);
+        assert_eq!(mode(&adapter), BYPASS);
+        let told = adapter.to_client.iter();
+        let told = told.filter(|one| one["params"]["update"]["configOptions"].is_array());
+        assert_eq!(told.count(), 1, "the field hears of it");
+
+        // It answers after all.
+        claude(
+            &mut adapter,
+            &json!({"type": "control_response", "response":
+                {"subtype": "success", "request_id": GO_BACK, "response": {"mode": "default"}}}),
+        );
+        assert_eq!(mode(&adapter), "default");
     }
 
     fn open() -> Adapter {

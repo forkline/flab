@@ -2440,7 +2440,7 @@ $effect(() => {
                   modes={conversation ? modes : wish.modes(product)}
                   mode={conversation ? talk?.mode : undefined}
                   {shownMode}
-                  isHere={!conversation && wish.ownMode(product).isHere}
+                  own={conversation ? undefined : wish.ownMode(product)}
                   chosen={(conversation ? (pickedMode ?? talk?.chosen_mode) : wish.mode) || undefined}
                   isHeld={sendMode !== undefined}
                   {isStarting}

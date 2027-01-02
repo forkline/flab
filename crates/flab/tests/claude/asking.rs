@@ -258,7 +258,10 @@ fn after_a_plan_the_mode_before_it_comes_back() {
             "acceptEdits",
             "then changes files without asking, as before",
         ),
-        ("bypassPermissions", "then asks nothing, as before"),
+        (
+            "bypassPermissions",
+            "then has full access again, and asks nothing",
+        ),
         ("auto", "goes on in the mode “Auto”, as before"),
     ] {
         let mode = |mode: &str| json!({"send": {"type": "system", "subtype": "init", "permissionMode": mode}});

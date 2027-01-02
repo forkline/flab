@@ -29,7 +29,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-use crate::models::shown;
+use crate::models::{ForPerson, shown};
 use crate::talk::{ContextUse, Tasks};
 
 /// One thing that an engine starts or uses of a repository without asking.
@@ -478,6 +478,12 @@ pub(crate) trait Harness: Sync {
         None
     }
 
+    /// What a conversation that the person begins has, before this engine was ever started. Only
+    /// for one of which Flab knows it.
+    fn before_it_is_heard(&self) -> Option<ForPerson> {
+        None
+    }
+
     /// Why a session doesn't offer this mode, if it is one that the engine has only sometimes.
     fn why_not_in(&self, _mode: &str) -> Option<&'static str> {
         None
@@ -772,6 +778,11 @@ impl ByCommand<'_> {
     /// See [`Harness::missing`].
     pub fn missing(&self) -> Option<String> {
         self.harness.missing(self.command)
+    }
+
+    /// See [`Harness::before_it_is_heard`].
+    pub fn before_it_is_heard(&self) -> Option<ForPerson> {
+        self.harness.before_it_is_heard()
     }
 
     /// See [`Harness::number`].

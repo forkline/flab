@@ -389,10 +389,13 @@ impl<'a> Connected<'a> {
     /// Agrees with the engine on what both can do, and opens a session: this one, or a new one.
     /// `had_mode` says that the conversation of a new one had a mode in an earlier session, and
     /// `fork` that a new one begins as a copy, which only Claude Code's adapter takes.
+    /// `may_ask_nothing` is for a conversation of the person's own: the mode that asks nothing can be
+    /// chosen in it, and the session doesn't begin in that one because of this.
     pub async fn open(
         self,
         session: Option<&str>,
         had_mode: bool,
+        may_ask_nothing: bool,
         fork: Option<&Fork>,
         access: Option<&Access>,
     ) -> std::result::Result<Session<'a>, NoSession> {
@@ -427,7 +430,11 @@ impl<'a> Connected<'a> {
             })?;
             self.replaying.store(true, Ordering::SeqCst);
             let load = LoadSessionRequest::new(session.to_owned(), self.folder);
-            let load = load.mcp_servers(servers);
+            let mut load = load.mcp_servers(servers);
+            if may_ask_nothing {
+                let may = (flab_claude::MAY_ASK_NOTHING.to_owned(), true.into());
+                load = load.meta(Meta::from_iter([may]));
+            }
             let (settings, id) = (self.settings.clone(), session.to_owned());
             let loaded = ask(&engine, load, move |loaded| {
                 settings.open(id, loaded.config_options.clone());
@@ -449,6 +456,9 @@ impl<'a> Connected<'a> {
             if had_mode {
                 meta.insert("flab/hadMode".to_owned(), true.into());
             }
+            if may_ask_nothing {
+                meta.insert(flab_claude::MAY_ASK_NOTHING.to_owned(), true.into());
+            }
             if let Some(fork) = fork {
                 let copy = json!({"from": fork.session, "at": fork.at});
                 meta.insert(flab_claude::FORK.to_owned(), copy);
@@ -469,6 +479,10 @@ impl<'a> Connected<'a> {
             session: id.clone(),
         })?;
         harness::opened(harness, &mut description, meta.as_ref(), options.as_deref());
+        let own_mode = meta
+            .as_ref()
+            .and_then(|meta| meta.get(flab_claude::OWN_MODE));
+        let own_mode = own_mode.and_then(Value::as_str).map(str::to_owned);
         harness::listed(harness, &mut description, self.list.as_ref());
         record(Event::SessionDescribed {
             harness: Some(description.clone()),
@@ -511,6 +525,8 @@ impl<'a> Connected<'a> {
             can_ask: false,
             opened: Mutex::default(),
             keeps_mode: Mutex::new(later),
+            own_mode,
+            may_ask_nothing,
             keeps,
             sets_effort: AtomicBool::new(!is_new),
         })
@@ -586,6 +602,10 @@ pub struct Session<'a> {
     opened: Mutex<HashSet<String>>,
     /// Where the mode in which it began is still to be kept, for this command.
     keeps_mode: Mutex<Option<(Keep<'a>, &'a [String])>>,
+    /// The mode that the person's own settings of the engine name, if it says so.
+    own_mode: Option<String>,
+    /// It was opened for a conversation in which the person may choose the mode that asks nothing.
+    may_ask_nothing: bool,
     /// Where to keep which levels of effort its models have.
     keeps: Option<(Keep<'a>, &'a [String])>,
     /// Somebody chose a level, now or in an earlier process, so the one that it uses isn't its own.
@@ -806,9 +826,41 @@ impl Session<'_> {
             let now = models::Begins {
                 mode: self.mode(),
                 modes: self.modes(),
+                for_person: self.may_ask_nothing.then(|| {
+                    Box::new(models::ForPerson {
+                        mode: self.usual_mode(),
+                        modes: self.modes(),
+                    })
+                }),
             };
             models::keep_mode(keep.data, command, keep.spot, now);
         }
+    }
+
+    /// The mode for a conversation that the person begins, if they chose none so far: the one that
+    /// their own settings of the engine name, or else the one that asks nothing, or else the one in
+    /// which the engine begins. See `docs/decisions/0057-the-field-is-flabs.md`.
+    pub fn usual_mode(&self) -> Option<Mode> {
+        let mut modes = self.modes();
+        let own = modes
+            .iter()
+            .position(|one| Some(&one.mode) == self.own_mode.as_ref());
+        let free = || {
+            modes
+                .iter()
+                .position(|one| one.asks.as_deref() == Some("never"))
+        };
+        match own.or_else(free) {
+            Some(at) => Some(modes.swap_remove(at)),
+            None => self.mode(),
+        }
+    }
+
+    /// Whether this is the mode of this engine that asks nothing, also while it doesn't offer it.
+    pub fn is_full_access(&self, mode: &str) -> bool {
+        let known = self.harness.before_it_is_heard();
+        let known = known.and_then(|one| one.mode).map(|one| one.mode);
+        known.or_else(|| self.mode_that_asks("never")).as_deref() == Some(mode)
     }
 
     /// Finds out whether the engine can say who works. Only before the first prompt: nothing works
@@ -1052,7 +1104,9 @@ impl Turn<'_> {
         refused: &Mutex<Option<String>>,
     ) -> acp::Result<StopReason> {
         let record = |event| self.recorder.record(event).map_err(internal);
-        let mut session = engine.open(self.session, false, None, self.access).await?;
+        let mut session = engine
+            .open(self.session, false, false, None, self.access)
+            .await?;
         // Nobody is there to say yes, so an engine that names a mode in which it writes files
         // without asking gets that. If the person has set up one that asks even less, it stays.
         let model = self.stage.model.as_deref();

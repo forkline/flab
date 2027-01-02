@@ -538,8 +538,9 @@ fn by_hand_it_says_how_the_engine_asked_the_last_time() {
         &json!("files"),
         "Changes files without asking",
     );
-    let silent = "Unknown how much it asks (its mode “Plan”)";
-    says_how_it_asked("plan", &Value::Null, silent);
+    says_how_it_asked("plan", &json!("plan"), "Plans, asks before changes");
+    let silent = "Unknown how much it asks (its mode “Auto”)";
+    says_how_it_asked("auto", &Value::Null, silent);
 }
 
 fn says_how_it_asked(mode: &str, asks: &Value, words: &str) {

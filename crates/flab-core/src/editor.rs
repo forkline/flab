@@ -835,6 +835,7 @@ mod tests {
                     effort: None,
                     mode: None,
                     shown_mode: None,
+                    begins: None,
                 },
                 automation: None,
                 makes: None,

@@ -47,6 +47,7 @@ fn chat(prepare: Preparation) -> Chat {
             effort: None,
             mode: None,
             shown_mode: None,
+            begins: None,
         },
     };
     talk::create(&bench.run_dir(), &about).unwrap();

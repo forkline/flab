@@ -44,8 +44,9 @@ pub struct Harness {
     pub window: Option<u64>,
     /// A mode in which it changes files without a question.
     pub free_mode: &'static str,
-    /// A mode that a session takes only if it began in it. All others that it offers are taken.
-    pub only_from_the_start: Option<StartMode>,
+    /// The mode that asks nothing, if only a conversation that the person begins on Flab's page gets
+    /// it, or one whose session began in it. All others that it offers are taken.
+    pub full_access: Option<FullAccess>,
     /// The model calls its shell with this command.
     pub shell: fn(&str) -> Reply,
     /// The model starts a subagent, with a title and a task.
@@ -73,8 +74,8 @@ pub struct Harness {
     pub on_press: Option<&'static str>,
 }
 
-/// See [`Harness::only_from_the_start`].
-pub struct StartMode {
+/// See [`Harness::full_access`].
+pub struct FullAccess {
     pub mode: &'static str,
     /// Words of the reason with which Flab holds a message back that is to go out in it.
     pub refusal: &'static str,
@@ -82,6 +83,8 @@ pub struct StartMode {
     pub begin: fn(&Path),
     /// Has the settings of the project in this folder ask for that mode, or for another one.
     pub begin_by_project: fn(&Path, &str),
+    /// Has the person's settings below the folder of this test switch it off.
+    pub switch_off: fn(&Path),
 }
 
 impl Harness {
@@ -491,10 +494,22 @@ impl<'a> Chat<'a> {
                 effort: None,
                 mode: None,
                 shown_mode: None,
+                begins: None,
             },
         };
         talk::create(&chat.run_dir(), &about).map_err(|error| error.to_string())?;
         Ok(chat)
+    }
+
+    /// The same conversation, before its first message, as somebody else began it or otherwise.
+    pub fn changed(self, change: impl FnOnce(&mut Conversation)) -> Result<Self, String> {
+        let file = self.run_dir().join("conversation.json");
+        let about = fs::read(&file).map_err(|error| error.to_string())?;
+        let mut about = serde_json::from_slice(&about).map_err(|error| error.to_string())?;
+        change(&mut about);
+        let about = serde_json::to_string(&about).map_err(|error| error.to_string())?;
+        fs::write(file, about).map_err(|error| error.to_string())?;
+        Ok(self)
     }
 
     pub fn path(&self, name: &str) -> PathBuf {

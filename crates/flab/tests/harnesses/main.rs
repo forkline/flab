@@ -21,7 +21,7 @@ use flab_runner::Description;
 use flab_runner::harness::{CHOOSE_MODE, CHOOSE_MODEL, SAY_IF_WORKING, of_command};
 use serde_json::{Value, json};
 
-use bench::{Chat, Harness, StartMode};
+use bench::{Chat, FullAccess, Harness};
 use checks::{attempt, verdict};
 use engines::{ALL, FLAB};
 
@@ -158,7 +158,7 @@ const SCRIPTED: Harness = Harness {
     other_model: ("", ""),
     window: None,
     free_mode: "",
-    only_from_the_start: None,
+    full_access: None,
     shell: |_| Reply::Text(String::new()),
     subagent: |_, _| Reply::Text(String::new()),
     background: |_, _| Reply::Text(String::new()),
@@ -276,11 +276,12 @@ fn a_question_that_a_description_rules_out_is_noticed_also_without_an_answer() {
 #[test]
 fn a_mode_that_is_held_for_another_reason_is_noticed() {
     let another = Harness {
-        only_from_the_start: Some(StartMode {
+        full_access: Some(FullAccess {
             mode: "dance",
             refusal: "only on Sundays",
             begin: |_| {},
             begin_by_project: |_, _| {},
+            switch_off: |_| {},
         }),
         command: |dir| {
             let session = dir.join("session.json").display().to_string();

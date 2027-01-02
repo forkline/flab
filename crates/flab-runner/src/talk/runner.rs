@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use super::choices::Choices;
 use super::form;
 use super::pictures::{PICTURES, Picture, WithBytes, get as get_picture};
-use super::said::{self, Fork, Pen, Place, Prompt, What, keep_steps_out, prompt};
+use super::said::{self, BeginsIn, Fork, Pen, Place, Prompt, What, keep_steps_out, prompt};
 use super::same;
 use super::shows::Shows;
 use super::state::{Answer, Closing, Talk, stop_came_to};
@@ -1250,8 +1250,9 @@ impl<'a> Runner<'a> {
         let session = self.talk.session().map(str::to_owned);
         let had_mode = self.talk.mode().is_some() && !self.talk.takes_own_mode();
         let fork = self.talk.fork().cloned().filter(|_| session.is_none());
+        let may = self.talk.may_ask_nothing();
         let opened = {
-            let opening = engine.open(session.as_deref(), had_mode, fork.as_ref(), access);
+            let opening = engine.open(session.as_deref(), had_mode, may, fork.as_ref(), access);
             let mut opening = std::pin::pin!(opening);
             loop {
                 tokio::select! {
@@ -1307,9 +1308,9 @@ impl<'a> Runner<'a> {
     /// A resumed session can start in the mode of the engine's settings, so the conversation's
     /// is set again, also one that never asks: the person chose it for this conversation. If the
     /// engine doesn't take it, this says why: the conversation keeps its mode, and nothing goes out
-    /// in the other one until the person chooses. One that nobody chose and in which no message went
-    /// out isn't set: the engine begins in its own, and the message waits if the person read about
-    /// another one.
+    /// in the other one until the person chooses. Before the first message goes out, one that the
+    /// person began in the field gets its first mode here. Any other begins in the engine's own, and
+    /// the message waits if the person read about another one.
     async fn restore_mode(&mut self, session: &Session<'_>) -> acp::Result<Option<String>> {
         let takes_own = self.talk.takes_own_mode();
         if !takes_own
@@ -1331,6 +1332,10 @@ impl<'a> Runner<'a> {
                 return Ok(why);
             }
         }
+        // With another model it may have other modes, so then this waits until that is set.
+        if !self.needs_model(session) {
+            self.enter_first_mode(session).await?;
+        }
         let mode = session.mode();
         if mode.is_some() || (takes_own && self.talk.mode().is_some()) {
             self.record(Event::ModeSet {
@@ -1341,6 +1346,32 @@ impl<'a> Runner<'a> {
             .map_err(internal)?;
         }
         Ok(None)
+    }
+
+    /// The mode of a conversation that the person began in Flab's field without choosing one there:
+    /// the one that they chose last, or the usual one. If the engine doesn't take it, such as where
+    /// an organisation switches it off, the conversation begins in the engine's own, and nothing is
+    /// held for that. Says whether the engine was asked.
+    async fn enter_first_mode(&mut self, session: &Session<'_>) -> acp::Result<bool> {
+        let first = match self.talk.begins_in() {
+            Some(BeginsIn::Last { mode }) => {
+                session.modes().into_iter().find(|one| one.mode == *mode)
+            }
+            Some(BeginsIn::Usual {}) => session.usual_mode(),
+            None => None,
+        };
+        let first = first.filter(|one| !session.is_in(&one.mode) && self.talk.read_about(one));
+        let Some(first) = first else {
+            return Ok(false);
+        };
+        let set = session.set_mode(&first.mode).await;
+        if session.is_closed() {
+            return Err(closed());
+        }
+        if let Err(error) = set {
+            engine::report(&self.recorder, &error);
+        }
+        Ok(true)
     }
 
     /// Writes down what the session offers now, for a conversation that keeps this mode. One that was
@@ -1457,8 +1488,16 @@ impl<'a> Runner<'a> {
         }
         let lines = self.talk.lines();
         let before = session.mode();
-        let why = self.enter_both(session, mode).await?;
-        let is_in = mode.is_none_or(|mode| session.is_in(mode));
+        let mut why = self.enter_both(session, mode).await?;
+        // Somebody who wanted to be asked nothing loses nothing if a new conversation begins in the
+        // engine's own mode, so it doesn't wait for them.
+        let begins_without = self.talk.turn() == 0
+            && self.talk.may_ask_nothing()
+            && mode.is_some_and(|mode| !session.is_in(mode) && session.is_full_access(mode));
+        if why.is_some() && begins_without {
+            why = self.enter_both(session, None).await?;
+        }
+        let is_in = begins_without || mode.is_none_or(|mode| session.is_in(mode));
         let changed = needs_model && session.modes() != self.talk.modes();
         if (chosen.is_some() && is_in) || session.mode() != before || (why.is_none() && changed) {
             // A choice that the engine didn't take stays open, so nothing goes out without it.
@@ -1925,6 +1964,14 @@ impl<'a> Runner<'a> {
         }
         if self.talk.takes_own_mode() {
             session.keep_mode();
+            if self.enter_first_mode(session).await? {
+                self.record(Event::ModeSet {
+                    mode: session.mode(),
+                    modes: session.modes(),
+                    chosen: None,
+                })
+                .map_err(internal)?;
+            }
         }
         // OpenCode doesn't pass on the main agent's words if a message comes while it goes on by
         // itself. See `docs/experiments/0028-writing-while-agents-work.md`.
@@ -2212,6 +2259,7 @@ mod tests {
                 effort: None,
                 mode: None,
                 shown_mode: None,
+                begins: None,
             },
         };
         create(&dir, &about).unwrap();

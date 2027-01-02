@@ -27,13 +27,14 @@ use tokio::time::Instant;
 
 use adapter::{Adapter, Start, TRIED};
 pub use adapter::{
-    CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION, FORK, LIMIT, POINT, STEER, STEERED,
-    STOP_AGENT,
+    CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION, FORK, LIMIT, MAY_ASK_NOTHING, OWN_MODE,
+    POINT, STEER, STEERED, STOP_AGENT,
 };
 use claude::{Claude, LEFT};
 pub use claude::{NESTED, SET_FOR_IT};
 use lines::{Line, Lines};
 pub use mcp::Writing;
+pub use options::usual_modes;
 pub use program::{Said, ask_about_itself};
 pub use repository::{FILES as REPOSITORY_FILES, Kind, Starts, starts, starts_in};
 pub use tally::{file_of as tally_file, is_sum as is_tally};
@@ -113,7 +114,8 @@ pub async fn run(program: OsString, writing: Writing) -> anyhow::Result<bool> {
                 }
             }
         };
-        let broken = match event {
+        let has_ended = matches!(event, Event::Claude(None) | Event::Exited(_));
+        let mut broken = match event {
             Event::Client(None) => break None,
             Event::Client(Some(line)) => {
                 let outcome = adapter.client_line(&line);
@@ -165,6 +167,26 @@ pub async fn run(program: OsString, writing: Writing) -> anyhow::Result<bool> {
                 Some(format!("Claude Code didn't answer within {seconds} s"))
             }
         };
+        // As root, or in a version without this option, it ends at once. Then it starts in the mode
+        // that it takes by itself.
+        if has_ended
+            && let Some(start) = start.as_mut().filter(|start| start.may_ask_nothing)
+            && adapter.starts_as_ever()
+        {
+            let why = broken.take().unwrap_or_default();
+            eprintln!("flab claude-acp: {why}. It starts again, without {MAY_BYPASS}");
+            start.may_ask_nothing = false;
+            match spawn(&program, start) {
+                Ok(started) => {
+                    claude = Some(started);
+                    deadline = Instant::now() + HELLO;
+                }
+                Err(error) => {
+                    let program = program.to_string_lossy();
+                    broken = Some(format!("could not start {program}: {error}"));
+                }
+            }
+        }
         if broken.is_some() {
             break broken;
         }
@@ -215,6 +237,10 @@ pub async fn run(program: OsString, writing: Writing) -> anyhow::Result<bool> {
     Ok(broken.is_none())
 }
 
+/// With this, `claude` takes the mode that asks nothing when it is told to, and begins as without it.
+/// See `docs/experiments/0172-full-access-without-beginning-in-it.md`.
+const MAY_BYPASS: &str = "--allow-dangerously-skip-permissions";
+
 fn spawn(program: &OsStr, start: &Start) -> std::io::Result<Claude> {
     let id = if start.resume {
         "--resume"
@@ -243,6 +269,9 @@ fn spawn(program: &OsStr, start: &Start) -> std::io::Result<Claude> {
             args.extend(["--session-id", &start.session]);
         }
         None => args.extend([id, &start.session]),
+    }
+    if start.may_ask_nothing {
+        args.push(MAY_BYPASS);
     }
     Claude::start(program, &args, &start.folder)
 }

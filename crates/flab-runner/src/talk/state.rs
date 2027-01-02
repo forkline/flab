@@ -15,7 +15,9 @@ use super::form;
 use super::pictures::{
     MOST_BYTES_IN_A_CONVERSATION, MOST_IN_A_CONVERSATION, MOST_IN_A_MESSAGE, Picture, megabytes,
 };
-use super::said::{Card, Choice, Conversation, Fork, Place, SAID, Said, ShownMode, Tail, What};
+use super::said::{
+    BeginsIn, Card, Choice, Conversation, Fork, Place, SAID, Said, ShownMode, Tail, What,
+};
 use super::same::{Covers, Same};
 use super::shows::Shows;
 use super::started::{Started, Starts};
@@ -2234,6 +2236,36 @@ impl Talk {
         self.turn() == 0 && self.chosen_mode().is_none()
     }
 
+    /// Whether the person may choose the mode that asks nothing in it.
+    pub fn may_ask_nothing(&self) -> bool {
+        self.about.may_ask_nothing()
+    }
+
+    /// Where its first mode comes from, while it has none, if the person began it in Flab's field.
+    pub fn begins_in(&self) -> Option<&BeginsIn> {
+        let begins = self.about.engine.begins.as_ref();
+        begins.filter(|_| self.takes_own_mode())
+    }
+
+    /// Whether the field promised at least as little asking as this mode does, so that nobody gets
+    /// a freer one than they read about.
+    pub fn read_about(&self, mode: &Mode) -> bool {
+        let (now, shown) = (mode.asks.as_deref(), self.about.engine.shown_mode.as_ref());
+        match shown {
+            // The field then says that it is full access, if the engine has it.
+            None | Some(ShownMode::Unknown {}) => true,
+            Some(ShownMode::None {}) => now == Some("changes"),
+            Some(ShownMode::Mode {
+                mode: read, asks, ..
+            }) => match (asks.as_deref(), now) {
+                _ if *read == mode.mode && *asks == mode.asks => true,
+                (Some("never"), _) => true,
+                (Some("changes"), _) => false,
+                (_, now) => now == Some("changes"),
+            },
+        }
+    }
+
     /// Why the first message waits, if the session is in this mode and the person read something else
     /// before they sent it. Only a mode that they choose then lets it go, also if it is this one.
     /// `offered` are all modes of the session.
@@ -2253,6 +2285,10 @@ impl Talk {
                 "the engine has no modes now, and the field said “{read}”"
             ));
         };
+        // One that asks more than the person read takes nothing from them.
+        if self.begins_in().is_some() && self.read_about(now) {
+            return None;
+        }
         let asks = now.asks.as_deref();
         let field = match shown {
             ShownMode::Mode { mode, asks, .. } if (mode, asks) == (&now.mode, &now.asks) => {
@@ -2272,6 +2308,8 @@ impl Talk {
             Some("changes") => "asks before changes",
             Some("files") => "changes files without asking",
             Some("never") => "asks nothing",
+            Some("plan") => "plans and asks before changes",
+            Some("refuses") => "refuses what you didn't allow",
             _ => "doesn't say how much it asks",
         };
         let name = words(now.name.as_deref().unwrap_or(&now.mode));

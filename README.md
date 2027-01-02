@@ -75,7 +75,7 @@ No. Forkline makes Flab, and you can connect the two, but Flab runs factories it
 It stays in files on your computer. Flab listens only there and sends nothing home. Your engine talks to its model as it always did, and a connection that you add, such as GitHub, talks to that service.
 
 **So I run code that an agent wrote?**
-Yes, in a box. A tool gets a frame of its own, without your files and, in a recent Chromium, without the network. It says what it reads, and Flab asks you before it does something to a run. If it wants to run a command, you see that first, and a command that you allow can do what you can. The agents themselves are not in a box: they can do what OpenCode or Claude Code can do on your computer.
+Yes, in a box. A tool gets a frame of its own, without your files and, in a recent Chromium, without the network. It says what it reads, and Flab asks you before it does something to a run. If it wants to run a command, you see that first, and a command that you allow can do what you can. The agents themselves are not in a box: their commands run with all rights of your account, also outside the private copy. A new conversation with Claude Code begins with full access, so nobody asks you first. Choose “Ask” beside the field once, and Flab remembers it for the next ones ([more](docs/security.md#what-is-trusted)).
 
 **Why not stay in the terminal?**
 Do. `flab run`, `flab talk` and `flab answer` work there. The page is for the day when six agents work and one of them has been waiting for you since lunch.
