@@ -3,11 +3,12 @@
  * Where a person talks to an engine: below whichever tool shows the conversation, and outside its
  * frame. A tool can't reach any of this. See `docs/decisions/0057-the-field-is-flabs.md`.
  */
-import type { Conversation, Ref } from '@forkline/flab-tool'
+import type { Conversation, Ref, Sending } from '@forkline/flab-tool'
 import { onDestroy, tick, untrack } from 'svelte'
 import { on } from 'svelte/events'
 import { type FlabApi, Refusal } from '../api.ts'
 import { type KnownModels, ModelsOf, nameOfModel } from '../form/models.svelte.ts'
+import { handBack } from '../hands.ts'
 import Icon from '../Icon.svelte'
 import { exactly, quoted, untitled, visibly } from '../visibly.ts'
 import { type Watched, watched } from '../watched.svelte.ts'
@@ -25,6 +26,7 @@ import { mostCards, mostComments, newOne } from './drafts.svelte.ts'
 import EngineModel from './EngineModel.svelte'
 import { effortFor, nameOfLevel } from './effort.ts'
 import { canAddTo, canGoAside, noPicturesWith } from './engines.ts'
+import { createEnter } from './enter.svelte.ts'
 import FieldMenu from './FieldMenu.svelte'
 import Finder from './Finder.svelte'
 import { createFieldPictures } from './field-pictures.svelte.ts'
@@ -107,6 +109,11 @@ interface Props {
   onChange?: (() => void) | undefined
   /** Goes on in a second conversation beside this one. Says what went wrong. */
   onAside?: (() => Promise<string | undefined>) | undefined
+  /**
+   * This message is on its way, and the tool above shows it. `isThere`: Flab has it. `null`: it came back.
+   * Gives back whether the tool shows it, which only one of Flab surely does.
+   */
+  onSending(message: Sending | null, isThere?: boolean): boolean
   /** Goes to this entry of the conversation. */
   onGo?: ((at: number) => void) | undefined
   /** What the bar of the panel says of it, and offers. */
@@ -127,6 +134,7 @@ let {
   onChoose,
   onChange,
   onAside,
+  onSending,
   onGo,
   about = $bindable(),
   queue,
@@ -359,7 +367,7 @@ async function sendInMode(event: MouseEvent) {
   const button = event.currentTarget
   if (!(await change(pickedBoth || { mode: sendMode.mode }))) return
   // The button is gone, and a second “Enter” isn’t meant for what stands in the field.
-  sends.touch()
+  sendsLater()
   const at = document.activeElement
   if (at === button || at === document.body) focusField()
 }
@@ -518,7 +526,7 @@ function suggest(words: string) {
     return false
   }
   opened = true
-  sends.touch()
+  sendsLater()
   focusField()
   return true
 }
@@ -632,8 +640,26 @@ const fresh = $derived(making?.draft ?? newOne)
 const draftId = $derived(conversation?.id ?? fresh)
 const draft = $derived(drafts.of(draftId))
 const text = $derived(draft?.text ?? '')
+interface Outgoing {
+  id: string
+  text: string
+  along: Card[]
+  /** The ids of its pictures. */
+  shown: string[]
+  key: string
+  /** For the first message of a new one: what was chosen for it. */
+  begins?: { sign: string; files: string }
+  send(): Promise<Talked>
+}
+/** What was sent and not answered yet. */
+let outgoing = $state.raw<Outgoing>()
+let phase = $state<'writing' | 'sending' | 'unknown'>('writing')
+/** The tool above shows it, so nothing here has to say that it is on its way. */
+let isPale = $state(false)
+/** Nothing is said above the field yet, not even what is on its way. */
+const isNew = $derived(!conversation && !(phase === 'sending' && outgoing?.id === draftId))
 /** What to begin with, before the first conversation. */
-const offers = $derived(isFirst && text === '' && !services.workOn)
+const offers = $derived(isNew && isFirst && text === '' && !services.workOn)
 const cards = $derived(draft?.along ?? [])
 /** A message can be only pictures, or comments on something. A card alone asks for nothing. */
 const hasWords = $derived(
@@ -661,20 +687,6 @@ const unknown = $derived.by(() => {
   const known = talk?.commands
   return name !== undefined && known !== undefined && !known.includes(name) ? name : undefined
 })
-interface Outgoing {
-  id: string
-  text: string
-  along: Card[]
-  /** The ids of its pictures. */
-  shown: string[]
-  key: string
-  /** For the first message of a new one: what was chosen for it. */
-  begins?: { sign: string; files: string }
-  send(): Promise<Talked>
-}
-/** What was sent and not answered yet. */
-let outgoing = $state.raw<Outgoing>()
-let phase = $state<'writing' | 'sending' | 'unknown'>('writing')
 /** The key of a message that may have arrived, and that nobody sends again by itself, by draft. */
 let unsure = $state.raw<Record<string, string | undefined>>({})
 /**
@@ -827,8 +839,8 @@ const whereItIs = $derived.by(() => {
   if (isWorking) return inCopy.isOld ? ' as of an earlier turn' : ' before this turn'
   if (!inCopy.isNow) return ''
   if (inCopy.unsure) return ', and Flab can’t tell whether a branch has it'
-  // The engine can have branches of its own in the copy.
-  return inCopy.partly ? ', changed since the branch was made' : ', in no branch of your repository'
+  // The button for it is above the conversation. That none has it goes without saying.
+  return inCopy.partly ? ', changed since the branch was made' : ''
 })
 
 // Pressing something never does something else than what it said. See `steady.svelte.ts`.
@@ -883,6 +895,25 @@ const sendSign = $derived(
   ]),
 )
 const isFromTool = $derived(draft?.from !== undefined)
+const enter = createEnter({
+  draft: () => draftId,
+  // Only what it sends, and not where the button is.
+  does: () =>
+    JSON.stringify(
+      conversation
+        ? [pickedMode, sendSign]
+        : // What the page only got to know after it opened is no change, such as the engine's own mode.
+          [seenNow, addsSomething, [...wish.taken], services.workOn?.ref.id, cards.map(({ text }) => text)],
+    ),
+  question: () => instead,
+  isKnown: () => isKnown,
+  refuses: guard.refuses,
+})
+/** The words in the field aren't what the person wrote there last, or `Enter` was for something else. */
+function sendsLater() {
+  enter.given()
+  sends.touch()
+}
 const stopSign = $derived(
   // It is in the place of “Send” as soon as nothing is typed.
   JSON.stringify([conversation?.id, isWorking, isRunning, talk?.turn, waiting.length > 0, canSend]),
@@ -896,11 +927,15 @@ $effect(() => {
   sends.touch()
 })
 $effect(() => {
-  if (drafts.taken[draftId]) sends.touch()
+  if (drafts.taken[draftId]) sendsLater()
 })
 $effect(() => {
   // When the person changes the text, it is theirs, and nothing has to wait.
-  if (isFromTool) sends.touch()
+  if (isFromTool) sendsLater()
+})
+$effect(() => {
+  // What one writes after it counts, and not what was there before.
+  if (guard.fromTool) enter.given()
 })
 $effect(() => {
   void stopSign
@@ -1106,9 +1141,67 @@ const reasonFor = (result: Exclude<Talked, { result: 'done' }>) =>
 /** How the latest press wanted it. It can go later, when its pictures are there. */
 let letsWait = false
 
+/**
+ * What the person sent while the message before it was still on its way, or while Flab was still
+ * looking at the folder. It goes by itself then, if it is still what the field holds, and for the same
+ * conversation. `seen` is what was chosen below the field, which must not be something else by then.
+ */
+let next = $state.raw<{ id: string; text: string; waits: boolean; seen?: string }>()
+const goesNext = $derived(next !== undefined && next.id === draftId && next.text === text)
+$effect(() => {
+  if (!next || phase === 'sending') return
+  // The one before didn't get there, or the words are for something else by now.
+  if (phase === 'unknown' || (!goesNext && !outgoing)) {
+    next = undefined
+    return
+  }
+  if (!goesNext || isBusy) return
+  const { waits, seen } = next
+  const place = seen !== undefined && !wish.problem ? wish.place(product) : undefined
+  if (seen !== undefined && !place && isLooking) return
+  untrack(() => {
+    next = undefined
+    if (instead || !canSend) return
+    if (place && (seenNow !== seen || addsSomething))
+      return report(fresh, 'Look at where it works, below the field, and send it again.')
+    letsWait = waits
+    if (!pictures.keeps()) go()
+  })
+})
+
+/** Nothing is wrong with where it works. Flab only doesn't know it yet. */
+const isLooking = $derived(
+  !inFlab &&
+    wish.type(product) === 'copy' &&
+    !wish.problem &&
+    wish.gone === undefined &&
+    !wish.place(product),
+)
+/** What the field and the line below it say before Flab has looked. */
+const seenNow = $derived(
+  JSON.stringify([product, wish.type(product), engine, wish.model, wish.effort, wish.mode]),
+)
+/** Something goes along or starts that nobody could see before. */
+const addsSomething = $derived.by(() => {
+  const where = wish.at(product)
+  return Boolean(where && (where.included.length > 0 || where.starts?.length || where.prepare))
+})
+
+/** `Enter` didn't count for these words, and the line below the field says so. */
+let missed = $state.raw<{ id: string; text: string }>()
+const hasMissed = $derived(missed !== undefined && missed.id === draftId && missed.text === text)
+
 /** With `Ctrl+Enter` or the line below the field, it waits until the turn is over. */
 function send(event: Event, waits = false) {
-  if (phase === 'sending' || adding || isAnswering || !sends.allows(event)) return
+  if (adding || isAnswering) return
+  if (!enter.counts(event) && !sends.allows(event)) {
+    if (event.type === 'keydown' && enter.isTooNew(event)) missed = { id: draftId, text }
+    return
+  }
+  if (phase === 'sending') {
+    if (canSend && !instead) next = { id: draftId, text, waits }
+    return
+  }
   // The one that nobody answered comes first.
   if (phase === 'unknown' && outgoing && isStill(outgoing) && !changedSince(outgoing))
     return void deliver()
@@ -1150,6 +1243,10 @@ function go() {
     return void deliver()
   }
   const place = wish.place(product)
+  if (!place && isLooking) {
+    next = { id: fresh, text, waits: letsWait, seen: seenNow }
+    return
+  }
   if (!place) {
     report(
       fresh,
@@ -1256,7 +1353,7 @@ async function hadArrived(mine: Outgoing, there: string) {
   outgoing = undefined
   phase = 'writing'
   if (drafts.of(mine.id)?.key === mine.key) drafts.renew(mine.id)
-  sends.touch()
+  sendsLater()
   const engine = [one?.engine, one?.model].filter(Boolean).join(', ')
   const where = one?.place && placeIn(one).replace(/^I/, 'i')
   const says = one
@@ -1288,13 +1385,30 @@ async function deliver() {
   phase = 'sending'
   unsure = { ...unsure, [mine.id]: undefined }
   report(mine.id)
+  const stood = box?.getBoundingClientRect().top
+  const shown: Sending = {
+    conversation: mine.begins ? null : mine.id,
+    at: new Date().toISOString(),
+    text: mine.text,
+    along: mine.along.map(({ title, comment }) => ({ title, ...(comment && { comment }) })),
+    pictures: pictures.kept.map(({ id, mime, bytes, width, height, name, small }) => ({
+      ...{ id, mime, bytes, width, height },
+      ...(name && { name }),
+      ...(small && { small }),
+    })),
+  }
+  // It leaves the field and stands above it in the same step. See `docs/decisions/0057-the-field-is-flabs.md`.
+  drafts.goes(mine.id)
+  isPale = onSending(shown)
+  if (mine.begins) void tick().then(() => stood !== undefined && comeDown(stood))
   const result = await mine.send()
   if (outgoing !== mine) return
   if (result.result === 'done') {
     outgoing = undefined
     phase = 'writing'
     services.pictures.sent(mine.shown)
-    drafts.sent(mine.id, mine.text, mine.along, mine.shown)
+    drafts.arrived(mine.id)
+    onSending({ ...shown, conversation: result.conversation.ref.id }, true)
     if (!mine.begins) {
       if (conversation?.id !== mine.id) return
       written = result.conversation
@@ -1314,6 +1428,8 @@ async function deliver() {
     // The next conversation begins with the default again, as after “My folder”.
     if (inFlab) wish.chosen = undefined
     if (!making) services.notesSent()
+    // What was sent after it goes with it, unless the person went somewhere else meanwhile.
+    if (next?.id === mine.id) next = conversation ? undefined : { ...next, id: made.id }
     // Unless the person went somewhere else meanwhile.
     const goes = !conversation
     const hadKeyboard = goes && root?.contains(document.activeElement)
@@ -1323,7 +1439,7 @@ async function deliver() {
     if (conversation?.id === made.id) {
       written = result.conversation
       // Words that changed under somebody's fingers aren't sent by the next `Enter`.
-      if (!goes && left) sends.touch()
+      if (!goes && left) sendsLater()
     }
     const said = left && notPutBack(left)
     if (said) report(made.id, said)
@@ -1332,6 +1448,11 @@ async function deliver() {
     if (goes && wasAt !== undefined) comeDown(wasAt)
     return
   }
+  onSending(null)
+  next = undefined
+  const left = drafts.returns(mine.id)
+  const unplaced = left && notPutBack(left)
+  sendsLater()
   if (mine.begins && result.result === 'refused' && result.conversation)
     return hadArrived(mine, result.conversation)
   phase = result.result === 'unknown' ? 'unknown' : 'writing'
@@ -1341,7 +1462,7 @@ async function deliver() {
     mine.id,
     isAboutPictures
       ? 'Not sent: Flab doesn’t have every picture of it any more. Above the field it says which.'
-      : reasonFor(result),
+      : [reasonFor(result), unplaced].filter(Boolean).join(' '),
   )
   if (phase === 'unknown') return
   outgoing = undefined
@@ -1600,6 +1721,23 @@ function goOn(from: string) {
 const focusQuestion = (request: string) =>
   document.getElementById(`${id}-${request}-title`)?.focus()
 
+/** The keyboard comes here from what closes beside it, unless keys are for a question or a tool. */
+const takesHands = $derived(
+  open.length === 0 && !asksBelowTool && !previewAsks && !guard.fromTool,
+)
+/** The person opened this one from the list, and Flab hasn’t read it yet. */
+let opening = $state<string>()
+const hearsOpened = (element: HTMLElement) =>
+  on(element, 'flab:opened' as 'change', () => {
+    opening = conversation?.id
+  })
+$effect(() => {
+  if (!opening || (opening === conversation?.id && !talk)) return
+  const isHere = opening === conversation?.id
+  opening = undefined
+  if (isHere && asking && !text.trim() && document.activeElement === field) focusQuestion(asking.id)
+})
+
 // Each question is shown from its start.
 $effect(() => {
   void (asking && keyOf(asking.id))
@@ -1635,8 +1773,15 @@ const isStopping = $derived(
     (isRunning || waiting.length === 0),
 )
 
+/** In this tab, also after a reload: who stops something and looks at it goes on from there. */
+const keptEnd = 'flab stopped'
 /** The turn that the person ended from here, as long as nothing came after it. */
-let ended = $state.raw<{ id: string; turn: number }>()
+let ended = $state.raw<{ id: string; turn: number } | undefined>(
+  JSON.parse(sessionStorage.getItem(keptEnd) ?? 'null') ?? undefined,
+)
+$effect(() => {
+  if (ended) sessionStorage.setItem(keptEnd, JSON.stringify(ended))
+})
 const canCarryOn = $derived(
   ended?.id === conversation?.id &&
     ended?.turn === talk?.turn &&
@@ -1652,6 +1797,7 @@ const canCarryOn = $derived(
 function carryOn(event: MouseEvent) {
   // It waits with “Stop”, which begins anew when the turn is over, and so when this appears.
   if (!canCarryOn || isBusy || !isKnown || !stops.allows(event)) return
+  handBack()
   drafts.write(draftId, 'Go on')
   letsWait = false
   go()
@@ -1665,6 +1811,8 @@ async function stop(event: MouseEvent, andSend: boolean) {
   const hadCards = waiting.some(({ along }) => along?.length)
   stopping = { id, turn }
   report(id)
+  // Who stops it says something else next.
+  handBack(event.currentTarget as HTMLElement)
   const result = await talks.stop(id, turn, andSend)
   if (result.result === 'done') {
     if (!andSend) ended = { id, turn }
@@ -1694,7 +1842,7 @@ function putBack(id: string, messages: Omit<TakenBack, 'id'>[]) {
   )
   if (conversation?.id !== id) return note
   // A second Enter on “Stop” would send it.
-  sends.touch()
+  sendsLater()
   focusField()
   return note
 }
@@ -1808,18 +1956,21 @@ $effect(() => {
 <section
   class={[
     'strip',
-    !conversation && !making && 'new',
-    !conversation && !making && (isAlone || isFirst) && 'middle',
+    isNew && !making && 'new',
+    isNew && !making && (isAlone || isFirst) && 'middle',
     open.length > 0 && 'asking',
     isBrief && 'brief',
   ]}
   bind:this={root}
   style:--below="{belowHeight - (offers ? offerHeight : 0)}px"
   aria-label="Write to the engine"
+  data-goes-on={takesHands || undefined}
+  data-types-on={(takesHands && !queue) || undefined}
   onpointerdowncapture={guard.pointed}
   onkeydowncapture={guard.keyboard.touch}
   onfocusin={guard.cameIn}
   {@attach guard.listen}
+  {@attach hearsOpened}
   {@attach hearsLook}
   {@attach hearsSetUp}
   {@attach hearsMenu}
@@ -1843,13 +1994,15 @@ $effect(() => {
     <p
       class={[
         conversation && !isGone && 'status',
-        (isGone || !conversation || (talk && !isSending && !isStopping && !talk.unread && ((!help && saysNothing(talk)) || (talk.held && waiting.length > 0 && !talk.lost)))) &&
+        (isGone || (!conversation && (isNew || isPale)) || (isSending && isPale) || (talk && !isSending && !isStopping && !talk.unread && ((!help && saysNothing(talk)) || (talk.held && waiting.length > 0 && !talk.lost)))) &&
           'words',
         isWorking && 'goes-on',
       ]}
       role="status"
     >
-      {#if isGone || !conversation}
+      {#if !conversation && !isNew}
+        <span aria-hidden="true">Sending…</span>
+      {:else if isGone || !conversation}
         Write to the engine
       {:else if talk}
         {#if isSending}
@@ -1900,7 +2053,7 @@ $effect(() => {
         </div>
       {:else if !conversation && making}
         <!-- What there is to say before it is in the place of the messages. -->
-      {:else if !conversation}
+      {:else if isNew}
         <NewAbout
           id="{id}-new"
           {wish}
@@ -1926,7 +2079,7 @@ $effect(() => {
           workOn={services.workOn}
           onDropWorkOn={() => services.dropWorkOn()}
         />
-      {:else}
+      {:else if conversation}
         {#if talk?.unprepared && talk.product}
           {#key conversation.id}
             <PrepareCard
@@ -2083,18 +2236,6 @@ $effect(() => {
                 {/if}
               {/if}
             </p>
-            {#if inCopy.isNow}
-              <button
-                aria-disabled={!asks.ready}
-                onclick={(event) => {
-                  if (!asks.allows(event)) return
-                  madeNow = ''
-                  commitsFor = which
-                }}
-              >
-                Commit…
-              </button>
-            {/if}
           </div>
         {:else if talk && onChange && open.length === 0 && (!copied || counts[copied]?.sign === countSign)}
           {#key talk.ref.id}<ChangedHere {api} {talk} {isWorking} {onChange} />{/key}
@@ -2178,6 +2319,7 @@ $effect(() => {
             refuses={guard.refuses}
             onRemove={remove}
             {onGo}
+            onPage={(page) => services.showOnPage(page)}
           />
           <PicturesAlong {pictures} {removes} refuses={guard.refuses} />
         </div>
@@ -2196,6 +2338,7 @@ $effect(() => {
           }}
           oninput={(event) => {
             opened = true
+            if (!guard.fromTool) enter.wrote()
             drafts.write(draftId, event.currentTarget.value)
             menu?.typed(event)
             if (phase === 'writing') report(draftId)
@@ -2354,12 +2497,20 @@ $effect(() => {
         id="{id}-hint"
         class={[
           'hint',
-          !(phase === 'sending' && !isSending) && !isAnswering && !(!conversation && !isShown && !unshown) && !pictures.waits && 'words',
+          !isAnswering && !(!conversation && !isShown && !unshown) && !pictures.waits && 'words',
         ]}
         hidden={talk?.closing !== undefined}
       >
-        {#if isAnswering || (phase === 'sending' && !isSending)}
+        {#if isAnswering}
           Sending…
+        {:else if hasMissed && !isNew && instead}
+          A question came just now, and takes these words as its answer. Press Enter again for that.
+        {:else if hasMissed}
+          What goes with it changed just now. Press Enter again to send it.
+        {:else if goesNext && phase === 'sending'}
+          It goes as soon as Flab has the one before it.
+        {:else if goesNext}
+          It goes as soon as Flab has looked at the folder.
         {:else if pictures.waits}
           It goes when the pictures are there.
         {:else if !conversation && !isShown && !unshown}
@@ -2809,7 +2960,7 @@ $effect(() => {
     gap: 6px;
     min-width: 0;
     padding: 8px 8px 7px 14px;
-    border: 1.5px solid var(--flab-text-quiet);
+    border: 1.5px solid color-mix(in srgb, var(--flab-text-quiet) 72%, var(--flab-panel));
     border-radius: min(16px, calc(var(--flab-shape-item) * 1.35));
     background: var(--flab-panel);
   }

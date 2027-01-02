@@ -219,9 +219,16 @@ test('what can’t be shown is said to be hidden', () => {
 test('the lasting answer says in a few words what it covers', () => {
   const request = { toolCall: { kind: 'execute', rawInput: { command: 'cargo test -p a' } } }
   const allows = { short: 'cargo test', rule: 'Commands that begin with cargo test' }
-  expect(askedOf(request, 'command', undefined, allows).always).toEqual({
+  expect(askedOf(request, 'commands', undefined, allows).always).toEqual({
     button: 'Allow cargo test here',
     means: allows.rule,
+  })
+  // Only the command that stands there needs no sentence above the answers.
+  const exact = { short: 'this command', rule: 'Exactly this command' }
+  expect(askedOf(request, 'command', undefined, exact).always).toEqual({
+    button: 'Allow this command here',
+    means: exact.rule,
+    isPlain: true,
   })
   const long = { short: 'x'.repeat(200), rule: 'All of it' }
   expect(askedOf(request, 'command', undefined, long).always?.button.length).toBeLessThan(60)

@@ -5,6 +5,7 @@ import type { FilePanel, EditPlan as Plan, ToolChange, WorkspaceEdit, WorkspaceF
 import { inWords } from './arranged.ts'
 import type { Tool } from './board.svelte.ts'
 import EditPlan from './EditPlan.svelte'
+import { modal } from './hands.ts'
 import { when } from './shared.ts'
 import { visibly } from './visibly.ts'
 import { isFlabs, type Workspace } from './workspaces.ts'
@@ -144,7 +145,7 @@ untrack(() => {
 })
 
 function show(element: HTMLDialogElement) {
-  element.showModal()
+  return modal(element)
 }
 
 const title = $derived.by(() => {

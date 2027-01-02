@@ -2,91 +2,27 @@
  * The page of a server on this computer opens beside the conversation, after a press and never
  * without one. It isn't trusted: see `docs/decisions/0111`. The servers here belong to the tests.
  */
-import { createServer, type IncomingMessage, type RequestListener } from 'node:http'
-import type { AddressInfo } from 'node:net'
-import type { Frame, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { command, slot, tool } from '../flab.ts'
-import { type Bench, test as base, expect } from './base.ts'
+import { type Bench, expect } from './base.ts'
 import { change, talk as changes, fill } from './changing.ts'
+import {
+  frameOf,
+  html,
+  inside,
+  link,
+  pageAt,
+  printed,
+  prints,
+  shop,
+  shows,
+  test,
+} from './serving.ts'
 import { ended, field, openTalk, ran, write as send, strip, talk } from './talking.ts'
 
-interface Served {
-  port: number
-  address: string
-  asked: IncomingMessage[]
-  stop(): void
-}
-
-const test = base.extend<{ serve(answer: RequestListener): Promise<Served> }>({
-  // biome-ignore lint/correctness/noEmptyPattern: Playwright reads what a fixture needs from it.
-  serve: async ({}, use) => {
-    const servers: ReturnType<typeof createServer>[] = []
-    await use(async (answer) => {
-      const asked: IncomingMessage[] = []
-      const server = createServer((request, response) => {
-        asked.push(request)
-        answer(request, response)
-      })
-      servers.push(server)
-      await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
-      const { port } = server.address() as AddressInfo
-      const stop = () => {
-        server.close()
-        server.closeAllConnections()
-      }
-      return { port, address: `http://localhost:${port}/`, asked, stop }
-    })
-    for (const server of servers) {
-      server.closeAllConnections()
-      await new Promise((done) => server.close(done))
-    }
-  },
-})
 test.skip(({ browserName }) => browserName === 'webkit', 'The window of the app opens the browser')
 
 const guardsItself = (page: Page) => page.context().browser()?.browserType().name() !== 'firefox'
-
-const html =
-  (body: string, headers: Record<string, string> = {}): RequestListener =>
-  (_, response) => {
-    response.writeHead(200, { 'Content-Type': 'text/html', ...headers })
-    response.end(`<!doctype html><title>Shop</title>${body}`)
-  }
-const shop = html('<h1>The shop</h1><input aria-label="Search">')
-
-const pageAt = (page: Page, { port }: { port: number }) =>
-  page.getByRole('region', { name: `The page at localhost:${port}`, exact: true })
-
-/** What the server sent, in its frame within the holder. */
-const inside = (page: Page, served: Served) =>
-  pageAt(page, served).frameLocator('iframe').frameLocator('iframe')
-
-async function frameOf(page: Page, { port }: Served): Promise<Frame> {
-  const find = () => page.frames().find((frame) => frame.url().includes(`localhost:${port}/`))
-  await expect.poll(() => find() !== undefined).toBe(true)
-  return find() as Frame
-}
-
-/** A conversation in which a command printed these addresses, and they are seen. */
-async function printed(page: Page, bench: Bench, addresses: string[]) {
-  await bench.serve()
-  await openTalk(page, bench)
-  await send(page, 'Start the server')
-  const line = talk(page).locator('article.tool')
-  await line.locator('summary').click()
-  await expect(line.locator('pre:not(.exact)').getByRole('link')).toHaveText(addresses)
-}
-const prints = (addresses: string[]) => ({
-  talk: [[ran('1', 'npm run dev', `${addresses.join('\n')}\n`), { say: 'Started.' }]],
-})
-const link = (page: Page, address: string) =>
-  talk(page).locator('pre:not(.exact)').getByRole('link', { name: address, exact: true })
-
-async function shows(page: Page, bench: Bench, served: Served) {
-  await printed(page, bench, [served.address])
-  await link(page, served.address).click()
-  await expect(pageAt(page, served)).toBeVisible()
-}
 
 test('a press shows the page beside the conversation, with its address', async ({
   page,

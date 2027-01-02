@@ -11,6 +11,11 @@ import Icon from './Icon.svelte'
 import { widths } from './local-page.ts'
 import { guardsKeyboard } from './offline.ts'
 import Panel from './Panel.svelte'
+import { type Comments, scriptKey } from './point/marks.ts'
+import PointSheet from './point/PointSheet.svelte'
+import pageHelper from './point/page-helper.js?raw'
+import { PageSays } from './point/page-says.svelte.ts'
+import { type Box, type OnPage, type Part, type Spot, textOf, titleOf } from './point/spot.ts'
 import { openWindow } from './press.ts'
 import { guardAgainst } from './preview-keyboard.ts'
 import { mayStop, pressedIn } from './talk/keyboard.ts'
@@ -20,13 +25,29 @@ interface Props {
   address: string
   api: FlabApi
   flows: boolean
+  /** Of the conversation that it is beside. */
+  comments: Comments | undefined
+  /** The place that somebody wants to see again. */
+  mark: OnPage | undefined
+  onMarked(): void
   onSettled(): void
   /** It took the keyboard again and again. */
   onGreedy(): void
   onClose(): void
 }
 
-const { id, address, api, flows, onSettled, onGreedy, onClose }: Props = $props()
+const {
+  id,
+  address,
+  api,
+  flows,
+  comments,
+  mark,
+  onMarked,
+  onSettled,
+  onGreedy,
+  onClose,
+}: Props = $props()
 
 const server = $derived(new URL(address).host)
 /** What is in the place of the page. */
@@ -38,6 +59,8 @@ let moved = $state(false)
 let width = $state<keyof typeof widths>()
 const room = $state({ width: 0, height: 0 })
 let tries = 0
+/** The frame with the page, and how often a page was loaded in it. */
+let shownIn = $state.raw<{ frame: HTMLIFrameElement; loads: number }>()
 
 const words = $derived.by((): { text: string; again?: string } => {
   if (typeof instead === 'object') return { text: instead.failed, again: 'Try again' }
@@ -68,7 +91,7 @@ const words = $derived.by((): { text: string; again?: string } => {
 
 async function load() {
   const mine = ++tries
-  ;[holder, instead, moved] = [undefined, undefined, false]
+  clear()
   try {
     const answer = await api.localPage?.(address)
     if (mine !== tries || !answer) return
@@ -79,8 +102,13 @@ async function load() {
   }
 }
 
+function clear() {
+  ;[holder, instead, moved, shownIn, isPointing] = [undefined, undefined, false, undefined, false]
+}
+
 function stop(why: Instead) {
-  ;[holder, instead] = [undefined, why]
+  clear()
+  instead = why
 }
 
 /** Puts the page into its holder, once this listens for what the holder's policy stops. */
@@ -95,6 +123,7 @@ function hold(frame: HTMLIFrameElement) {
     inner.addEventListener('load', () => {
       loads++
       moved = loads > 1
+      shownIn = { frame: inner, loads }
     })
     inner.src = shown
   }
@@ -139,6 +168,84 @@ const size = $derived(
 )
 const look = (which: keyof typeof widths) => (width = width === which ? undefined : which)
 const openOutside = () => openWindow(address)
+
+// Pointing at a part of it
+
+let isPointing = $state(false)
+let pointButton = $state<HTMLElement>()
+/** As it is on the screen, so smaller than the page believes. */
+const inSight = $derived({
+  width: width ? widths[width] * scale : room.width,
+  height: room.height,
+})
+const view = $derived([inSight.width / scale, inSight.height / scale] as const)
+
+/** What the page says, as long as somebody wants to know. */
+let says = $state.raw<PageSays>()
+const wantsToKnow = $derived(isPointing || mark !== undefined)
+$effect(() => {
+  const page = shownIn?.frame.contentWindow
+  const at = shownIn?.frame.dataset.address
+  if (!wantsToKnow || !page || !at) return
+  const asked = new PageSays(page, new URL(at).origin, () => view)
+  says = asked
+  return () => {
+    asked.close()
+    says = undefined
+  }
+})
+
+function leavePointing() {
+  isPointing = false
+  pointButton?.focus({ preventScroll: true })
+}
+
+// With the message, what was pointed at is gone, and the page is there to be used again.
+let waited = 0
+$effect(() => {
+  const now = comments?.waiting.length ?? 0
+  if (now === 0 && waited > 0) isPointing = false
+  waited = now
+})
+
+async function comment(key: string, words: string, box: Box, part: Part | undefined) {
+  const spot: Spot = { address, moved, view, box, part }
+  const on: OnPage = { address, view, width, box, selector: part?.selector }
+  return comments?.add({ key, comment: words, title: titleOf(spot), text: textOf(spot) }, on)
+}
+
+const hasAsked = $derived(comments?.waiting.some(({ key }) => key === scriptKey))
+const askForScript = async () =>
+  comments?.add({
+    key: scriptKey,
+    title: 'The script that names an element',
+    text: pageHelper,
+    comment:
+      'Add this script to the page, for development only. It tells Flab which element I point at.',
+  })
+
+/** Where the place is now. */
+let marked = $state.raw<Box>()
+$effect(() => {
+  const { frame } = shownIn ?? {}
+  if (!mark || !frame || room.width === 0) return
+  const wanted = mark
+  if (width !== wanted.width) width = wanted.width
+  let isOver = false
+  void (async () => {
+    await says?.known
+    const part = wanted.selector ? await says?.find(wanted.selector) : undefined
+    if (isOver) return
+    marked = part?.box ?? wanted.box
+    onMarked()
+  })()
+  return () => (isOver = true)
+})
+$effect(() => {
+  if (!marked) return
+  const gone = setTimeout(() => (marked = undefined), 2_500)
+  return () => clearTimeout(gone)
+})
 </script>
 
 <Panel
@@ -151,6 +258,18 @@ const openOutside = () => openWindow(address)
 >
   {#snippet buttons()}
     <div class="menu">
+      {#if comments}
+        <button
+          class="point"
+          title="Point at a part of the page, and write what should change there"
+          aria-pressed={isPointing}
+          aria-disabled={shownIn === undefined}
+          bind:this={pointButton}
+          onclick={() => {
+            if (shownIn) isPointing = !isPointing
+          }}>Point</button
+        >
+      {/if}
       <button aria-label="Load it again" title="Load it again" onclick={load}>
         <Icon path="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5" />
       </button>
@@ -188,7 +307,7 @@ const openOutside = () => openWindow(address)
     bind:clientHeight={room.height}
   >
     {#if holder !== undefined}
-      <div class="sheet" style={size}>
+      <div class="sheet" style={size} inert={isPointing}>
         <Framed
           src="/local-page/{holder}"
           title="The page at {server}"
@@ -196,6 +315,27 @@ const openOutside = () => openWindow(address)
           style="width: 100%; height: 100%"
         />
       </div>
+    {/if}
+    {#if isPointing && comments}
+      <PointSheet
+        left={(room.width - inSight.width) / 2}
+        {...inSight}
+        {scale}
+        {says}
+        waiting={comments.waiting}
+        onAdd={comment}
+        onHelp={hasAsked ? undefined : askForScript}
+        onLeave={leavePointing}
+      />
+    {:else if marked}
+      {const [x, y, wide, high] = $derived(marked)}
+      <div
+        class={['mark', wide + high === 0 && 'round']}
+        style:left="{(room.width - inSight.width) / 2 + x * scale}px"
+        style:top="{y * scale}px"
+        style:width="{wide * scale}px"
+        style:height="{high * scale}px"
+      ></div>
     {/if}
     <!-- Always there, so that a screen reader says it when it appears. -->
     <div class={['instead', instead === undefined && 'soon']} role="status">
@@ -238,6 +378,13 @@ const openOutside = () => openWindow(address)
     color: var(--flab-selected-text);
   }
 
+  .menu .point {
+    width: auto;
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
   .close {
     width: 44px;
     min-height: 44px;
@@ -252,6 +399,10 @@ const openOutside = () => openWindow(address)
     .menu button {
       width: 40px;
       min-height: 44px;
+    }
+
+    .menu .point {
+      width: auto;
     }
   }
 
@@ -273,6 +424,22 @@ const openOutside = () => openWindow(address)
     flex: none;
     background: #fff;
     transform-origin: top center;
+  }
+
+  .mark {
+    position: absolute;
+    box-sizing: border-box;
+    border: 2px solid var(--flab-accent-fill);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--flab-accent-fill) 14%, transparent);
+    pointer-events: none;
+  }
+
+  .mark.round {
+    min-width: 28px;
+    min-height: 28px;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
   }
 
   .instead {

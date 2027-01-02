@@ -31,8 +31,8 @@ test('the list is at the left, and what you open has one place at the right', as
 }) => {
   const bench = await create({ talk: [[{ say: 'Yes.' }]] })
   await work(page, bench, 1440)
-  // The bar is the narrow one here, and only here.
-  await expect.poll(async () => (await nav(page).boundingBox())?.width).toBeLessThan(100)
+  const bar = (await nav(page).boundingBox())?.width ?? 0
+  expect(bar).toBeLessThan(100)
   const [first, talking] = [await box(page, 'Conversations'), await box(page, 'Conversation')]
   expect(first.right).toBeLessThanOrEqual(talking.left)
   expect(talking.right).toBeGreaterThan(1400)
@@ -66,7 +66,8 @@ test('the list is at the left, and what you open has one place at the right', as
 
   await command(page, 'Go to Today')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Today')
-  await expect.poll(async () => (await nav(page).boundingBox())?.width).toBeGreaterThan(150)
+  // The bar is as wide in every workspace, so nothing jumps on the way.
+  expect((await nav(page).boundingBox())?.width).toBe(bar)
 })
 
 test('in a narrow window the list gives way, and comes back', async ({ page, create }) => {

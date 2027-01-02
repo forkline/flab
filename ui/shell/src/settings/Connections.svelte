@@ -19,6 +19,7 @@ import { Editor } from '../editor.svelte.ts'
 import More from '../form/More.svelte'
 import Row, { type Tone } from '../form/Row.svelte'
 import Told from '../form/Told.svelte'
+import { modal } from '../hands.ts'
 import Icon from '../Icon.svelte'
 import ProblemList from '../ProblemList.svelte'
 import { when } from '../shared.ts'
@@ -606,7 +607,7 @@ const title = $derived.by(() => {
   />
 {/if}
 {#if going}
-  <dialog {@attach (element: HTMLDialogElement) => element.showModal()} aria-labelledby="going" closedby="any" onclose={() => (going = undefined)}>
+  <dialog {@attach modal} aria-labelledby="going" closedby="any" onclose={() => (going = undefined)}>
     <h2 id="going" class="panel-title">Remove the connection “{visibly(going.title)}”?</h2>
     <p>It is only on this computer, so it can’t be brought back. Nothing changes in the tracker.</p>
     <div class="buttons">

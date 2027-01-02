@@ -994,14 +994,14 @@ for (const [width, height] of [
 
 test('a command that fits keeps no place for a line about scrolling', async ({ page, create }) => {
   await page.setViewportSize({ width: 390, height: 640 })
-  const command = 'pnpm test receipts --reporter=dot && git diff --stat'
+  const command = 'pnpm test receipts --reporter=dot && git diff --stat\ngit status\ngit log'
   const bench = await create({ talk: [[asks(command, 'packages/shop'), 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
   await letItAsk(page)
   // Too little room while the question comes, as for a moment on a phone, before the conversation
   // has the whole screen.
-  await resize(page, { width: 390, height: 380 })
+  await resize(page, { width: 390, height: 360 })
   await write(page, 'Run it')
   await asked(bench)
   const card = strip(page).getByRole('article')
@@ -1011,7 +1011,7 @@ test('a command that fits keeps no place for a line about scrolling', async ({ p
   const once = card.getByRole('button', { name: 'Allow once' })
   await expect(once).not.toHaveAttribute('aria-disabled', 'true')
   // Then the keyboard opens.
-  await resize(page, { width: 390, height: 420 })
+  await resize(page, { width: 390, height: 380 })
   for (const part of ['h3', '.part:nth-of-type(1) pre', '.part:nth-of-type(2) pre']) {
     const { seen, all } = await inSight(card, part)
     expect(seen, part).toBeGreaterThanOrEqual(all - 1)
@@ -1054,12 +1054,12 @@ test('the line about scrolling doesn’t keep the end of a command that fits out
   create,
 }) => {
   await page.setViewportSize({ width: 390, height: 640 })
-  const command = 'pnpm test receipts --reporter=dot && git diff --stat'
+  const command = 'pnpm test receipts --reporter=dot && git diff --stat\ngit status\ngit log'
   const bench = await create({ talk: [[asks(command, 'packages/shop'), 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
   await letItAsk(page)
-  await resize(page, { width: 390, height: 380 })
+  await resize(page, { width: 390, height: 360 })
   await write(page, 'Run it')
   await asked(bench)
   const card = strip(page).getByRole('article')
@@ -1070,7 +1070,7 @@ test('the line about scrolling doesn’t keep the end of a command that fits out
   // So that the window changes only once there is something to compare it with.
   await page.waitForTimeout(100)
   // Room for all of the command, and not for the line too.
-  await resize(page, { width: 390, height: 420 })
+  await resize(page, { width: 390, height: 380 })
   await expect(once).not.toHaveAttribute('aria-disabled', 'true')
   await expect(card).not.toContainText('Scroll to its end')
   for (const part of ['h3', '.part:nth-of-type(1) pre', '.part:nth-of-type(2) pre']) {
@@ -1100,13 +1100,13 @@ test('a command that is a little too long still has to be scrolled to its end', 
   await bench.serve()
   await openTalk(page, bench)
   await letItAsk(page)
-  await resize(page, { width: 390, height: 380 })
+  await resize(page, { width: 390, height: 360 })
   await write(page, 'Run it')
   await asked(bench)
   const card = strip(page).getByRole('article')
   const once = card.getByRole('button', { name: 'Allow once' })
   await expect(card).toContainText('Scroll to its end to allow it')
-  await resize(page, { width: 390, height: 420 })
+  await resize(page, { width: 390, height: 380 })
   await watchAllow(card)
   await page.waitForTimeout(1_000)
   await once.click({ force: true })
@@ -1235,8 +1235,9 @@ test('what is allowed for the conversation is asked once, and can be taken back'
   await openTalk(page, bench)
   await letItAsk(page)
   await write(page, 'Test it')
-  await expect(strip(page)).toContainText(
-    '“Allow this command here”: Exactly this command, for all agents of this conversation.',
+  // The button says it already, so the rest is its hint.
+  await expect(press(page, 'Allow this command here')).toHaveAccessibleDescription(
+    'Exactly this command, for all agents of this conversation.',
   )
   await click(page, 'Allow this command here')
   await expect(status(page)).toContainText('It’s your turn.')
@@ -1954,11 +1955,14 @@ for (const [title, notes] of [
     await openTalk(page, bench)
     await chooseAbout(page, 'shop')
     await expect(press(page, 'Where it works: In a private copy')).toBeVisible()
-    const { lose } = await onItsWay(page, true)
+    const { lose, tries } = await onItsWay(page, true, { losesTwo: true })
     await begin(page, 'Look')
     await expect.poll(() => conversationsOf(bench)).toHaveLength(1)
-    await chooseAbout(page, 'mail')
+    // The product is off until Flab has answered, or nobody knows whether it will.
     lose()
+    await expect.poll(() => tries.count).toBe(2)
+    await expect(field(page)).toHaveValue('Look')
+    await chooseAbout(page, 'mail')
     await expect(alert(page)).toContainText('What you chose below isn’t the same any more')
     if (notes) await expect(strip(page).getByText('1 card goes along.')).toBeAttached()
     await click(page, 'Send')
@@ -2296,6 +2300,8 @@ test('what one tab sent leaves the field of the other one', async ({ page, conte
   await openTalk(other, bench)
   await choose(other, 'First')
   await expect(field(other)).toHaveValue('Deploy it')
+  // Only the tab in front has the keyboard in a field.
+  await field(other).blur()
   await click(page, 'Send')
   await expect(field(page)).toHaveValue('')
   await expect(field(other)).toHaveValue('')

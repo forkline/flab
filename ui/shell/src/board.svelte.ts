@@ -10,6 +10,7 @@ import type {
   LocalTool,
 } from './api.ts'
 import { panelsIn } from './layout.ts'
+import type { OnPage } from './point/spot.ts'
 import { isSameRef } from './shared.ts'
 import { nameIn } from './tools.ts'
 import { quoted, visibly } from './visibly.ts'
@@ -81,6 +82,8 @@ export interface Opened {
   web?: string | undefined
   /** Whether that page comes back when Flab's page is loaded again. `soon`: once it did no harm. */
   returns?: boolean | 'soon'
+  /** The place in it that somebody wants to see again. */
+  mark?: OnPage | undefined
 }
 
 /** What stands where in Flab's own Work. */

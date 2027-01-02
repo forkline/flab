@@ -323,7 +323,7 @@ test('the look is this browser’s, and can be taken back', async ({ page, creat
   await navigation.getByRole('radio', { name: 'Top' }).check()
   await expect(page.locator('.flab')).toHaveClass(/top/)
   await navigation.getByRole('button', { name: /^Undo/ }).click()
-  await expect(navigation.getByRole('radio', { name: 'As it fits' })).toBeChecked()
+  await expect(navigation.getByRole('radio', { name: 'Narrow bar' })).toBeChecked()
 })
 
 const PARTS = [

@@ -185,16 +185,20 @@ struct Setting {
     asked_context: bool,
 }
 
-/// The title of a new session, which `claude` is asked for once. It asks a model, without tools. See
-/// `docs/experiments/0168-a-title-from-claude-code.md`.
+/// The title of a new session, which `claude` is asked for along with its first message. It asks a
+/// model, without tools, also while a turn runs. See
+/// `docs/experiments/0170-a-title-while-the-first-turn-runs.md`.
 #[derive(Default)]
 enum Naming {
     /// None is asked for: the session was resumed, there is no person who reads it, or it was asked.
     #[default]
     Nothing,
-    /// With the beginning of what was said first, once there are words.
-    Waits(Option<String>),
-    Asked(Instant),
+    /// No message with words went to `claude` yet.
+    Waits,
+    /// When it was asked. With the words still there, it can be asked once more.
+    Asked(Instant, Option<String>),
+    /// None came with the message, as at a limit of the account. Once more after an answer.
+    Again(String),
 }
 
 #[derive(Default)]
@@ -409,7 +413,7 @@ impl Adapter {
         };
         // Only a client that shows forms has a person before it. A run has none.
         if !resumed && self.forms {
-            self.naming = Naming::Waits(None);
+            self.naming = Naming::Waits;
         }
         self.session = Some(Session {
             id: session.clone(),
@@ -478,7 +482,6 @@ impl Adapter {
                 self.cancelled = false;
                 self.interrupted = false;
                 self.held = None;
-                self.keep_for_title(&prompt);
                 if prompt.typed && clears(&prompt.text) {
                     self.words("agent_message_chunk", None, NO_CLEAR);
                     self.end_turn(Ok(json!({"stopReason": "end_turn"})));
@@ -605,8 +608,13 @@ impl Adapter {
 
     fn send(&mut self, prompt: Prompt) {
         self.idle = false;
+        let about = self.what_a_title_is_of(&prompt);
         let message = self.words_of(prompt);
         self.to_claude.push(message);
+        // Right behind it, so that a long first turn has its title while it works.
+        if let Some(about) = about {
+            self.ask_title(about.clone(), Some(about));
+        }
     }
 
     /// Only in what the person typed, a `/name` at the start is a command, and an `@path` puts a
@@ -1513,8 +1521,10 @@ impl Adapter {
         if !failed {
             self.limit = None;
         }
-        if matches!(reason, Ok(reason) if reason != "cancelled") {
-            self.ask_title();
+        if matches!(reason, Ok(reason) if reason != "cancelled")
+            && let Naming::Again(about) = &self.naming
+        {
+            self.ask_title(about.clone(), None);
         }
         let ends_now = matches!(reason, Ok("cancelled")) && !adds;
         let mut held = Held { reason, tokens };
@@ -1531,43 +1541,43 @@ impl Adapter {
         }
     }
 
-    /// What the title is asked for is what was said first. A command says nothing of that.
-    fn keep_for_title(&mut self, prompt: &Prompt) {
+    /// The words of the first message, if a title waits for them. A command says nothing of what a
+    /// session is about.
+    fn what_a_title_is_of(&self, prompt: &Prompt) -> Option<String> {
         let words = prompt.text.trim();
         let command = prompt.typed && words.starts_with('/');
-        if let Naming::Waits(about @ None) = &mut self.naming
-            && !words.is_empty()
-            && !command
-        {
-            *about = Some(beginning(words, ABOUT));
-        }
+        let waits = matches!(self.naming, Naming::Waits);
+        (waits && !words.is_empty() && !command).then(|| beginning(words, ABOUT))
     }
 
-    /// Once for a session, after its first answer. Nothing waits for it, and `claude` keeps it in
-    /// its own record of the session too.
-    fn ask_title(&mut self) {
-        let Naming::Waits(Some(about)) = &self.naming else {
-            return;
-        };
+    /// Nothing waits for it, and `claude` keeps it in its own record of the session too.
+    fn ask_title(&mut self, about: String, once_more: Option<String>) {
         let request = json!({
             "subtype": "generate_session_title", "description": about, "persist": true,
         });
         self.control(TITLE, request);
-        self.naming = Naming::Asked(Instant::now());
+        self.naming = Naming::Asked(Instant::now(), once_more);
     }
 
     /// The answer to `generate_session_title`. It has no title if the model failed or a limit of the
     /// account is reached, and then nothing is said. A title that the person gave wins in the runner.
     fn said_title(&mut self, response: &Value) {
-        let Naming::Asked(at) = std::mem::take(&mut self.naming) else {
-            return;
+        let (at, once_more) = match std::mem::take(&mut self.naming) {
+            Naming::Asked(at, once_more) => (at, once_more),
+            other => {
+                self.naming = other;
+                return;
+            }
         };
         let title = response["response"]["title"].as_str().map(str::trim);
-        let title = title.filter(|title| !title.is_empty());
-        let in_time = at.elapsed() <= TITLE_WITHIN;
-        if let Some(title) = title.filter(|_| in_time && response["subtype"] == "success") {
-            self.speaker = None;
-            self.update(json!({"sessionUpdate": "session_info_update", "title": title}));
+        let title = title.filter(|title| !title.is_empty() && response["subtype"] == "success");
+        match title {
+            Some(title) if at.elapsed() <= TITLE_WITHIN => {
+                self.speaker = None;
+                self.update(json!({"sessionUpdate": "session_info_update", "title": title}));
+            }
+            Some(_) => {}
+            None => self.naming = once_more.map_or(Naming::Nothing, Naming::Again),
         }
     }
 
@@ -2124,35 +2134,59 @@ mod tests {
     }
 
     #[test]
-    fn a_title_is_asked_for_once_after_the_first_answer() {
+    fn a_title_is_asked_for_once_with_the_first_message() {
         let mut adapter = conversation();
         let a = &mut adapter;
-        // A command says nothing of what the session is about, and neither does a failed turn.
+        // A command says nothing of what the session is about.
         says(a, 2, "/init", true);
+        assert!(asked_for_a_title(a).is_empty());
         result(a);
         assert!(asked_for_a_title(a).is_empty());
         says(a, 3, "  The total is off by a cent. ", true);
-        claude(
-            a,
-            &json!({"type": "result", "subtype": "success", "is_error": true, "result": "No"}),
-        );
-        assert!(asked_for_a_title(a).is_empty());
-        says(a, 4, "Again", true);
-        result(a);
+        // Right behind the message, before the turn has said anything.
+        let sent: Vec<_> = a.to_claude.iter().rev().take(2).collect();
+        assert_eq!(sent[1]["type"], "user");
+        assert_eq!(sent[0]["request"]["subtype"], "generate_session_title");
         let asked = asked_for_a_title(a);
         assert_eq!(asked.len(), 1);
         assert_eq!(asked[0]["description"], "The total is off by a cent.");
         assert_eq!(asked[0]["persist"], true);
-        // The turn didn't wait for it, and the next one begins meanwhile.
-        assert!(a.to_client.iter().any(|one| one["id"] == 4));
-        says(a, 5, "More", true);
-        result(a);
-        assert_eq!(asked_for_a_title(a).len(), 1);
+        // It can come while the turn works, which goes on as before.
         a.to_client.clear();
         answers(a, TITLE, "success", json!({"title": " Receipt rounding "}));
         assert_eq!(titles(a), [json!("Receipt rounding")]);
         let session = a.session.as_ref().expect("open").id.clone();
         assert_eq!(a.to_client[0]["params"]["sessionId"], session.as_str());
+        assert!(a.to_client.iter().all(|one| one["id"] != 3));
+        result(a);
+        assert!(a.to_client.iter().any(|one| one["id"] == 3));
+        says(a, 4, "More", true);
+        result(a);
+        assert_eq!(asked_for_a_title(a).len(), 1);
+    }
+
+    #[test]
+    fn a_title_that_didnt_come_with_the_message_is_asked_for_once_more_after_an_answer() {
+        let mut adapter = conversation();
+        let a = &mut adapter;
+        says(a, 2, "Round the total", true);
+        answers(a, TITLE, "success", json!({"title": null}));
+        // A turn that fails is no better time.
+        claude(
+            a,
+            &json!({"type": "result", "subtype": "success", "is_error": true, "result": "No"}),
+        );
+        assert_eq!(asked_for_a_title(a).len(), 1);
+        says(a, 3, "Again", true);
+        assert_eq!(asked_for_a_title(a).len(), 1);
+        result(a);
+        let asked = asked_for_a_title(a);
+        assert_eq!(asked.len(), 2);
+        assert_eq!(asked[1]["description"], "Round the total");
+        answers(a, TITLE, "success", json!({"title": null}));
+        says(a, 4, "Once more", true);
+        result(a);
+        assert_eq!(asked_for_a_title(a).len(), 2);
     }
 
     #[test]
@@ -2160,7 +2194,6 @@ mod tests {
         let asked = || {
             let mut adapter = conversation();
             says(&mut adapter, 2, "Round the total", true);
-            result(&mut adapter);
             assert_eq!(asked_for_a_title(&adapter).len(), 1);
             adapter.to_client.clear();
             adapter
@@ -2177,7 +2210,7 @@ mod tests {
         }
         let mut adapter = asked();
         let long_ago = Instant::now().checked_sub(TITLE_WITHIN + Duration::from_secs(1));
-        adapter.naming = Naming::Asked(long_ago.expect("the machine is up that long"));
+        adapter.naming = Naming::Asked(long_ago.expect("the machine is up that long"), None);
         answers(&mut adapter, TITLE, "success", json!({"title": "Rounding"}));
         assert!(adapter.to_client.is_empty(), "{:?}", adapter.to_client);
     }

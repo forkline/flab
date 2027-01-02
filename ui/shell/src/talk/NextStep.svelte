@@ -8,6 +8,7 @@ import type { Conversation, Product } from '@forkline/flab-tool'
 import { diff } from '@forkline/flab-tool/diff'
 import { onDestroy, untrack } from 'svelte'
 import type { FlabApi } from '../api.ts'
+import { modal } from '../hands.ts'
 import NotesList from '../NotesGoing.svelte'
 import { writeNote as onNote } from '../notes.svelte.ts'
 import { NotesGoing, noneChosen, notesOf } from '../notes-going.svelte.ts'
@@ -448,8 +449,9 @@ const wrote = {
 <dialog
   bind:this={dialog}
   {@attach (element) => {
-    element.showModal()
+    const back = modal(element)
     element.querySelector<HTMLElement>('h2')?.focus()
+    return back
   }}
   aria-labelledby="next-heading"
   onclose={onClose}

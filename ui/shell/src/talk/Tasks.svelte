@@ -6,6 +6,7 @@
  */
 import { tick, untrack } from 'svelte'
 import { withKeyboard } from '../frames.ts'
+import { handBack } from '../hands.ts'
 import Icon from '../Icon.svelte'
 import { visibly } from '../visibly.ts'
 import { howFar, statusOf, type TaskList } from './tasks.ts'
@@ -76,7 +77,7 @@ function close(back = false) {
   const field = button?.closest('[data-field]')?.querySelector('textarea')
   const from = tasks ? button : field
   open = false
-  if (back) from?.focus()
+  if (back) handBack(from)
 }
 
 function onkeydown(event: KeyboardEvent) {

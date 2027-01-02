@@ -24,6 +24,7 @@ import { diff, patchOf } from '@forkline/flab-tool/diff'
 import { readWhen } from '@forkline/flab-tool/when'
 import { untrack } from 'svelte'
 import type { FlabApi, Noted } from './api.ts'
+import { modal } from './hands.ts'
 import { writeNote } from './notes.svelte.ts'
 import { Steady } from './talk/steady.svelte.ts'
 import { visibly } from './visibly.ts'
@@ -309,7 +310,7 @@ function here(element: HTMLElement) {
 
 <dialog
   bind:this={dialog}
-  {@attach (element) => element.showModal()}
+  {@attach modal}
   {@attach moves}
   aria-labelledby="notes-title"
   onclose={() => onClose(changed)}

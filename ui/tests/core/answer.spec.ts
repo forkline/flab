@@ -45,12 +45,59 @@ test('an answer and its pieces are copied, and long lines are broken from then o
   const isCut = () => pre.evaluate((one) => one.scrollWidth > one.clientWidth + 1)
   expect(await isCut()).toBe(true)
   await code.hover()
+  // What goes on below the buttons isn't seen through them.
+  const solid = await code.locator('.corner').evaluate((corner) => {
+    const { opacity, backgroundColor } = getComputedStyle(corner)
+    const code = corner.parentElement?.querySelector('pre') as Element
+    // No letter of a long line is between the buttons and the edge.
+    const beside = code.getBoundingClientRect().right - corner.getBoundingClientRect().right
+    return [opacity, backgroundColor === getComputedStyle(code).backgroundColor, beside <= 1]
+  })
+  expect(solid).toEqual(['1', true, true])
+  // Scrolled to its end, and broken, the code stays free of the buttons in the corner.
+  const isCovered = () =>
+    code.evaluate((piece) => {
+      const corner = piece.querySelector('.corner')?.getBoundingClientRect() as DOMRect
+      const block = piece.querySelector('pre') as HTMLElement
+      block.scrollLeft = block.scrollWidth
+      const words = document.createRange()
+      const all = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+      for (let text = all.nextNode(); text; text = all.nextNode()) {
+        words.selectNodeContents(text)
+        for (const one of words.getClientRects())
+          if (one.right > corner.left && one.top < corner.bottom && one.width > 1) return true
+      }
+      return false
+    })
+  expect(await isCovered()).toBe(false)
   await code.getByRole('button', { name: 'Break lines' }).click()
   await expect.poll(isCut).toBe(false)
+  expect(await isCovered()).toBe(false)
   // Also in the next one, and after a reload.
   await page.reload()
   await expect(pre.first()).toBeVisible()
   await expect.poll(() => pre.first().evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0)
+})
+
+test('a name leads to the change also if what the turn changed is kept after it ended', async ({
+  page,
+  create,
+}) => {
+  const change = 'mkdir -p src; echo two > src/receipt.ts'
+  const bench = await create({ talk: [[{ run: change }, { say: answer }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  // As on a slow computer: the turn has ended, and there is no tree of its end yet.
+  let isKept = false
+  await page.route('**/api/conversations/*/changes*', (route) =>
+    isKept ? route.fallback() : route.fulfill({ json: { files: [], more_files: 0, behind: true } }),
+  )
+  await write(page, 'Change it')
+  await ended(bench, 1)
+  await expect(talk(page).getByText('The total is rounded in')).toBeVisible()
+  await page.waitForTimeout(500)
+  isKept = true
+  await expect(talk(page).getByRole('link', { name: 'src/receipt.ts' })).toBeVisible()
 })
 
 test('a file that it names leads to the change of it, if it changed it', async ({

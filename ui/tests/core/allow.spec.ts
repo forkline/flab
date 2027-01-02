@@ -150,7 +150,7 @@ for (const [width, height, words, count] of [
   [390, 360, 12, 2],
   [390, 396, 24, 3],
   [390, 456, 40, 4],
-  [1024, 384, 24, 2],
+  [1024, 372, 24, 4],
 ] as const)
   test(`${count} lines with a name of ${words} words are read to their end at ${width}x${height}`, async ({
     page,
@@ -170,16 +170,16 @@ test('what was in sight counts anew once a phone’s keyboard takes the room', a
   create,
 }) => {
   await page.setViewportSize({ width: 390, height: 640 })
-  const card = await ask(page, create, named(lines(4), 0))
+  const card = await ask(page, create, named(lines(5), 0))
   expect(await settled(page, card)).toMatchObject({ counts: true, hidden: [] })
-  await resize(page, { width: 390, height: 400 })
+  await resize(page, { width: 390, height: 372 })
   expect((await settled(page, card)).counts).toBe(false)
   await expect(card).toContainText('Scroll to its end to allow it')
   // The keyboard goes, and all of it is there again.
   await resize(page, { width: 390, height: 640 })
   expect(await settled(page, card)).toMatchObject({ counts: true, hidden: [] })
   await expect(card).not.toContainText('Scroll to its end')
-  await resize(page, { width: 390, height: 400 })
+  await resize(page, { width: 390, height: 372 })
   await hasToBeRead(page, card)
 })
 

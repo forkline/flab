@@ -169,29 +169,42 @@ test('“Done” asks nothing, and the group frees the room of copies with nothi
 
 /**
  * Presses where `Done with “title”` and its row are now, in the moment in which `happens` moved the
- * rows: before anybody can have seen it. Says what is there then.
+ * rows: before anybody can have seen it. Says what is there then. Opening is harmless, so the press on
+ * the row opens it, and the one on “Done” does nothing.
  */
-async function pressAsRowsMove(page: Page, title: string, happens: () => Promise<unknown>) {
+async function pressAsRowsMove(
+  page: Page,
+  title: string,
+  happens: () => Promise<unknown>,
+  detail = 1,
+) {
   const done = await list(page)
     .getByRole('button', { name: `Done with “${title}”` })
     .elementHandle()
-  const pressed = page.evaluate(async (button) => {
-    if (!button) throw new Error('there is no such button')
-    const row = button.closest('li') as HTMLElement
-    const places = [button, row.querySelector('strong') as HTMLElement].map((one) => {
-      const { x, y, width, height } = one.getBoundingClientRect()
-      return [x + Math.min(width / 2, 20), y + height / 2] as const
-    })
-    const top = () => (row.isConnected ? row.getBoundingClientRect().top : undefined)
-    const before = top()
-    while (top() === before) await new Promise((next) => requestAnimationFrame(next))
-    const hits = places.map(([x, y]) => document.elementFromPoint(x, y)?.closest('li'))
-    // A button that is only there while the pointer is on its row can be a frame late.
-    for (const hit of new Set(hits))
-      for (const one of hit?.querySelectorAll('.first, .open') ?? [])
-        one.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
-    return hits.map((hit) => hit?.querySelector('strong')?.textContent)
-  }, done)
+  const pressed = page.evaluate(
+    async ([button, detail]) => {
+      if (!button) throw new Error('there is no such button')
+      const row = button.closest('li') as HTMLElement
+      const places = [button, row.querySelector('strong') as HTMLElement].map((one) => {
+        const { x, y, width, height } = one.getBoundingClientRect()
+        return [x + Math.min(width / 2, 20), y + height / 2] as const
+      })
+      const top = () => (row.isConnected ? row.getBoundingClientRect().top : undefined)
+      const before = top()
+      while (top() === before) await new Promise((next) => requestAnimationFrame(next))
+      const hits = places.map(([x, y]) => document.elementFromPoint(x, y)?.closest('li'))
+      // A button that is only there while the pointer is on its row can be a frame late.
+      for (const hit of new Set(hits))
+        for (const one of hit?.querySelectorAll('.first, .open') ?? []) {
+          one.dispatchEvent(
+            new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }),
+          )
+          one.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }))
+        }
+      return hits.map((hit) => hit?.querySelector('strong')?.textContent)
+    },
+    [done, detail] as const,
+  )
   await happens()
   return pressed
 }
@@ -208,8 +221,11 @@ test('a second press after “Done” does nothing to the one that moved up', as
   await openTalk(page, bench)
   await expect(titles(page, 'New')).toHaveText(['Three', 'Two', 'One'])
   await rowOf(page, /^Three/).hover()
-  const hit = await pressAsRowsMove(page, 'Three', () =>
-    list(page).getByRole('button', { name: 'Done with “Three”' }).click(),
+  const hit = await pressAsRowsMove(
+    page,
+    'Three',
+    () => list(page).getByRole('button', { name: 'Done with “Three”' }).click(),
+    2,
   )
   expect(hit).toEqual(['Two', 'Two'])
   await expect(said(page)).toContainText('“Three” is done.')
@@ -221,7 +237,7 @@ test('a second press after “Done” does nothing to the one that moved up', as
   await expect(isOpen(page)).toHaveCount(1)
 })
 
-test('a press does nothing to a row that something else just moved there', async ({
+test('a row that something else just moved there is opened by a press, and not done', async ({
   page,
   create,
 }) => {
@@ -241,10 +257,10 @@ test('a press does nothing to a row that something else just moved there', async
   expect(hit).toEqual(['One', 'One'])
   await settled(page)
   await expect(titles(page, 'New')).toHaveText(['One'])
-  await expect(isOpen(page)).toHaveCount(0)
+  await expect(isOpen(page)).toHaveCount(1)
 })
 
-test('a press does nothing to a row that moved there, however late it is drawn', async ({
+test('a row that moved there isn’t done by a press, however late it is drawn', async ({
   page,
   create,
 }) => {
@@ -274,13 +290,10 @@ test('a press does nothing to a row that moved there, however late it is drawn',
   expect(hit).toEqual(['One', 'One'])
   await settled(page)
   await expect(titles(page, 'New')).toHaveText(['One'])
-  await expect(isOpen(page)).toHaveCount(0)
-  // Later, it counts.
-  await rowOf(page, /^One/).click()
   await expect(isOpen(page)).toHaveCount(1)
 })
 
-test('a press does nothing to a row that slides there because the list got shorter', async ({
+test('a row that slides there because the list got shorter isn’t done by a press', async ({
   page,
   create,
 }) => {
@@ -307,7 +320,7 @@ test('a press does nothing to a row that slides there because the list got short
   expect(hit).toEqual(['Four', 'Four'])
   await settled(page)
   await expect(titles(page, 'New')).toHaveText(all.slice(2).reverse())
-  await expect(isOpen(page)).toHaveCount(0)
+  await expect(isOpen(page)).toHaveCount(1)
 })
 
 test('a list that comes back takes a press on a row that stayed where it was', async ({
@@ -427,6 +440,7 @@ test('what somebody took back, and what changed since, keeps its private copy', 
   await expect(copies(page).getByRole('button')).toHaveCount(0)
   // The newest was done last and is first, so "Two" is the next one.
   await rowOf(page, /^Two/).hover()
+  await settled(page)
   await list(page).getByRole('button', { name: 'Not done with “Two”' }).click()
   await expect(said(page)).toContainText('“Two” is back in the list.')
   const left = [{ path: 'worktree/locked', why: 'Permission denied' }]

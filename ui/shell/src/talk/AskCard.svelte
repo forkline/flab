@@ -44,6 +44,9 @@ const may = (answer: 'once' | 'conversation') =>
 const lasts = $derived(may('conversation') ? asked.always : undefined)
 /** A short rule has room beside the answers. */
 const isShort = $derived((lasts?.means.length ?? 0) <= 90)
+const meaning = $derived(lasts && `${lasts.means}, for all agents of this conversation.`)
+/** Exactly the command that stands there is all that it allows, so nothing is left to be read first. */
+const hasRule = $derived(lasts !== undefined && !lasts.isPlain)
 /** The question says already what it is. */
 const isSaid = (label: string) => ['Command', 'File', 'Files'].includes(label)
 const locked = $derived(sent || !steady.ready)
@@ -270,7 +273,7 @@ function press(event: MouseEvent, answer: Answer) {
   // sight now, nobody has seen yet.
   lookAgain()
   if ('answer' in answer && answer.answer !== 'no') {
-    const isSeen = from.seen && (from.seenRule || answer.answer !== 'conversation')
+    const isSeen = from.seen && (from.seenRule || !hasRule || answer.answer !== 'conversation')
     if (!isSeen || from.layout !== layout) {
       // Pale for a moment also if it changed only while the button was held.
       if (seen) steady.touch()
@@ -346,9 +349,9 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     <div class={['row', isShort && 'short']}>
     <!-- Flab's own words. They are where the button is, so nobody allows it without them. -->
-    {#if lasts}
+    {#if lasts && hasRule}
       <p id="{id}-means" class="rule small quiet" bind:this={rule}>
-        “{lasts.button}”: {lasts.means}, for all agents of this conversation.
+        “{lasts.button}”: {meaning}
       </p>
     {/if}
     <div class="buttons">
@@ -365,8 +368,9 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
       {#if lasts}
         <button
           class="main"
-          aria-disabled={locked || !seen || !seenRule}
-          aria-describedby="{id}-means"
+          aria-disabled={locked || !seen || (hasRule && !seenRule)}
+          title={hasRule ? undefined : meaning}
+          aria-describedby={hasRule ? `${id}-means` : undefined}
           onclick={(event) => press(event, { answer: 'conversation' })}
         >
           {lasts.button}

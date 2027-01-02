@@ -2,6 +2,7 @@
 import type { ActionValues } from '@forkline/flab-tool/protocol'
 import Allows from './Allows.svelte'
 import type { CommandQuestion } from './api.ts'
+import { modal } from './hands.ts'
 import { chosenKeys } from './keys.svelte.ts'
 import ToRead from './ToRead.svelte'
 import { steadyIn } from './talk/steady.svelte.ts'
@@ -48,9 +49,10 @@ function choose(event: Event, answer: 'yes' | 'no') {
 }
 
 function show(element: HTMLDialogElement) {
-  element.showModal()
+  const back = modal(element)
   // Pressing Enter by accident must not allow it.
   element.querySelector<HTMLElement>('.no')?.focus()
+  return back
 }
 
 function onkeydown(event: KeyboardEvent) {

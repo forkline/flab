@@ -7,6 +7,7 @@ import { tick, untrack } from 'svelte'
 import type { FileColumn } from './api.ts'
 import { type Arranger, followsWords, type Here, idOf, nameOf, slotOf } from './arranging.svelte.ts'
 import { type Opened, type Tool, titleOf } from './board.svelte.ts'
+import { modal } from './hands.ts'
 import Icon from './Icon.svelte'
 import { chosenKeys } from './keys.svelte.ts'
 import { type Direction, type Edge, itemsAt, type Spot } from './layout.ts'
@@ -279,7 +280,7 @@ const rows = $derived(
 
 {#if leaving}
   <dialog
-    {@attach (element) => element.showModal()}
+    {@attach modal}
     aria-labelledby="leave-title"
     closedby="any"
     onclose={() => (leaving = undefined)}

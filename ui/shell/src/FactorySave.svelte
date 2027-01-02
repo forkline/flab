@@ -6,6 +6,7 @@ import { type FlabApi, NoReply, Refusal } from './api.ts'
 import Conflict from './Conflict.svelte'
 import EditPlan from './EditPlan.svelte'
 import { Editor } from './editor.svelte.ts'
+import { modal } from './hands.ts'
 import { quoted, visibly } from './visibly.ts'
 
 /** Saving a factory: the plan, or both sides if the file changed. See decision 0004. */
@@ -73,7 +74,7 @@ async function ask(tool: string, target: Ref, wanted: Wanted): Promise<ActionRes
   />
 {/if}
 {#if changed}
-  <dialog aria-label="The file has changed" closedby="any" onclose={() => changed?.answer('later')} {@attach (element) => element.showModal()}>
+  <dialog aria-label="The file has changed" closedby="any" onclose={() => changed?.answer('later')} {@attach modal}>
     <Conflict
       changes={changed.diff}
       what="The file changed since your draft began"

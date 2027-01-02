@@ -10,8 +10,8 @@ import type { Attending, FlabApi } from '../api.ts'
 import { visibly } from '../visibly.ts'
 import { attending } from './attending.svelte.ts'
 import { Queue, reasonWords, titleOf } from './queue.svelte.ts'
+import { rowPresses } from './row-press.ts'
 import type { TalkServices } from './services.ts'
-import { settle } from './steady.svelte.ts'
 
 interface Props {
   api: FlabApi
@@ -140,14 +140,6 @@ const shown = $derived.by(() => {
   }
 })
 
-/** A row that came under a finger in the last moment isn't the one that it was for. */
-let moved = 0
-const order = $derived(JSON.stringify([shown.needs, shown.works].map((all) => all.map(({ one }) => one.ref.id))))
-$effect(() => {
-  void order
-  moved = performance.now()
-})
-
 /** What came while the person was here. */
 let said = $state('')
 let known: Set<string> | undefined
@@ -165,8 +157,9 @@ $effect(() => {
   known = ids
 })
 
-function open(event: MouseEvent, { one }: Row) {
-  if (event.detail > 0 && event.timeStamp < moved + settle) return
+function open(id: string) {
+  const one = rows.get(id)?.one
+  if (!one) return
   if (one.makes) return onShow(one.ref)
   queue.show(one.ref)
 }
@@ -184,7 +177,7 @@ function open(event: MouseEvent, { one }: Row) {
               type="button"
               aria-current={isHere ? 'true' : undefined}
               title={titleOf(row.one)}
-              onclick={(event) => open(event, row)}
+              data-id={row.one.ref.id}
             >
               <i></i>
               <strong>{titleOf(row.one)}</strong>
@@ -203,6 +196,7 @@ function open(event: MouseEvent, { one }: Row) {
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class={['queued', { flows }]}
+  {@attach rowPresses(open)}
   onpointerenter={() => (isAmong = true)}
   onpointerleave={() => (isAmong = false)}
   onfocusin={() => (isIn = true)}

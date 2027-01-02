@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 import { tick } from 'svelte'
+import { modal } from './hands.ts'
 
 export interface Listed {
   id: string
@@ -79,7 +80,7 @@ async function tried(what: string, done: Promise<void>) {
 
 <dialog
   bind:this={dialog}
-  {@attach (element) => element.showModal()}
+  {@attach modal}
   aria-labelledby="workspaces-title"
   closedby="any"
   onclose={onClose}

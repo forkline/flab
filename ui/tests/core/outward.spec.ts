@@ -6,7 +6,7 @@ import { expectReadable, fits, lowControls, sticksOut, unseen } from '../look.ts
 import { expect, test } from './base.ts'
 import { Bench, type Step } from './bench.ts'
 import { all, begin, button, dialog, giveRemote, open, press, view, way } from './outward.ts'
-import { press as inStrip, strip, talk } from './talking.ts'
+import { field, strip, talk } from './talking.ts'
 
 const change: Step = { run: 'echo changed > greeting.txt' }
 const wish = 'Round once, at the total'
@@ -130,10 +130,9 @@ test('a step that fails shows the answer, and what the copy holds can still be k
   )
   bench.executable('shop/.git/hooks/pre-commit')
   const id = await begin(page, bench)
-  const line = strip(page).locator('.one').filter({ hasText: 'in no branch of your repository' })
+  const line = strip(page).locator('.one').filter({ hasText: 'changed' })
   await expect(line).toContainText('1 file changed')
-  // The line of the copy and the button above lead to the same dialog.
-  await inStrip(page, 'Commit…').click()
+  await open(page)
   await expect(dialog(page)).toContainText('Git runs pre-commit.')
   await message(page).fill('My own words')
 
@@ -329,7 +328,7 @@ test('everything is there and can be read at every width, and the keyboard is en
       await resize(page, { width: 1360, height: 820 })
       await page.keyboard.press('Escape')
       await expect(dialog(page)).toHaveCount(0)
-      await expect(button(page)).toBeFocused()
+      await expect(field(page)).toBeFocused()
     }
   }
   const allOfIt = dialog(page).getByRole('button', { name: all })

@@ -189,7 +189,7 @@ function said(first: Entry, uses: Uses): Drawn {
       element.classList.toggle('unlisted', Boolean(mark))
       const notes = [
         elsewhere && timeOf(entry.at),
-        mark && `${marks[mark]}.`,
+        mark && (marks[mark].endsWith('…') ? marks[mark] : `${marks[mark]}.`),
         // Flab only sends what the person wrote into one of its forms, at the time that they set.
         name === 'Flab' &&
           'Flab sent this at the time that you set. You wrote it earlier, for that.',

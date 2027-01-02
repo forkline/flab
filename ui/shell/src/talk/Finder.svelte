@@ -7,6 +7,7 @@
  */
 import type { ConversationSummary, Ref } from '@forkline/flab-tool'
 import { onDestroy, tick, untrack } from 'svelte'
+import { modal } from '../hands.ts'
 import { when } from '../shared.ts'
 import { exactly, untitled, visibly } from '../visibly.ts'
 import { becameOf } from './removing.ts'
@@ -277,8 +278,9 @@ function show(ref: Ref, at?: number) {
 <dialog
   bind:this={dialog}
   {@attach (element) => {
-    element.showModal()
+    const back = modal(element)
     element.querySelector<HTMLElement>('input')?.focus()
+    return back
   }}
   aria-labelledby="finder-heading"
   onclose={onClose}

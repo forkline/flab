@@ -132,7 +132,7 @@ test('a press or a key shows the list, which keeps its size while the list chang
   await expect(list.getByRole('listitem').last()).toBeInViewport()
   await page.keyboard.press('Escape')
   await expect(list).toHaveCount(0)
-  await expect(button).toBeFocused()
+  await expect(field(page)).toBeFocused()
 
   await button.click()
   const long = await list.boundingBox()
