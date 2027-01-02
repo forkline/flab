@@ -1,6 +1,6 @@
 # 0108. Flab opens in a window of its own, which is a second program that can only show it
 
-**Accepted** on 27 December 2026
+**Accepted** on 27 December 2026. [A notification](#a-notification-besides-the-window) was proposed on 1 January 2027, and isn't built.
 
 ## Context
 
@@ -53,8 +53,28 @@ What WebKit keeps, such as the key of the signed-in page, is in `app/webkit/` in
 - **It is the desktop's own dialog where there is a portal.** GTK 3 asks the XDG desktop portal for it only with `GTK_USE_PORTAL=1`, which Flab sets for this process, and shows its own where there is none.
 - **Where `flab-app` isn't there or can't start,** such as without a library, `zenity` or `kdialog` shows the dialog, on KDE `kdialog` first. Without any of them there is no button.
 - **It ends with whoever asked.** `flab-app` ends when its input closes, so also if Flab is killed. `zenity` and `kdialog` don't look at that: Flab ends them, and after a crash of Flab they stay until you close them.
-- **It isn't tied to the window.** The desktop decides where it appears, and it can be behind the window, or on the screen of the computer that runs Flab when the page is on another one, so the page says both and offers to stop waiting. To put it in front, the app would have to tell Flab the window's number through its socket, which takes one message and gets no other for this, and on Wayland the window would have to export a handle.
+- **It isn't tied to the window.** The desktop decides where it appears, and it can be behind the window, or on the screen of the computer that runs Flab when the page is on another one, so the page says both and offers to stop waiting. To put it in front, the app would have to tell Flab the window's number through its socket, which only takes what to show and gets no other message for this, and on Wayland the window would have to export a handle.
 - **Tried with GTK's own dialog and with the GTK portal** ([90](../experiments/0090-a-folder-dialog-from-flab.md)). Not on KDE or GNOME.
+
+### A notification, besides the window
+
+**Proposed on 1 January 2027, and not built.** [When a conversation asks or comes back](0061-a-conversation.md#when-it-tells-you), and you don't look at it, a notification of the system says so.
+
+**Flab itself shows it, not the window and not the page.** `flab serve` is the only one that sees every conversation, also while no page is open, and it is the same for the window and a browser. It talks to the desktop's notification service, `org.freedesktop.Notifications` on the session's message bus, with a library in Rust that needs nothing of the system. **The window gets nothing new:** a page still may not show notifications, and there is no command, message handler or address for one.
+
+- **Each call has a time limit,** and no conversation, page or run waits for it.
+- **Without a press where the service has none.** Some services only show text.
+- **None where there is no desktop:** over SSH, in WSL, on a server, in a service that doesn't know the session's display, and where nothing answers on the bus. "Settings" says that there are none. The list on the page shows everything as before. Flab [runs on Linux only](0107-distribution-name-and-licence.md) so far, so macOS and Windows have to be decided with Flab for them.
+- **It ends with Flab.** Closing the last window ends the Flab that the app started, so nothing tells you about a conversation that goes on after that. Who wants it runs `flab serve`. Flab takes its notifications away when it ends. One that a crash left behind does nothing when you press it.
+
+**A press goes the way that `flab` goes.** Flab remembers which conversation each notification is about. From the bus it takes only the number of a notification that it got from this service itself, and each counts once.
+
+1. **If the app runs,** its [socket](#one-app-for-each-data-folder) is asked to show the conversation. The window that has it open already comes to the front, or else the one without a folder, which opens if it isn't there. That one goes to `#work/conversation/<id>` without loading again, so what you typed stays.
+2. **Otherwise Flab opens as with `flab`,** at that conversation: in its window, or in the browser with [a link that leads there](0027-signing-in-a-page.md#signing-in). That is so also if a page is open in a browser already. It can be on another computer, and Flab can't tell, so the browser here might not be signed in.
+
+**So the socket learns to show a second thing:** a conversation, besides a folder. The message stays one, with one more field. Only an id fits in it: the app refuses an address, a path and everything else, and puts the address together itself. An id that this Flab doesn't know only shows the window. The socket still tells nothing but whether that worked. A page and a tool don't reach it, and whoever does could open the same address in any way.
+
+The desktop gives each press a permission to bring a window to the front, which Flab passes on. So this should work on Wayland too, where a terminal has none. It has to be tried.
 
 ### A page that stops answering
 
@@ -90,7 +110,7 @@ It stays as [0027](0027-signing-in-a-page.md) has it. The app asks `flab open` f
 
 ### One app for each data folder
 
-A socket in the data folder reaches the running app. It takes one message, "show this folder", with what the desktop gave to bring a window to the front. There is no secret in it and nothing else to ask for. The folder and the socket are only for you, the app checks who is on the other end, and a message has a largest size and one time limit for all of it. If the app runs and doesn't answer within 15 seconds, `flab` opens the browser and says why. A lock decides who the app is, so a socket that a crash left behind is nobody. Two `flab` at the same moment take turns.
+A socket in the data folder reaches the running app. It takes one message, "show this folder" or "show [this conversation](#a-notification-besides-the-window)", with what the desktop gave to bring a window to the front. There is no secret in it and nothing else to ask for. The folder and the socket are only for you, the app checks who is on the other end, and a message has a largest size and one time limit for all of it. If the app runs and doesn't answer within 15 seconds, `flab` opens the browser and says why. A lock decides who the app is, so a socket that a crash left behind is nobody. Two `flab` at the same moment take turns.
 
 **One window for each folder,** and one without. The folders of a product count as one, however they are written, and so does a repository that is no product yet. The window opens `#folder/<folder>`, and the page does the rest.
 
@@ -123,6 +143,9 @@ A socket in the data folder reaches the running app. It takes one message, "show
 | Open the window without the sandbox, with a warning | Nobody can judge that warning |
 | Add the entry while installing | No package has an install script ([0107](0107-distribution-name-and-licence.md)) |
 | `Exec=flab` | A desktop session often doesn't have its folder in `PATH` |
+| Notifications of the page | The window would have to allow them, a browser asks for a permission first, and without an open page there are none |
+| Notifications of `flab-app`, or with Tauri's plugin | None with a browser, and the window would get a right that it doesn't need |
+| `notify-send` for notifications | Older versions can't tell that somebody pressed, and it would be one waiting process for each |
 | Start a frozen window again by itself | A tool that loops as it starts would do so for ever |
 
 ## Consequences

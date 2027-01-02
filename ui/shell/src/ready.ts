@@ -131,6 +131,7 @@ export type SettingName =
   | 'idle_minutes'
   | 'daily_file'
   | 'editor'
+  | 'notifications'
 
 /**
  * The usual model of an engine. Its `usual` is what an older `conversation.model` says for that
@@ -146,7 +147,7 @@ export interface DailyFile {
 }
 
 /** A name of an engine or a model, minutes (`null` is never), or the daily file. */
-export type SettingData = string | number | DailyFile | null
+export type SettingData = string | number | boolean | DailyFile | null
 
 export interface SettingValue {
   /** What is in effect. */
@@ -212,6 +213,8 @@ export interface ReadyState {
   connectors: ReadyConnector[]
   /** Flab in the applications menu. `null` where there is no desktop with one. */
   menu: ReadyMenu | null
+  /** Flab reaches a program on its computer that shows notifications. */
+  can_notify: boolean
   /** A folder dialog can open on the computer that runs Flab. */
   choose_folder: boolean
   steps: { product: boolean; talked: boolean; ran: boolean; closed: boolean }

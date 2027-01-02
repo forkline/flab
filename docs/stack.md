@@ -12,6 +12,7 @@
 | Engines | Agent Client Protocol (ACP) | One integration covers OpenCode, Claude Code, Codex and others |
 | UI | Svelte 5 and TypeScript, served by the core | Opens in any browser, and release builds have it inside the program. |
 | Window | Tauri 2 with the WebKitGTK of the system, in a second program | Small, and WebKit is fixed with the system. Only `flab-app` needs WebKitGTK, so everything else builds and runs without it. See [0108](decisions/0108-the-desktop-app.md). |
+| Notifications | zbus, a D-Bus library in Rust, without its defaults and on Tokio | Flab talks to the desktop's own service, and a server without one needs nothing for it. See [0108](decisions/0108-the-desktop-app.md#a-notification-besides-the-window). |
 | Tools | Web pages in isolated frames, with a small TypeScript library | Agents write web UI well, it reloads instantly, and browsers already isolate it |
 | Extensions without a page | TypeScript in QuickJS-NG, in a locked process of `flab` itself | Small, starts in milliseconds, and needs no Node. See [0075](decisions/0075-where-typescript-runs.md). |
 | Compiled extensions | WebAssembly components in Wasmtime, in a locked process of `flab` itself | One file for every system, and any language that makes components. See [0075](decisions/0075-where-typescript-runs.md#webassembly-two-locks-and-no-cache). |

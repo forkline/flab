@@ -277,7 +277,7 @@ fn line(kind: &str, by: &Asker, text: Option<String>) -> Line {
 }
 
 fn path(dir: &Path, id: &str) -> Result<PathBuf> {
-    if work_file::is_id(id) {
+    if flab_local::is_id(id) {
         Ok(dir.join(format!("{id}.jsonl")))
     } else {
         Err(Error::NotFound(format!("there is no work item {id:?}")))
@@ -423,7 +423,7 @@ pub(crate) fn no_goal() -> Error {
 /// It reads only the files, so that it needs no index and holds nobody up.
 pub fn may_write(data: &Path, key: &str) -> Result<()> {
     let ended = || Error::NotAllowed("the key of this conversation doesn't work any more".into());
-    let conversation = run::claimed_run(key).filter(|id| work_file::is_id(id));
+    let conversation = run::claimed_run(key).filter(|id| flab_local::is_id(id));
     let dir = data
         .join("conversations")
         .join(conversation.ok_or_else(ended)?);

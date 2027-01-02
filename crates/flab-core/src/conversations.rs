@@ -119,6 +119,9 @@ pub struct ConversationSummary {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub files: usize,
     pub turns: u32,
+    /// How often a person wrote, answered or stopped it, on the page or with the command.
+    #[serde(default)]
+    pub replies: usize,
     /// A runner is there, and so is the engine or it is about to be.
     pub runner: bool,
     pub usage: Usage,
@@ -1698,6 +1701,7 @@ pub(crate) fn read(
                 answered: None,
                 files: 0,
                 turns: 0,
+                replies: 0,
                 runner: false,
                 usage: Usage::default(),
                 copy: false,
@@ -1720,6 +1724,8 @@ pub(crate) fn read(
         waiting,
         report,
         beginning,
+        // Only a notification needs it, and asks for it then.
+        named: _,
     } = look;
     let waiting = waiting
         .into_iter()
@@ -1774,6 +1780,7 @@ pub(crate) fn read(
         answered: report.answered,
         files: report.files,
         turns: report.turn,
+        replies: report.replies,
         runner: report.runner,
         usage: report.usage,
         copy: matches!(report.place, Place::Copy { .. })

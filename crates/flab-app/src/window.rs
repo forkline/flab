@@ -61,6 +61,9 @@ if (back) location.hash = back
 return await until(() => document.getElementById('sign-in') === null)
 ";
 
+/// For a page that is signed in, or is about to be. It doesn't load anew, so what was typed stays.
+const GO: &str = "location.hash = to; return true";
+
 /// Returns once the page asks somebody to sign in.
 const ASKS_TO_SIGN_IN: &str = r"
 const is = () => document.getElementById('sign-in') !== null
@@ -127,6 +130,10 @@ pub struct Window {
     /// recovery screen, and keeps the last one for a while. None if the page was ended.
     processes: RefCell<Vec<Process>>,
     signed_in: RefCell<Vec<Instant>>,
+    /// The page gets a code or is about to, which goes through its address.
+    signs_in: Cell<bool>,
+    /// Where somebody wants the page to go after that.
+    wanted: RefCell<Option<String>>,
     /// The page asks something in a dialog of WebKit, and answers nothing until that is closed.
     has_dialog: Cell<bool>,
     /// It is the question whether to stay.
@@ -187,6 +194,8 @@ impl Window {
                 restarted: Cell::default(),
                 processes: RefCell::default(),
                 signed_in: RefCell::default(),
+                signs_in: Cell::new(true),
+                wanted: RefCell::default(),
                 has_dialog: Cell::default(),
                 asks_to_stay: Cell::default(),
                 is_closing: Cell::default(),
@@ -415,11 +424,40 @@ impl Window {
     /// A page that was opened with a link goes to its place, and stays signed in from then on.
     async fn arrive(self: &Rc<Self>, code: &str) {
         let place = self.shows.place();
-        let place = [("code", code), ("to", place.as_str())];
-        if let Err(problem) = self.ask_page(SIGN_IN, &place).await {
+        if let Err(problem) = self.sign_in(code, &place).await {
             self.app.flab.log.say(&format!("not signed in: {problem}"));
         }
         self.stay_signed_in().await;
+    }
+
+    async fn sign_in(&self, code: &str, to: &str) -> Result<bool, String> {
+        self.signs_in.set(true);
+        let is_in = self.ask_page(SIGN_IN, &[("code", code), ("to", to)]).await;
+        self.signs_in.set(false);
+        if let Some(place) = self.wanted.take() {
+            self.ask_page(GO, &[("to", &place)]).await?;
+        }
+        is_in
+    }
+
+    /// Has the page go to this address of its own. Nobody waits for a page that is busy or was ended.
+    pub fn go_to(self: &Rc<Self>, place: String) {
+        if self.signs_in.get() {
+            self.wanted.replace(Some(place));
+            return;
+        }
+        let it = self.clone();
+        if self.is_ended() {
+            self.say_nothing();
+            spawn(async move { it.load_again(&place).await });
+            return;
+        }
+        spawn(async move {
+            if let Err(problem) = it.ask_page(GO, &[("to", &place)]).await {
+                let problem = format!("the page didn’t go to a conversation: {problem}");
+                it.app.flab.log.say(&problem);
+            }
+        });
     }
 
     /// The key of a page ends after 30 days, or with Flab's database. The person never meets the page
@@ -436,7 +474,7 @@ impl Window {
                 Err("the page doesn’t stay signed in".to_owned())
             } else {
                 match code(&self.app).await {
-                    Ok(code) => self.ask_page(SIGN_IN, &[("code", &code), ("to", "")]).await,
+                    Ok(code) => self.sign_in(&code, "").await,
                     Err(problem) => Err(problem),
                 }
             };
@@ -457,6 +495,7 @@ impl Window {
     /// Loads Flab's page again, such as in a new process or from another port.
     async fn load_again(self: &Rc<Self>, place: &str) {
         let port = self.app.port();
+        self.signs_in.set(true);
         let loaded = match code(&self.app).await {
             Ok(code) => {
                 let link = format!("http://localhost:{port}/#sign-in={code}");
@@ -466,7 +505,7 @@ impl Window {
         };
         match loaded {
             Ok(()) => {
-                let _ = self.ask_page(SIGN_IN, &[("code", ""), ("to", place)]).await;
+                let _ = self.sign_in("", place).await;
                 self.stay_signed_in().await;
             }
             Err(problem) => self.has_failed(&format!("Flab’s page didn’t load: {problem}")),
@@ -474,7 +513,7 @@ impl Window {
     }
 
     /// Where the page is, without anything that signs somebody in.
-    fn here(&self) -> String {
+    pub fn here(&self) -> String {
         let address = self.view.uri().and_then(|uri| Url::parse(&uri).ok());
         let place = address.and_then(|url| url.fragment().map(str::to_owned));
         let place = place.filter(|place| !place.starts_with("sign-in="));

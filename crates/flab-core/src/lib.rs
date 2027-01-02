@@ -1,7 +1,8 @@
 //! Flab without a UI: work items, runs and their history. See `docs/architecture.md`.
 //!
-//! [`Core`] has every operation. [`http`] offers them to other programs. There is no state in memory,
-//! so several processes can use the same data folder at once, such as `flab serve` and `flab run`:
+//! [`Core`] has every operation. [`http`] offers them to other programs. Nothing that has to last is
+//! only in memory, so several processes can use the same data folder at once, such as `flab serve` and
+//! `flab run`:
 //!
 //! ```text
 //! settings.json     where things are on this machine, written by you. The Setup page sets single
@@ -63,6 +64,7 @@ mod index;
 pub mod interface;
 pub mod journal;
 mod lines;
+mod looking;
 mod map;
 pub mod model;
 mod next;
@@ -88,6 +90,7 @@ mod sentence;
 mod serving;
 mod sign_in;
 pub mod stored;
+pub mod telling;
 mod there;
 pub mod tickets;
 pub mod tools;
@@ -104,6 +107,7 @@ use std::fs::{self, DirBuilder};
 use std::ops::{Deref, DerefMut};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use flab_factory::Limits;
@@ -134,6 +138,7 @@ pub use entries::{EntryFilter, News, Page, Part as EntryPart};
 pub use error::{Error, Result};
 pub use flab_runner::remove::Left;
 use goal::GoalStart;
+pub use looking::{Looking, NewLooking};
 pub use next::{
     ASK_FOR_NOTE, ASK_FOR_SUMMARY, Asked, From as NextFrom, InCopy, Made, Make, NewNext,
     NewSummary, NextLook, Summary as NextSummary,
@@ -213,6 +218,10 @@ struct Shared {
     checking: tokio::sync::Mutex<()>,
     /// Held while a folder dialog is open.
     choosing: Arc<tokio::sync::Mutex<()>>,
+    /// What the pages that are open here say that the person looks at.
+    looking: Mutex<Looking>,
+    /// Flab reaches a program that shows notifications.
+    can_notify: AtomicBool,
 }
 
 /// Which runs to list. Without a filter, all of them.
@@ -363,6 +372,8 @@ impl Core {
                 follows: watch::Sender::new(()),
                 checking: tokio::sync::Mutex::default(),
                 choosing: Arc::default(),
+                looking: Mutex::default(),
+                can_notify: AtomicBool::default(),
             }),
         })
     }

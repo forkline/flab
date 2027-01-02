@@ -20,6 +20,7 @@ use std::io::{self, Write as _};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -90,6 +91,8 @@ pub struct Ready {
     pub menu: Option<MenuState>,
     /// A folder dialog can open on this computer: see [`Core::folder_dialog`].
     pub choose_folder: bool,
+    /// Flab reaches a program on this computer that shows notifications.
+    pub can_notify: bool,
     pub steps: Steps,
     /// Nothing is left to do.
     pub complete: bool,
@@ -928,6 +931,7 @@ impl Core {
                 .then(|| Menu::here()?.state())
                 .and_then(Result::ok),
             choose_folder: choose::can_choose(),
+            can_notify: self.shared.can_notify.load(Relaxed),
             steps,
             complete,
         })

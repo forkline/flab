@@ -17,12 +17,12 @@ use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, sleep, spawn};
 use std::time::{Duration, Instant};
 
-use flab_local::app::Place;
+use flab_local::app::{Place, Reply, Wish};
 use tempfile::TempDir;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    AtomEnum, ClientMessageEvent, ConnectionExt, EventMask, ImageFormat, KEY_PRESS_EVENT,
-    KEY_RELEASE_EVENT, MapState,
+    AtomEnum, ClientMessageEvent, ConnectionExt, EventMask, ImageFormat, InputFocus,
+    KEY_PRESS_EVENT, KEY_RELEASE_EVENT, MapState,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -52,6 +52,7 @@ if (location.port) setTimeout(async () => {
   if (location.hash.endsWith('loops')) for (const end = Date.now() + 9000; Date.now() < end; );
   if (location.hash.endsWith('floods')) for (let i = 0; i < 400_000; i++) postMessage('x'.repeat(200) + i)
   if (location.hash.endsWith('looks-around')) document.title = await lookAround()
+  if (location.hash.endsWith('types-in-a-frame')) typeInAFrame()
 }, 1000)
 // As Flab's page: it asks whoever has the port, without anything secret, and sends a pass only once
 // Flab has answered. Only a stranger says 200 to such a question.
@@ -72,6 +73,16 @@ async function meetStranger() {
     await fetch('/api/events?' + i, { headers }).catch(() => {})
   }
   document.title = 'sent its pass'
+}
+// As somebody who writes in a tool. Flab's page asks the same of its document.
+function typeInAFrame() {
+  const frame = document.body.appendChild(document.createElement('iframe'))
+  const there = frame.contentDocument
+  there.body.appendChild(there.createElement('input')).focus()
+  setInterval(() => {
+    const who = document.activeElement?.tagName
+    document.title = `${who} ${document.hasFocus() ? 'has' : 'is without'} the keyboard`
+  }, 100)
 }
 async function lookAround() {
   const found = []
@@ -315,6 +326,25 @@ impl Bench {
         x.get_input_focus().unwrap().reply().unwrap();
     }
 
+    /// Gives the keyboard to this window, or takes it from all of them.
+    fn focus(&self, window: Option<u32>) {
+        let (x, _) = RustConnection::connect(Some(&self.display)).unwrap();
+        let window = window.unwrap_or(x11rb::NONE);
+        x.set_input_focus(InputFocus::NONE, window, x11rb::CURRENT_TIME)
+            .unwrap();
+        x.get_input_focus().unwrap().reply().unwrap();
+    }
+
+    /// Asks the running app for this conversation, as Flab does after a press on a notification.
+    fn ask_for(&self, conversation: &str) -> Reply {
+        let wish = Wish {
+            conversation: Some(conversation.to_owned().try_into().unwrap()),
+            ..Wish::default()
+        };
+        let place = Place::new(&self.path("data")).unwrap();
+        place.ask(&wish).unwrap().expect("a running app")
+    }
+
     /// The folder dialog, if it is shown.
     fn dialog(&self) -> Option<u32> {
         let windows = self.windows().into_iter();
@@ -537,6 +567,58 @@ fn each_folder_has_one_window_and_each_window_a_locked_process() {
     bench.close_all();
     // Somebody else started this Flab.
     assert!(serve.child.try_wait().unwrap().is_none());
+}
+
+#[test]
+fn a_conversation_is_shown_where_it_is_open_or_in_the_window_without_a_folder() {
+    let Some(bench) = Bench::new() else { return };
+    let _serve = bench.serve();
+    fs::create_dir_all(bench.path("home/a")).unwrap();
+    bench.flab(&["a"]);
+    let folder = bench.path("home/a");
+    let folder = folder.to_str().unwrap().replace('/', "%2F");
+    let folder = format!("1 at #folder/{folder}");
+    for id in ["c-1", "c-2"] {
+        fs::create_dir_all(bench.path("data/conversations").join(id)).unwrap();
+    }
+
+    // One that this Flab doesn't have opens the window, and that is all.
+    assert!(matches!(bench.ask_for("c-9"), Reply::Opened { .. }));
+    bench.until_titled(&[&folder, "1 at home"]);
+    // The page goes there without loading again.
+    assert!(matches!(bench.ask_for("c-1"), Reply::Focused { .. }));
+    bench.until_titled(&[&folder, "1 at #work/conversation/c-1"]);
+    assert!(matches!(bench.ask_for("c-9"), Reply::Focused { .. }));
+    sleep(Duration::from_secs(1));
+    bench.until_titled(&[&folder, "1 at #work/conversation/c-1"]);
+
+    // A window that isn't there yet opens at it.
+    let windows = bench.windows();
+    let (plain, _) = windows
+        .iter()
+        .find(|(_, title)| title.contains("c-1"))
+        .unwrap();
+    bench.close(*plain);
+    bench.until_titled(&[&folder]);
+    assert!(matches!(bench.ask_for("c-2"), Reply::Opened { .. }));
+    bench.until_titled(&[&folder, "1 at #work/conversation/c-2"]);
+    bench.close_all();
+}
+
+#[test]
+fn a_page_has_the_keyboard_also_while_somebody_types_in_a_frame() {
+    let Some(bench) = Bench::new() else { return };
+    let _serve = bench.serve();
+    fs::create_dir_all(bench.path("home/types-in-a-frame")).unwrap();
+    bench.flab(&["types-in-a-frame"]);
+    let what = || format!("a window: {:?}", bench.windows());
+    until(|| bench.windows().len() == 1, what);
+    let (window, _) = bench.windows()[0];
+    bench.focus(Some(window));
+    bench.until_titled(&["IFRAME has the keyboard"]);
+    bench.focus(None);
+    bench.until_titled(&["IFRAME is without the keyboard"]);
+    bench.close_all();
 }
 
 #[test]

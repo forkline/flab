@@ -4,6 +4,7 @@ mod desktop;
 mod eod;
 mod mcp;
 mod new;
+mod notify;
 mod open;
 mod output;
 #[cfg(test)]

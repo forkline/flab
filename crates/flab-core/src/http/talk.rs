@@ -21,6 +21,7 @@
 //! | `GET /api/conversations/{id}` | Everything about one but its entries: [`crate::Conversation`] |
 //! | `GET /api/attention` | What you did with each conversation: [`crate::Attention`]. Only for Flab's page |
 //! | `POST /api/conversations/{id}/attention` | Writes one [`crate::Fact`] about one, and returns its [`crate::Attended`]. Only for Flab's page |
+//! | `POST /api/looking` | What the person looks at, from [`crate::NewLooking`], so that no notification tells them of it. Only for Flab's page |
 //! | `GET /api/conversations/{id}/entries?before=&limit=&agent=` | A page of entries: [`crate::Page`] |
 //! | `GET /api/conversations/{id}/entries?since=&agent=` | What is new since the `end` of an earlier answer: [`crate::News`] |
 //! | `GET /api/conversations/{id}/pictures/{picture}` | The bytes of a picture of a message, with its content type, never run as a page |
@@ -59,8 +60,8 @@ use super::{Json, Query, Reply as Answer, reading, reply};
 use crate::tools::{InTalk, Tools};
 use crate::{
     ChangeConversation, ConversationFilter, Core, EntryFilter, Error, Fact, NewAlong, NewBranch,
-    NewConversation, NewMessage, NewNext, NewSummary, Reply, Result, SearchFilter, Stop, Sure,
-    cards, may_talk,
+    NewConversation, NewLooking, NewMessage, NewNext, NewSummary, Reply, Result, SearchFilter,
+    Stop, Sure, cards, may_talk,
 };
 
 /// A message with all its cards.
@@ -96,6 +97,7 @@ pub fn routes() -> Router<Core> {
         .route("/api/conversations/{id}", get(read))
         .route("/api/attention", get(attention))
         .route("/api/conversations/{id}/attention", post(attend))
+        .route("/api/looking", post(looking))
         .route("/api/conversations/{id}/remove-copy", post(remove_copy))
         .route("/api/conversations/{id}/delete", post(delete))
         .route("/api/conversations/{id}/entries", get(entries))
@@ -278,6 +280,15 @@ async fn attend(
     Json(fact): Json<Fact>,
 ) -> Answer {
     reply(reading(core, move |core| core.attend(&id, fact, &by)).await?)
+}
+
+async fn looking(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Json(new): Json<NewLooking>,
+) -> Answer {
+    core.looks_at(new, &by)?;
+    reply(json!({}))
 }
 
 async fn entries(

@@ -37,6 +37,8 @@ pub struct Settings {
     pub daily_file: Option<DailyFile>,
     /// The person's editor, by its name in the list of [`crate::editor`]. Any other name opens nothing.
     pub editor: Option<String>,
+    /// Whether a notification of the desktop says that a conversation waits. Without it, it does.
+    pub notifications: Option<bool>,
     /// The file these came from.
     #[serde(skip)]
     file: PathBuf,
