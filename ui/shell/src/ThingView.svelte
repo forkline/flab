@@ -2,6 +2,7 @@
 import { checkedHere, isPullRequest, type Ref, type SharedRecord, type Ticket } from '@forkline/flab-tool'
 import { untrack } from 'svelte'
 import type { AddedAction, Asked, FlabApi } from './api.ts'
+import { modal } from './hands.ts'
 import { type Adds, actionsOn, howOf, rowOf, textOf, titleOfKind, when, whoOf } from './shared.ts'
 import { visibly } from './visibly.ts'
 import { watched } from './watched.svelte.ts'
@@ -48,7 +49,7 @@ const pull = $derived.by(() => {
 
 <dialog
   bind:this={dialog}
-  {@attach (element) => element.showModal()}
+  {@attach modal}
   aria-labelledby="thing-title"
   closedby="any"
   onclose={onClose}

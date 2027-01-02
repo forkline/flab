@@ -166,7 +166,8 @@ test('a command in the folder of the conversation doesn’t repeat its path', as
   create,
 }) => {
   const { bench, card } = await ask(page, create, (bench) => asks('pnpm test', bench.path('shop')))
-  await expect(card).toContainText('In the folder of this conversation')
+  // Nor does it say that it is the usual one. Another one is said, see below.
+  await expect(card).not.toContainText(/folder/)
   await expect(card).not.toContainText(bench.path('shop'))
   await expect(card.locator('pre')).toHaveText(['pnpm test'])
 })
@@ -174,5 +175,4 @@ test('a command in the folder of the conversation doesn’t repeat its path', as
 test('a command whose folder nobody knows says so', async ({ page, create }) => {
   const { card } = await ask(page, create, () => asks('pnpm test', 'unknown'))
   await expect(card).toContainText('Flab doesn’t know in which folder it runs.')
-  await expect(card).not.toContainText('In the folder of this conversation')
 })

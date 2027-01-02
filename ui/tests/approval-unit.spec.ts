@@ -213,10 +213,9 @@ test('a command says where it runs in a few words, and what its settings mean', 
   })
   expect(here.parts).toEqual([
     { label: 'Command', text: 'make' },
-    { label: 'In the folder of this conversation' },
     { label: 'With', text: expect.any(String) },
   ])
-  expect(JSON.parse(here.parts[2]?.text ?? '')).toEqual({ args: ['x'], env: { A: 'b' } })
+  expect(JSON.parse(here.parts[1]?.text ?? '')).toEqual({ args: ['x'], env: { A: 'b' } })
   expect(here.notes).toEqual(notes)
   const there = ask(
     { command: 'make', cwd: '/etc' },

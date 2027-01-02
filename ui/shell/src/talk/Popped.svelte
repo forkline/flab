@@ -5,6 +5,7 @@
  */
 import { type Snippet, tick, untrack } from 'svelte'
 import { withKeyboard } from '../frames.ts'
+import { handBack } from '../hands.ts'
 
 interface Props {
   /** For the ids of elements. */
@@ -74,7 +75,7 @@ function place() {
 function close(back = false) {
   if (!open) return
   open = false
-  if (back) button.focus({ preventScroll: true })
+  if (back) handBack(button)
 }
 
 $effect(() => {

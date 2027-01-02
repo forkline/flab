@@ -174,6 +174,8 @@ test('a passage goes to the field as a card that leads back to it', async ({ pag
   await page.reload()
   await choose(page, /a cent off/)
   await expect(comment).toHaveValue('Half a wo')
+  // The keyboard is in the field of Flab until somebody goes there.
+  await comment.click()
   await comment.press('End')
   await page.keyboard.type('rd')
   await page.keyboard.press('Enter')

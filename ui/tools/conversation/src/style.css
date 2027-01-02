@@ -96,7 +96,7 @@ main {
   flex: 1;
   min-height: 0;
   /* With the room of an entry itself, the first words are 14 px below the top. */
-  padding: calc(8px + var(--room, 0px)) var(--side) 4px;
+  padding: 8px var(--side) 4px;
   overflow-y: auto;
   overflow-wrap: anywhere;
   scrollbar-width: thin;
@@ -553,14 +553,22 @@ article + .message {
 
 .corner {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  /* Within the line around the code, up to its edge: a long line goes on below it, and nothing of that
+     is to be seen through it or beside it. */
+  top: 1px;
+  right: 1px;
   display: flex;
   gap: 2px;
-  opacity: 0.6;
+  padding: 5px 5px 0 0;
+  background: var(--flab-code);
+  border-radius: var(--flab-shape-control, 6px);
 }
 
-.piece:is(:hover, :focus-within) > .corner {
+.corner > .mini svg {
+  opacity: 0.7;
+}
+
+.piece:is(:hover, :focus-within) > .corner svg {
   opacity: 1;
 }
 
@@ -572,10 +580,6 @@ article + .message {
   padding: 0;
   background: none;
   color: var(--flab-text-quiet);
-}
-
-.corner > .mini {
-  background: var(--flab-code);
 }
 
 .mini:hover,

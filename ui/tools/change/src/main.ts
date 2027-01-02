@@ -784,6 +784,15 @@ flab.onFile((path) => {
   void load()
 })
 
+// What counts the files of all turns leads here, also when this shows only one of them.
+flab.onAll(() => {
+  if (scope === 'all' || isWriting()) return
+  scope = 'all'
+  hasChosen = false
+  isAllByItself = false
+  void load()
+})
+
 function goTo(path: string) {
   const view = views.get(path)
   if (!view) return

@@ -335,9 +335,10 @@ test('the choice works with the keyboard, and says what it is', async ({ page, c
   await expect(list.getByRole('option').first()).toContainText('Local Small')
   await page.keyboard.press('Enter')
   await expect(menu(page)).toHaveCount(0)
-  await expect(choice(page)).toBeFocused()
+  await expect(field(page)).toBeFocused()
   await expect(choice(page)).toHaveText('Engine and model: OpenCode · Local Small')
   await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
+  await choice(page).focus()
 
   // A model that the list doesn't have can be written.
   await page.keyboard.press('Enter')
@@ -345,9 +346,10 @@ test('the choice works with the keyboard, and says what it is', async ({ page, c
   await expect(list.getByRole('option')).toHaveText('Use “mine/own”')
   await page.keyboard.press('Escape')
   await expect(menu(page)).toHaveCount(0)
-  await expect(choice(page)).toBeFocused()
+  await expect(field(page)).toBeFocused()
   await expect(choice(page)).toHaveText('Engine and model: OpenCode · Local Small')
   await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
+  await choice(page).focus()
 
   // Going on with Tab leaves it, and closes it.
   await page.keyboard.press('Enter')
@@ -390,7 +392,7 @@ test('a key that was meant for a tool doesn’t open the choice', async ({ page,
 
 type Box = { x: number; y: number; width: number; height: number }
 
-/** The list is all in the window, and not over the field that it belongs to. */
+/** The list is all in the window, and not over the field that it belongs to, unless a phone has no room. */
 async function isClear(page: Page, what: string) {
   await expect(menu(page)).toBeVisible()
   await expect(async () => {
@@ -403,7 +405,8 @@ async function isClear(page: Page, what: string) {
     expect(list.x + list.width, note).toBeLessThanOrEqual(width)
     expect(list.y + list.height, note).toBeLessThanOrEqual(height)
     const isAbove = list.y + list.height <= around.y
-    expect(isAbove || list.y >= around.y + around.height, note).toBe(true)
+    const isLow = width < 760 && around.y < 532
+    expect(isLow || isAbove || list.y >= around.y + around.height, note).toBe(true)
   }).toPass()
 }
 
@@ -416,7 +419,7 @@ const inside = async (part: Locator, all: Locator) => {
 
 const long = `maker/${'a-model-with-a-very-long-name-'.repeat(5)}`
 
-test('on a phone a long name is cut, and the list stays clear of the field', async ({
+test('on a phone a long name is cut, and the list is in the window with four models at once', async ({
   page,
   create,
 }) => {
@@ -444,6 +447,9 @@ test('on a phone a long name is cut, and the list stays clear of the field', asy
 
   await openChoice(page)
   await isClear(page, 'phone')
+  // One chooses from what one sees, so some of them are in sight at once.
+  const seen = menu(page).getByRole('listbox', { name: 'Model' }).getByRole('option')
+  for (const nth of [0, 1, 2, 3]) await expect(seen.nth(nth)).toBeInViewport({ ratio: 1 })
   for (const [width, height] of [
     [390, 560],
     [390, 420],

@@ -20,6 +20,7 @@ export interface Items {
  */
 import { onMount } from 'svelte'
 import { withKeyboard } from '../frames.ts'
+import { byKey, handBack } from '../hands.ts'
 
 interface Props {
   id: string
@@ -35,6 +36,7 @@ interface Props {
 const { id, label, opener, point, groups, onClose }: Props = $props()
 
 let menu: HTMLElement
+const isOfKeys = byKey()
 const width = 268
 
 function place() {
@@ -58,6 +60,8 @@ function place() {
 function close(does?: () => void) {
   const button = opener
   onClose()
+  // Who goes through the list with keys is in it still.
+  if (!does && !isOfKeys) return handBack(button)
   button.focus({ preventScroll: true })
   does?.()
 }

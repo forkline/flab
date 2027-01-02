@@ -1,6 +1,7 @@
 <script lang="ts">
 /** One picture, as large as the window allows. `Esc` closes it. */
 import { untrack } from 'svelte'
+import { modal } from '../hands.ts'
 import { visibly } from '../visibly.ts'
 
 interface Props {
@@ -36,7 +37,7 @@ $effect(() => {
 
 <dialog
   bind:this={dialog}
-  {@attach (element) => element.showModal()}
+  {@attach modal}
   aria-labelledby="{id}-title"
   onclose={onClose}
 >

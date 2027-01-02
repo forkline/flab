@@ -2,6 +2,7 @@
 import type { Conversation, Ref, Work } from '@forkline/flab-tool'
 import { untrack } from 'svelte'
 import type { FlabApi } from '../api.ts'
+import { modal } from '../hands.ts'
 import { when } from '../shared.ts'
 import { visibly } from '../visibly.ts'
 import { type Watched, watched } from '../watched.svelte.ts'
@@ -86,7 +87,7 @@ $effect(() => {
 
 <dialog
   bind:this={dialog}
-  {@attach (element) => element.showModal()}
+  {@attach modal}
   aria-labelledby="{id}-title"
   onclose={onClose}
 >

@@ -6,6 +6,7 @@
 import type { Conversation, Work } from '@forkline/flab-tool'
 import { onDestroy, untrack } from 'svelte'
 import type { FlabApi } from '../api.ts'
+import { modal } from '../hands.ts'
 import { visibly } from '../visibly.ts'
 import type { TalkServices } from './services.ts'
 
@@ -69,7 +70,7 @@ async function put(event: Event) {
 
 <dialog
   bind:this={dialog}
-  {@attach (element) => element.showModal()}
+  {@attach modal}
   aria-labelledby="work-on-title"
   onclose={onClose}
 >

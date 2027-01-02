@@ -453,7 +453,14 @@ test('while the engine starts for a message, no key on the list of modes reaches
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expect(modeRow(page, 'Full access')).toBeDisabled()
-  await modeRow(page, 'Full access').click({ force: true })
+  // Before the browser has drawn the list, a press there would go to the tool behind it.
+  await expect(async () => {
+    await page.mouse.move(1, 1)
+    await modeRow(page, 'Full access').hover()
+    expect(await modeRow(page, 'Full access').evaluate((row) => row.matches(':hover'))).toBe(true)
+  }).toPass()
+  await page.mouse.down()
+  await page.mouse.up()
   await expect(modes(page)).toContainText(wait)
   await page.keyboard.press('Escape')
   await expect(modes(page)).toHaveCount(0)
@@ -617,7 +624,7 @@ test('the keys choose a mode in its list, and send nothing that waits', async ({
   await says(page, 'Changes files without asking')
   await page.keyboard.press('Enter')
   await expect(modes(page)).toHaveCount(0)
-  await expect(modeButton(page)).toBeFocused()
+  await expect(field(page)).toBeFocused()
   await says(page, 'Asks nothing')
   await openModes(page)
   await expect(modes(page)).toContainText(
@@ -862,7 +869,7 @@ test('the list fades where more is below, in a low window', async ({ page, creat
   await bench.serve()
   await openTalk(page, bench)
   await ask(page)
-  await resize(page, { width: 320, height: 540 })
+  await resize(page, { width: 320, height: 290 })
   await openChoice(page)
   const last = menu(page).getByRole('button', { name: 'Ask again' })
   await expect(last).not.toBeInViewport()

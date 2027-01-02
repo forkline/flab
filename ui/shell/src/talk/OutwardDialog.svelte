@@ -7,6 +7,7 @@
 import { onDestroy, tick, untrack } from 'svelte'
 import { type GitFile, type GitStep, sentence } from '../api.ts'
 import Words from '../form/Words.svelte'
+import { modal } from '../hands.ts'
 import Icon from '../Icon.svelte'
 import { exactly, visibly } from '../visibly.ts'
 import { howItEnded, type Kind, type Outward } from './outward.svelte.ts'
@@ -245,8 +246,9 @@ const isReady = $derived(look !== undefined)
 <dialog
   bind:this={dialog}
   {@attach (element) => {
-    element.showModal()
+    const back = modal(element)
     untrack(() => heading)?.focus()
+    return back
   }}
   aria-labelledby="outward-heading"
   onclose={onClose}

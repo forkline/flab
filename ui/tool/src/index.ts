@@ -13,6 +13,7 @@ import type {
   Published,
   Read,
   Ref,
+  Sending,
   WaitingComment,
   WorkChange,
   WriteResult,
@@ -235,10 +236,22 @@ export interface Flab<C extends Contract> {
    */
   onSent(hear: (conversation: string) => void): void
   /**
+   * Calls `hear` with a message that is on its way from the field below your tool, as soon as the
+   * person sent it, and with `null` when none is any more: shortly after it arrived, or when it went
+   * back into the field. Take yours away as soon as its entry is there. Only a tool that reads
+   * `flab/conversation` hears it.
+   */
+  onSending(hear: (message: Sending | null) => void): void
+  /**
    * Calls `hear` with the path of a file that the person wants to see in the change that your tool
    * shows, such as the one that they pressed in an answer. It can come before your inputs.
    */
   onFile(hear: (path: string) => void): void
+  /**
+   * Calls `hear` when the person pressed what counts all changes of the conversation, such as
+   * "3 files changed". If your tool shows only a part of them then, show all.
+   */
+  onAll(hear: () => void): void
   /** Publishes a selection that other tools can follow. */
   select<N extends keyof C['selects'] & string>(
     selection: N,
@@ -458,7 +471,10 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
   let hearingGo: ((entry: number) => void) | undefined
   let hearingSent: ((conversation: string) => void) | undefined
   let earlySent: string | undefined
+  let hearingSending: ((message: Sending | null) => void) | undefined
+  let earlySending: Sending | null = null
   let hearingFile: ((path: string) => void) | undefined
+  let hearingAll: (() => void) | undefined
   let earlyFile: string | undefined
   const watchingComments = new Map<string, (comments: readonly WaitingComment[]) => void>()
   const watchers = new Map<string, (bound: Bound, before?: Ref | null) => void>()
@@ -574,10 +590,17 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
         if (hearingSent) return hearingSent(data.conversation)
         earlySent = data.conversation
         return
+      case 'sending':
+        if (hearingSending) return hearingSending(data.message)
+        earlySending = data.message
+        return
       case 'file':
         if (hearingFile) return hearingFile(data.path)
         earlyFile = data.path
         return
+      // A tool that isn't there yet begins with what it begins with.
+      case 'all':
+        return hearingAll?.()
       case 'selected':
         selections.set(data.name, data.ref)
         return selected.get(data.name)?.(data.ref)
@@ -651,10 +674,18 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
       if (earlySent !== undefined) hear(earlySent)
       earlySent = undefined
     },
+    onSending(hear) {
+      hearingSending = hear
+      if (earlySending) hear(earlySending)
+      earlySending = null
+    },
     onFile(hear) {
       hearingFile = hear
       if (earlyFile !== undefined) hear(earlyFile)
       earlyFile = undefined
+    },
+    onAll(hear) {
+      hearingAll = hear
     },
     // Without a name, the first one is what to call.
     watch(...given: unknown[]) {

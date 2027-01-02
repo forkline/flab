@@ -212,7 +212,9 @@ const acts = $derived.by((): Act[] | undefined => {
     if (onKeep) found.push({ words: 'Keep what is open here', does: onKeep })
     found.push({ words: 'Put back what was here', does: onPutBack })
   }
-  if (canArrange) found.push({ words: 'Arrange this workspace', does: arrange })
+  if (canArrange) found.push({ words: 'Arrange this workspace', does: arrange, isFirst: true })
+  if (workspace.yours?.before && !workspace.yours.columns)
+    found.push({ words: 'Bring back how you arranged it', does: onUndo })
   if (isYours) {
     const changed = whatChanged(workspace)
     const about = changed ? `${changed}. You see yours.` : 'Arranged by you.'
@@ -597,9 +599,9 @@ export function show(id: number) {
   raised = [...raised.filter((one) => one !== id), id]
 }
 
-/** The file that the person wants to see in a panel, for each of them. */
-let leads = $state.raw<Record<number, { path: string }>>({})
-export function lead(id: number, path: string) {
+/** The file that the person wants to see in a panel, for each of them, or else all of the change. */
+let leads = $state.raw<Record<number, { path: string | undefined }>>({})
+export function lead(id: number, path?: string) {
   leads = { ...leads, [id]: { path } }
 }
 

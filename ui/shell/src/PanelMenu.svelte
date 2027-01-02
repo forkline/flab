@@ -16,6 +16,8 @@ export interface Act {
   words: string
   /** A sentence about this one and those after it with the same. */
   about?: string
+  /** It stands at the top of the menu of a conversation, where one finds it. */
+  isFirst?: boolean
   does(): void
 }
 </script>
@@ -24,6 +26,7 @@ export interface Act {
 import type { Ref, Ticket } from '@forkline/flab-tool'
 import type { AddedAction, PanelSettings } from './api.ts'
 import { type Board, isSameSource, type Opened, titleOf } from './board.svelte.ts'
+import { modal } from './hands.ts'
 import SettingsForm from './SettingsForm.svelte'
 import { type Adds, titleOfKind } from './shared.ts'
 import { settingsOf } from './tool-settings.ts'
@@ -89,7 +92,7 @@ function leave(then: () => void) {
 
 <dialog
   bind:this={dialog}
-  {@attach (element) => element.showModal()}
+  {@attach modal}
   aria-labelledby="menu-title"
   closedby="any"
   onclose={onClose}

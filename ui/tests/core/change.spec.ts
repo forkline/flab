@@ -57,9 +57,11 @@ test('one press shows all that changed, one more only the newest turn, and it fo
   await change(page).getByRole('combobox', { name: 'An earlier turn' }).selectOption('Turn 1')
   await expect(files(page)).toHaveCount(2)
   await expect(file(page, 'src/cart.js')).toBeVisible()
-  // The same button again opens no second one.
+  // The same button again opens no second one. It counts all, so it leads to all from one turn too.
   await opener(page).click()
   await expect(slot(page, 'Change')).toHaveCount(1)
+  await expect(pressed(page, 'All')).toHaveAttribute('aria-pressed', 'true')
+  await expect(files(page)).toHaveCount(4)
   await expect.poll(() => reading.size).toBe(0)
 })
 
