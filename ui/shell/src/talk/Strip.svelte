@@ -814,7 +814,7 @@ const guard = createGuard(
   () => top,
 )
 const asks = guard.steady(() => placeOf(above))
-const sends = guard.steady(() => bottomOf(root))
+const sends = guard.steady(() => bottomOf(root), true)
 const stops = guard.steady(() => bottomOf(root))
 let goes = $state<HTMLElement>()
 let box = $state<HTMLElement>()
