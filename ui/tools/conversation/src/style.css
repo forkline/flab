@@ -884,7 +884,8 @@ pre {
   white-space: pre-wrap;
 }
 
-/* As it was written, and it scrolls sideways. "Break lines" is for who wants it otherwise. */
+/* As it was written, and it scrolls sideways. "Break lines" is for who wants it otherwise, and
+ * where the conversation is narrow they are broken until somebody says so. */
 pre.code {
   white-space: pre;
 }

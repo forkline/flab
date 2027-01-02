@@ -6,6 +6,7 @@
  */
 import { onDestroy, tick, untrack } from 'svelte'
 import { type GitFile, type GitStep, sentence } from '../api.ts'
+import Told from '../form/Told.svelte'
 import Words from '../form/Words.svelte'
 import { modal } from '../hands.ts'
 import Icon from '../Icon.svelte'
@@ -101,8 +102,21 @@ async function press(event: MouseEvent) {
   chosen = 'changes'
   await outward.go()
   const last = outward.done.at(-1)?.kind
-  if (!outward.stop && pull && last && last !== 'commit') await show('pull')
+  if (!outward.stop && pull && last && last !== 'commit') return show('pull')
+  await tick()
+  if (isOver()) dialog?.close()
 }
+/** The press did all of it, and the dialog has nothing more to give. */
+const isOver = () =>
+  outward.done.length > 0 &&
+  !outward.stop &&
+  !outward.failed &&
+  !outward.problem &&
+  !outward.offered &&
+  !kept &&
+  !pull &&
+  !merge &&
+  plan.length === 0
 
 const keepKey = crypto.randomUUID()
 let kept = $state<string>()
@@ -127,6 +141,13 @@ const doing: Record<Kind, string> = {
 const names: Record<Kind, string> = { commit: 'Commit', push: 'Push', pull_request: 'Pull request' }
 
 const short = (commit: string | undefined) => commit?.slice(0, 7) ?? ''
+/** What brings the branch of a private copy into the person's folder. Flab never merges. */
+const merge = $derived.by(() => {
+  const name = look?.bring ? look.branch : ''
+  // A name that the shell reads as more than a name is quoted.
+  if (!name || name.includes('`')) return
+  return `git merge ${/^[\w./-]+$/.test(name) ? name : `'${name.replaceAll("'", `'\\''`)}'`}`
+})
 const address = $derived(visibly(look?.remote?.address ?? '').replace(/^https?:\/\//, '').replace(/\.git$/, ''))
 /** Where a step goes. */
 const goes = $derived<Record<Kind, string>>({
@@ -302,6 +323,7 @@ const isReady = $derived(look !== undefined)
         </div>
       {/if}
       {#if kept}<p role="status">It is on the branch <code>{visibly(kept)}</code> now.</p>{/if}
+      {#if merge && !isBusy}<Told text={`To have it in your folder, run there \`${merge}\``} />{/if}
 
       {#if !isReady}
         {#if !outward.problem}<p class="quiet">Looking…</p>{/if}

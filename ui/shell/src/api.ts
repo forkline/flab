@@ -818,6 +818,8 @@ export interface GitLook {
   /** The branch that the checkout is on, in `folder`. */
   current?: string
   new_branch: boolean
+  /** The branch has commits from a private copy that the person's checkout hasn't. */
+  bring?: boolean
   /** The remote’s default branch, which a pull request goes into. Flab never pushes to it. */
   base?: string
   remote?: {

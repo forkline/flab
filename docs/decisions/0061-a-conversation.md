@@ -489,7 +489,7 @@ The [menu at `/`](0057-the-field-is-flabs.md#commands-and-files) has all of the 
 
 - **Words are lines of at most 70 characters, and code and tables take the whole width.** What is wider scrolls by itself.
 - **"Copy" is at each block of code and each table,** and below the last answer of a turn, beside its time. Code is copied without its fence, a table so that a spreadsheet takes it, and an answer as it was written. The tool copies with your press, because its frame can't reach the clipboard in any other way, and never reads it.
-- **"Break lines"** is beside it where a line of code is longer than its room. It counts for every block from then on, in this browser.
+- **"Break lines"** is beside it where a line of code is longer than its room. It counts for every block from then on, in this browser. Until somebody presses it, lines are broken where the conversation is narrower than 700 px, as with the change open beside it: what is cut off there isn't looked for.
 - **The name of a file that this conversation changed is a link,** if it can only mean that one. It opens the change beside the conversation, at that file, also if it changed in an earlier turn. Any other name stays a name: what an agent wrote never leads to [your editor](0109-open-in-your-editor.md), not even with your press.
 - **In a long conversation, marks at the right edge** stand for your messages, with their first words, and lead to them. They come with three messages and two heights of the window, and not on a phone. Keys and screen readers have `n`, `p` and the names of the entries.
 
