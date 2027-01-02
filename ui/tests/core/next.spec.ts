@@ -5,9 +5,11 @@ import { command, slot } from '../flab.ts'
 import { fits, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import { Bench } from './bench.ts'
+import { open as openCommit } from './outward.ts'
 import {
   asks,
   choose as fromList,
+  letItAsk,
   more,
   openTalk,
   openWhere,
@@ -36,8 +38,14 @@ async function open(page: Page) {
   await expect(title(page)).toBeVisible()
 }
 
-async function ready(page: Page, bench: Bench, message = 'Round once, at the total') {
+async function ready(
+  page: Page,
+  bench: Bench,
+  message = 'Round once, at the total',
+  { doesAsk = false } = {},
+) {
   await openTalk(page, bench)
+  if (doesAsk) await letItAsk(page)
   await write(page, message)
   await expect(status(page)).toContainText('It’s your turn.')
 }
@@ -205,7 +213,7 @@ test('a press that comes too early makes nothing, and a question is said', async
     talk: [[{ say: 'So once.' }], [Bench.until('go'), asks('make'), 'answered']],
   })
   await bench.serve()
-  await ready(page, bench)
+  await ready(page, bench, undefined, { doesAsk: true })
   await open(page)
   const button = form(page).getByRole('button', { name: 'Make the work item' })
   // As a double click that was meant for something else would.
@@ -249,7 +257,7 @@ test.describe('on a phone', () => {
     const bench = await create({ talk: [[{ say: 'So once.' }], [asks('make'), 'answered']] })
     bench.write('shop/a-very-long-name-of-a-file-that-does-not-fit-on-a-phone.txt', 'x\n')
     await bench.serve()
-    await ready(page, bench)
+    await ready(page, bench, undefined, { doesAsk: true })
     await open(page)
     await choose(page, 'A run of a factory')
     await expect(form(page)).toContainText('a-very-long-name')
@@ -311,19 +319,17 @@ test('the line at the field counts all that nobody has kept, until it is kept', 
   await bench.serve()
   await ready(page, bench, 'Add a file')
   const line = kept(page)
-  const keep = line.getByRole('button', { name: 'Commit…' })
-  await expect(line).toContainText('1 file changed +2 −0, in no branch of your repository')
+  await expect(line).toContainText('1 file changed +2 −0')
 
   // A turn that changes nothing leaves it, and so does a reload.
   await write(page, 'Is that all?')
   await expect(talk(page).getByRole('main')).toContainText('Nothing to change.')
-  await expect(keep).toBeVisible()
   await expect(line).toContainText('1 file changed +2 −0')
   await page.reload()
   await expect(line).toContainText('1 file changed +2 −0')
 
-  await expect(keep).not.toHaveAttribute('aria-disabled', 'true')
-  await keep.click()
+  // The one way to a commit is above the conversation.
+  await openCommit(page)
   const commit = page.getByRole('dialog', { name: 'Commit and push' })
   const go = commit.getByRole('button', { name: 'Commit', exact: true })
   await expect(go).not.toHaveAttribute('aria-disabled', 'true')
@@ -336,10 +342,7 @@ test('the line at the field counts all that nobody has kept, until it is kept', 
   await go.click()
   await expect(commit.getByText(/^Committed [0-9a-f]{7}\.$/)).toHaveCount(1)
   await page.keyboard.press('Escape')
-  // It says nothing of where the file is, which the press has just changed.
-  await expect(line).not.toContainText('branch')
   await expect(line).toContainText('1 file changed +2 −0')
-  await expect(keep).toHaveCount(0)
   release()
   await expect(line).toHaveCount(0)
 
@@ -362,11 +365,10 @@ test('while turns follow each other, the line says that its numbers are older', 
   await bench.serve()
   await ready(page, bench, 'Add a file')
   const line = kept(page)
-  await expect(line).toContainText('1 file changed +1 −0, in no branch of your repository')
+  await expect(line).toContainText('1 file changed +1 −0')
 
   await write(page, 'Second')
   await expect(line).toContainText('1 file changed +1 −0 before this turn')
-  // It can be looked at, and not kept.
   await expect(line.getByRole('button')).toHaveText(['1 file changed'])
   // This one waits, so no moment is between the two turns in which Flab could count.
   await write(page, 'Third')
@@ -379,7 +381,7 @@ test('while turns follow each other, the line says that its numbers are older', 
   await expect(status(page)).toHaveText('It works.')
   await expect(line).toHaveCount(0)
   bench.let('more')
-  await expect(line).toContainText('1 file changed +2 −0, in no branch of your repository')
+  await expect(line).toContainText('1 file changed +2 −0')
 })
 
 test('a count that fails is said, and not taken for nothing', async ({ page, create }) => {
@@ -410,7 +412,7 @@ test('why no branch can be made is said, and not while that may be over', async 
   const why = 'No branch can be made of it: "sub" is a repository of its own inside the copy'
   await expect(line).toContainText(why)
   // A repository inside the copy counts as a file, without lines.
-  await expect(line).toContainText('1 file changed, in no branch of your repository')
+  await expect(line).toContainText('1 file changed')
 
   await write(page, 'Go on')
   await expect(line).toContainText('before this turn')
@@ -471,7 +473,7 @@ test('a count that arrives late is not shown for another conversation', async ({
   await expect(kept(page)).toHaveCount(0)
 
   await fromList(page, /Add a file/)
-  await expect(kept(page)).toContainText('1 file changed +1 −0, in no branch of your repository')
+  await expect(kept(page)).toContainText('1 file changed +1 −0')
 })
 
 test('a lost answer and a reload don’t make a second thing', async ({ page, create }) => {

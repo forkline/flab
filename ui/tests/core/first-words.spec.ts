@@ -10,6 +10,7 @@ import {
   field,
   openTalk,
   press,
+  rowOf,
   status,
   strip,
   talk,
@@ -37,7 +38,8 @@ async function sendWithEnter(page: Page) {
   await field(page).fill(first)
   await expect(press(page, 'Send')).not.toHaveAttribute('aria-disabled', 'true')
   await field(page).press('Enter')
-  await expect(strip(page).getByText('Sending…')).toBeVisible()
+  await expect(talk(page).locator('article.sending')).toContainText(first)
+  await expect(field(page)).toHaveValue('')
 }
 
 const drafts = (page: Page) =>
@@ -65,9 +67,9 @@ test('it is in the field of the conversation that the message made, where it was
   await openTalk(page, bench)
   const letGo = await hold(page)
   await sendWithEnter(page)
-  await page.keyboard.type(' And why')
+  await page.keyboard.type('And why')
   for (let n = 0; n < 3; n++) await page.keyboard.press('ArrowLeft')
-  const words = `${first} And why`
+  const words = 'And why'
   const at = words.length - 3
   letGo('arrive')
   await made(page)
@@ -90,13 +92,13 @@ test('it stays for the new one if the message is refused', async ({ page, create
   await openTalk(page, bench)
   const letGo = await hold(page)
   await sendWithEnter(page)
-  await page.keyboard.type(' And why')
+  await page.keyboard.type('And why')
   letGo('refuse')
   await expect(strip(page).getByRole('alert')).toContainText(/not now/i)
   await expect(field(page)).toHaveAttribute('aria-label', 'First message')
-  await expect(field(page)).toHaveValue(`${first} And why`)
+  await expect(field(page)).toHaveValue(`${first}\n\nAnd why`)
   await expect(field(page)).toBeFocused()
-  expect(await drafts(page)).toEqual([['draft new', `${first} And why`]])
+  expect(await drafts(page)).toEqual([['draft new', `${first}\n\nAnd why`]])
 })
 
 test('it waits there for somebody who went to another conversation', async ({ page, create }) => {
@@ -106,7 +108,7 @@ test('it waits there for somebody who went to another conversation', async ({ pa
   await openTalk(page, bench)
   const letGo = await hold(page)
   await sendWithEnter(page)
-  await page.keyboard.type(' And why')
+  await page.keyboard.type('And why')
   await choose(page, 'Old one')
   await made(page)
   // Where the person is now, on something else than the field.
@@ -118,14 +120,14 @@ test('it waits there for somebody who went to another conversation', async ({ pa
     .not.toContain('draft new')
   const [[name, text] = []] = await drafts(page)
   expect(name).not.toBe(`draft ${old}`)
-  expect(text).toBe(`${first} And why`)
+  expect(text).toBe('And why')
   await expect(field(page)).toHaveValue('')
   await expect(engine).toBeFocused()
 
   await command(page, 'New conversation')
   await expect(field(page)).toHaveValue('')
   await choose(page, first)
-  await expect(field(page)).toHaveValue(`${first} And why`)
+  await expect(field(page)).toHaveValue('And why')
 })
 
 test('a field follows another tab that chose another place before it wrote', async ({
@@ -167,7 +169,7 @@ test('what another tab writes meanwhile stays in its new one', async ({
   const letGo = await hold(page)
   await field(page).fill(first)
   await click(page, 'Send')
-  await expect(strip(page).getByText('Sending…')).toBeVisible()
+  await expect(talk(page).locator('article.sending')).toContainText(first)
   // Only the tab in front has the keyboard in a field.
   await field(page).blur()
   await expect(field(other)).toHaveValue(first)
@@ -195,18 +197,18 @@ test('what was written here leaves the new one of another tab too', async ({
   await field(other).blur()
   const letGo = await hold(page)
   await sendWithEnter(page)
-  await page.keyboard.type(' And why')
-  await expect(field(other)).toHaveValue(`${first} And why`)
+  await page.keyboard.type('And why')
+  await expect(field(other)).toHaveValue('And why')
   letGo('arrive')
   await made(page)
-  await expect(field(page)).toHaveValue(`${first} And why`)
+  await expect(field(page)).toHaveValue('And why')
   await expect(field(other)).toHaveValue('')
   // Nothing of it is in the way of the next one.
   await write(other, 'Next')
   await expect(status(other)).toContainText('It’s your turn.')
 })
 
-test('what “Work on this” puts there meanwhile doesn’t go into the made one', async ({
+test('what “Work on this” puts there meanwhile stays in the new one, and so do the words', async ({
   page,
   create,
 }) => {
@@ -235,11 +237,12 @@ test('what “Work on this” puts there meanwhile doesn’t go into the made on
   // Its goal, and the notes anew for the work on it.
   await expect(strip(page)).toContainText('2 cards go along.')
   await field(page).press('End')
-  await page.keyboard.type(' And why')
+  await page.keyboard.type('And why')
   letGo('arrive')
-  await made(page)
-  await expect(field(page)).toHaveValue(`${first} And why`)
-  await expect(strip(page)).not.toContainText('along.')
+  await expect(rowOf(page, first)).toBeVisible()
+  await expect(field(page)).toHaveAttribute('aria-label', 'First message')
+  await expect(field(page)).toHaveValue('And why')
+  await expect(strip(page)).toContainText('2 cards go along.')
 })
 
 const second = `title: Second
@@ -260,16 +263,16 @@ test('somebody who writes another new one elsewhere keeps it under their fingers
   const letGo = await hold(page)
   await sendWithEnter(page)
   await command(page, 'Go to Second')
-  await expect(field(page)).toHaveValue(first)
+  await expect(field(page)).toHaveValue('')
   await field(page).click()
   await field(page).press('End')
-  await page.keyboard.type(' And why')
+  await page.keyboard.type('And why')
   letGo('arrive')
   // Where it was sent from shows the made conversation now, out of sight.
   const there = page.getByRole('textbox', { name: 'Message', exact: true, includeHidden: true })
   await expect(there).toHaveValue('')
   await expect(field(page)).toHaveAttribute('aria-label', 'First message')
-  await expect(field(page)).toHaveValue(`${first} And why`)
+  await expect(field(page)).toHaveValue('And why')
   await expect(field(page)).toBeFocused()
 })
 
@@ -285,20 +288,20 @@ for (const [where, control] of [
     const letGo = await hold(page)
     await sendWithEnter(page)
     await command(page, 'Go to Second')
-    await expect(field(page)).toHaveValue(first)
+    await expect(field(page)).toHaveValue('')
     await field(page).press('End')
-    await page.keyboard.type(' And why')
+    await page.keyboard.type('And why')
     await control(page).focus()
     await expect(control(page)).toBeFocused()
     letGo('arrive')
     const there = page.getByRole('textbox', { name: 'Message', exact: true, includeHidden: true })
     await expect(there).toHaveValue('')
-    await expect(field(page)).toHaveValue(`${first} And why`)
+    await expect(field(page)).toHaveValue('And why')
     await expect(control(page)).toBeFocused()
   })
 }
 
-test('it still says that Flab wrote it, beside what was written in the made one', async ({
+test('what Flab wrote is sent, and what the person wrote since is only theirs', async ({
   page,
   create,
 }) => {
@@ -315,17 +318,32 @@ test('it still says that Flab wrote it, beside what was written in the made one'
   })
   await click(page, 'Look at shop with me')
   await expect(strip(page)).toContainText('From Flab')
-  const words = await field(page).inputValue()
   await expect(press(page, 'Send')).not.toHaveAttribute('aria-disabled', 'true')
   await field(page).press('Enter')
-  await expect(strip(page).getByText('Sending…')).toBeVisible()
-  await field(page).press('Control+End')
-  await page.keyboard.type(' And this')
+  await expect(field(page)).toHaveValue('')
+  await page.keyboard.type('And this')
   await choose(page, /A look at shop/)
   await made(page)
   await expect(field(page)).toHaveValue('')
   await field(page).fill('Mine')
   arrive()
-  await expect(field(page)).toHaveValue(`${words} And this\n\nMine`)
+  await expect(field(page)).toHaveValue('And this\n\nMine')
+  await expect(strip(page)).not.toContainText('From Flab')
+})
+
+test('it says again that Flab wrote it, if it comes back', async ({ page, create }) => {
+  const bench = await create({ talk: [answer] })
+  await bench.serve()
+  await openTalk(page, bench)
+  const letGo = await hold(page)
+  await click(page, 'Look at shop with me')
+  await expect(strip(page)).toContainText('From Flab')
+  const words = await field(page).inputValue()
+  await expect(press(page, 'Send')).not.toHaveAttribute('aria-disabled', 'true')
+  await field(page).press('Enter')
+  await expect(field(page)).toHaveValue('')
+  await page.keyboard.type('And this')
+  letGo('refuse')
+  await expect(field(page)).toHaveValue(`${words.trim()}\n\nAnd this`)
   await expect(strip(page)).toContainText('From Flab')
 })

@@ -25,7 +25,7 @@
 //! | `POST /api/looking` | What the person looks at, from [`crate::NewLooking`], so that no notification tells them of it. Only for Flab's page |
 //! | `GET /api/conversations/{id}/entries?before=&limit=&agent=` | A page of entries: [`crate::Page`] |
 //! | `GET /api/conversations/{id}/entries?since=&agent=` | What is new since the `end` of an earlier answer: [`crate::News`] |
-//! | `GET /api/conversations/{id}/pictures/{picture}` | The bytes of a picture of a message, with its content type, never run as a page |
+//! | `GET /api/conversations/{id}/pictures/{picture}` | The bytes of a picture of a message, or of a page that its agent looked at, with its content type, never run as a page |
 //! | `POST /api/along` | A card with the exact text for each thing of [`NewAlong`]. Changes nothing |
 //! | `POST /api/conversations/{id}/messages` | Another message, from [`NewMessage`]. It needs a `key`, as above. With `add` it goes into the turn that works. If it can't, it waits for the end of that, and `why` in its [`crate::Waiting`] says the reason. What became of one that went in is `added` in its entry |
 //! | `POST /api/conversations/{id}/answer` | Answers an open request with [`Reply`] |

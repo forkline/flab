@@ -7,6 +7,7 @@ import { untrack } from 'svelte'
 import type { Arranger, Here } from './arranging.svelte.ts'
 import { idOf, nameOf } from './arranging.svelte.ts'
 import { isSameSource, type Opened, type Source, type Tool, titleOf } from './board.svelte.ts'
+import { modal } from './hands.ts'
 import type { Edge, Side, Spot } from './layout.ts'
 import type { Adds } from './shared.ts'
 import { titleOfKind } from './shared.ts'
@@ -127,7 +128,7 @@ function change() {
 
 <dialog
   bind:this={dialog}
-  {@attach (element) => element.showModal()}
+  {@attach modal}
   aria-labelledby="place-title"
   closedby="any"
   onclose={() => onClose(added ?? id)}

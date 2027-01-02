@@ -10,6 +10,7 @@ export interface LinkWords {
 import type { ConnectionAgents, Link, Ref, Work } from '@forkline/flab-tool'
 import { untrack } from 'svelte'
 import type { FlabApi } from './api.ts'
+import { modal } from './hands.ts'
 import { visibly } from './visibly.ts'
 
 interface Props {
@@ -169,7 +170,7 @@ async function putBack(link: Link) {
 
 <dialog
   bind:this={dialog}
-  {@attach (element) => element.showModal()}
+  {@attach modal}
   aria-labelledby="links-title"
   onclose={() => onClose(changed)}
 >

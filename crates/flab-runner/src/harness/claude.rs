@@ -19,7 +19,8 @@ use super::{
     RepositoryFiles, SAY_IF_WORKING, SHOW_AGENTS, STOP_AGENT, TAKE_BACK_ADDED, TAKE_PICTURES,
     TELL_LIMITS, TELL_SUMMARIES, Theirs,
 };
-use crate::models::shown;
+use crate::models::{ForPerson, shown};
+use crate::record::Mode;
 use crate::talk::ContextUse;
 
 /// The command of the engine `claude` that Flab offers by itself. It names no program, because an
@@ -187,11 +188,35 @@ impl Harness for Claude {
         }
     }
 
+    /// Without the one that only some models have.
+    fn before_it_is_heard(&self) -> ForPerson {
+        let modes: Vec<Mode> = flab_claude::usual_modes()
+            .map(|(mode, name, does, asks)| Mode {
+                mode: mode.to_owned(),
+                name: Some(name.to_owned()),
+                description: does.map(str::to_owned),
+                asks: asks.map(str::to_owned),
+                paid: false,
+            })
+            .collect();
+        let free = modes
+            .iter()
+            .find(|one| one.asks.as_deref() == Some("never"));
+        ForPerson {
+            mode: free.cloned(),
+            modes,
+        }
+    }
+
+    fn has_full_access(&self) -> bool {
+        true
+    }
+
     fn why_not_in(&self, mode: &str) -> Option<&'static str> {
         match mode {
             "bypassPermissions" => Some(
-                "Claude Code asks nothing only in a session that began that way, by your own \
-                 Claude Code settings",
+                "Claude Code has full access only in a conversation that you began on Flab's page, \
+                 not as root, and not if its settings switch that off",
             ),
             "auto" => Some("Claude Code doesn't have this mode with the model that it uses now"),
             _ => None,

@@ -61,6 +61,17 @@ export const keyOf = (spot: Spot) =>
     sumOf(textOf(spot)),
   ])
 
+/** The file of a key, and the lines from one to the other, if they are there after the change. */
+export function rangeOf(key: string): { path: string; range: [number, number] } | undefined {
+  try {
+    const [path, , from, to] = JSON.parse(key) as [string, Side, string, string]
+    const [a, b] = [from, to].map((place) => /^a(\d+)$/.exec(place)?.[1])
+    return a && b ? { path, range: [Number(a), Number(b)] } : undefined
+  } catch {
+    // Not one of these.
+  }
+}
+
 /** The lines that a key is for, if this change has them as they were. */
 export function spotAt(files: readonly File[], key: string): Spot | undefined {
   try {

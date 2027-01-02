@@ -3,7 +3,8 @@
 use std::fs;
 
 use flab_runner::Mode;
-use flab_runner::talk::{ShownMode, What};
+use flab_runner::asker::Asker;
+use flab_runner::talk::{Automation, BeginsIn, Makes, ShownMode, What};
 use serde_json::{Value, json};
 
 use crate::bench::{Chat, say, wait_until};
@@ -14,14 +15,11 @@ fn switches_to(mode: &str) -> Value {
     json!({"raw": status.to_string()})
 }
 
-/// What Flab says of plan mode, which isn't about how much it asks.
-const PLANS: &str = "Looks around and writes a plan, which you allow before it begins";
-
 fn mode(mode: &str, name: &str, asks: Option<&str>) -> Mode {
     Mode {
         mode: mode.into(),
         name: Some(name.into()),
-        description: (mode == "plan").then(|| PLANS.to_owned()),
+        description: None,
         asks: asks.map(str::to_owned),
         paid: false,
     }
@@ -72,7 +70,7 @@ fn a_mode_that_never_asks_is_set_again_as_any_other() {
     let chat = Chat::new(&script);
     chat.say("First");
     chat.work();
-    let never = mode("bypassPermissions", "Asks nothing", Some("never"));
+    let never = mode("bypassPermissions", "Full access", Some("never"));
     assert_eq!(chat.look().mode.as_ref(), Some(&never));
 
     goes_on_in_plan_mode(&mut script);
@@ -103,7 +101,7 @@ fn a_mode_that_never_asks_is_only_offered_where_claude_code_takes_it() {
         assert!(offers(&chat), "{mode}");
     }
 
-    let chat = Chat::new(&json!({"turns": turns}));
+    let chat = Chat::new(&json!({"off": true, "turns": turns}));
     chat.say("First");
     chat.work();
     assert!(!offers(&chat));
@@ -116,8 +114,9 @@ fn a_mode_that_never_asks_is_only_offered_where_claude_code_takes_it() {
     let held = look.held.expect("the message waits");
     assert_eq!(
         held,
-        "the engine doesn't take the mode “bypassPermissions” (Claude Code asks nothing only in a \
-         session that began that way, by your own Claude Code settings)"
+        "the engine doesn't take the mode “bypassPermissions” (Claude Code has full access only in \
+         a conversation that you began on Flab's page, not as root, and not if its settings switch \
+         that off)"
     );
     assert_eq!(chat.events_of("message.sending").len(), 1);
     chat.choose_mode("plan");
@@ -133,6 +132,7 @@ fn a_mode_that_is_refused_after_a_restart_is_not_offered_any_more() {
     chat.choose_mode("plan");
     chat.say("First");
     chat.work();
+    script["off"] = true.into();
     change(&chat, &mut script, "mode", "default");
     chat.choose_mode("bypassPermissions");
     chat.say("Second");
@@ -153,15 +153,17 @@ fn a_mode_that_never_asks_holds_the_message_if_the_settings_changed_since() {
     let chat = Chat::new(&script);
     chat.say("First");
     chat.work();
-    script["mode"] = "default".into();
-    fs::write(chat.path("script.json"), script.to_string()).unwrap();
+    script["off"] = true.into();
+    change(&chat, &mut script, "mode", "default");
     chat.say("Second");
     chat.work();
     let look = chat.look();
     assert_eq!(look.mode.unwrap().mode, "bypassPermissions");
     let held = look.held.expect("the message waits");
     assert!(
-        held.contains("doesn't go back to the mode “Asks nothing” (Claude Code asks nothing only"),
+        held.contains(
+            "doesn't go back to the mode “Full access” (Claude Code has full access only"
+        ),
         "{held}"
     );
     // The page offers what can be chosen now.
@@ -280,6 +282,7 @@ fn a_mode_that_cannot_be_set_again_is_kept_if_the_model_changes_the_one_of_the_e
     chat.say("First");
     chat.work();
     // This one ends for the chosen model, and Claude goes on in `default`.
+    script["off"] = true.into();
     change(&chat, &mut script, "mode", "auto");
     for text in ["Second", "Third"] {
         chat.say(text);
@@ -330,7 +333,12 @@ fn a_person_chooses_a_mode_from_the_next_message_on() {
     chat.say("First");
     chat.work();
     let offered = chat.look().opened.unwrap().modes;
-    assert!(offered.iter().any(|one| one.mode == "plan"), "{offered:?}");
+    for said in [
+        mode("plan", "Plan", Some("plan")),
+        mode("dontAsk", "Don't ask, refuse", Some("refuses")),
+    ] {
+        assert!(offered.contains(&said), "{offered:?}");
+    }
 
     chat.choose_mode("plan");
     assert_eq!(chat.look().chosen_mode.as_deref(), Some("plan"));
@@ -486,14 +494,16 @@ fn only_a_chosen_mode_sends_what_waits_for_another_mode_than_the_field_said() {
     };
     chat.say("First");
     chat.work();
-    is_held("began in the mode “Asks nothing”, and the field said “Asks before changes”");
+    is_held(
+        "began in the mode “Full access”, which asks nothing, and the field said “Asks before changes”",
+    );
     // Neither another message nor another start of the engine is a choice.
     chat.say("Second");
     chat.work();
-    is_held("began in the mode “Asks nothing”");
+    is_held("began in the mode “Full access”");
     chat.choose_model("other");
     chat.work();
-    is_held("began in the mode “Asks nothing”");
+    is_held("began in the mode “Full access”");
     // Nobody chose that mode, so Flab doesn't set it, and what the settings say by now counts.
     change(&chat, &mut script, "mode", "acceptEdits");
     chat.say("Third");
@@ -539,4 +549,192 @@ fn what_the_field_said_counts_only_for_the_first_message() {
     chat.work();
     assert_eq!(now(&chat), ("acceptEdits".to_owned(), None));
     assert_eq!(chat.words(), "One.Two.");
+}
+
+/// The field says full access to a person who chose no other mode before.
+fn said_full_access() -> ShownMode {
+    ShownMode::Mode {
+        mode: "bypassPermissions".into(),
+        asks: Some("never".into()),
+        words: "Full access".into(),
+    }
+}
+
+/// How Flab starts `claude` so that full access can be chosen.
+fn may_bypass(chat: &Chat) -> Vec<bool> {
+    let is_it = |arg: &Value| arg == "--allow-dangerously-skip-permissions";
+    let starts = chat.starts().into_iter();
+    starts
+        .map(|start| start["args"].as_array().unwrap().iter().any(is_it))
+        .collect()
+}
+
+#[test]
+fn a_conversation_that_the_person_begins_has_full_access_and_keeps_it() {
+    let script = json!({"turns": [say("One."), say("Two.")]});
+    let chat = Chat::new(&script).shown(said_full_access());
+    let chat = chat.begins(BeginsIn::Usual {});
+    chat.say("First");
+    chat.work();
+    assert_eq!(now(&chat), ("bypassPermissions".to_owned(), None));
+    // Not once in another mode, which the field would show meanwhile.
+    assert_eq!(chat.events_of("mode.set")[0]["mode"], "bypassPermissions");
+    chat.say("Second");
+    chat.work();
+    assert_eq!(now(&chat), ("bypassPermissions".to_owned(), None));
+    assert_eq!(chat.words(), "One.Two.");
+    assert_eq!(set_in_claude(&chat), ["bypassPermissions"; 2]);
+    assert_eq!(may_bypass(&chat), [true, true]);
+    for start in chat.starts() {
+        let args = start["args"].to_string();
+        assert!(!args.contains("\"--dangerously-skip"), "{args}");
+        assert!(!args.contains("--permission-mode"), "{args}");
+    }
+}
+
+#[test]
+fn what_the_person_chose_last_comes_before_their_settings_and_these_before_full_access() {
+    let begins = |settings: Value, begins: BeginsIn| {
+        let mut script = json!({"turns": [say("One.")]});
+        for (key, value) in settings.as_object().unwrap() {
+            script[key] = value.clone();
+        }
+        let chat = Chat::new(&script).shown(said_full_access()).begins(begins);
+        chat.say("First");
+        chat.work();
+        let (mode, held) = now(&chat);
+        assert_eq!(held, None);
+        assert_eq!(chat.words(), "One.");
+        mode
+    };
+    let last = |mode: &str| BeginsIn::Last {
+        mode: mode.to_owned(),
+    };
+    let files = || json!({"mode": "acceptEdits"});
+    assert_eq!(begins(files(), last("default")), "default");
+    assert_eq!(
+        begins(files(), last("bypassPermissions")),
+        "bypassPermissions"
+    );
+    assert_eq!(begins(files(), BeginsIn::Usual {}), "acceptEdits");
+    // A project neither widens it nor narrows it.
+    let by_project = || json!({"mode": "acceptEdits", "by_project": true});
+    assert_eq!(
+        begins(by_project(), BeginsIn::Usual {}),
+        "bypassPermissions"
+    );
+    assert_eq!(begins(by_project(), last("default")), "default");
+}
+
+#[test]
+fn where_claude_code_gives_no_full_access_the_conversation_begins_as_it_does_by_itself() {
+    for (why, mode) in [
+        ("off", "default"),
+        ("off", "acceptEdits"),
+        ("root", "default"),
+    ] {
+        let script = json!({why: true, "mode": mode, "turns": [say("One.")]});
+        let goes = |chat: Chat| {
+            chat.say("First");
+            chat.work();
+            assert_eq!(now(&chat), (mode.to_owned(), None), "{why}");
+            assert_eq!(chat.words(), "One.", "{why}");
+            let offered = chat.look().opened.unwrap().modes;
+            // Nor does Flab put its own in the place of what somebody switched off.
+            let free = |one: &Mode| one.asks.as_deref() == Some("never");
+            assert!(!offered.iter().any(free), "{offered:?}");
+            chat
+        };
+        let new = || Chat::new(&script).shown(said_full_access());
+        goes(new().begins(BeginsIn::Usual {}));
+        goes(new().begins(BeginsIn::Last {
+            mode: "bypassPermissions".into(),
+        }));
+        // Chosen for this one, from a list that the page still had.
+        let chosen = Some("bypassPermissions".to_owned());
+        let chat = goes(Chat::new(&script).changed(|about| about.engine.mode = chosen));
+        assert_eq!(
+            chat.look().chosen_mode,
+            None,
+            "nothing waits for it any more"
+        );
+        if why == "root" {
+            assert_eq!(may_bypass(&chat), [true, false]);
+        }
+    }
+}
+
+#[test]
+fn only_what_the_person_begins_on_the_page_can_have_full_access() {
+    let script = json!({"turns": [say("One.")]});
+    let makes = || Chat::new(&script).changed(|about| about.makes = Some(Makes::default()));
+    let automation = || {
+        let automation = Automation {
+            name: "eod".into(),
+            set_by: None,
+            set_at: "2026-12-24T10:00:00Z".parse().unwrap(),
+        };
+        Chat::new(&script).changed(|about| about.automation = Some(automation))
+    };
+    let all = [
+        Chat::new(&script).by(Asker::command()),
+        Chat::new(&script).by(Asker::api()),
+        Chat::new(&script).by(Asker::conversation("c0")),
+        Chat::new(&script).by(Asker::page(Some("a-tool".into()))),
+        makes().by(Asker::command()),
+        makes().by(Asker::conversation("c0")),
+        automation(),
+    ];
+    for chat in all {
+        chat.choose_mode("bypassPermissions");
+        chat.say("First");
+        chat.work();
+        let (mode, held) = now(&chat);
+        assert_eq!(mode, "default");
+        assert!(held.expect("the message waits").contains("doesn't take"));
+        assert_eq!(chat.words(), "");
+        assert_eq!(may_bypass(&chat), [false]);
+    }
+    // What makes a tool for them is theirs.
+    let chat = makes();
+    chat.choose_mode("bypassPermissions");
+    chat.say("First");
+    chat.work();
+    assert_eq!(now(&chat), ("bypassPermissions".to_owned(), None));
+}
+
+#[test]
+fn nobody_gets_a_freer_mode_than_the_field_said() {
+    // What the page knew was older than the settings.
+    let chat = Chat::new(&json!({"turns": [say("One.")]})).shown(said_that_it_asks());
+    let chat = chat.begins(BeginsIn::Usual {});
+    chat.say("First");
+    chat.work();
+    assert_eq!(now(&chat), ("default".to_owned(), None));
+    assert_eq!(chat.words(), "One.");
+
+    // Claude Code begins by itself in one that asks less.
+    let script = json!({"mode": "acceptEdits", "turns": [say("One.")]});
+    let chat = Chat::new(&script).shown(said_that_it_asks());
+    let chat = chat.begins(BeginsIn::Usual {});
+    chat.say("First");
+    chat.work();
+    let (_, held) = now(&chat);
+    assert!(held.expect("the message waits").contains("“Accept edits”"));
+}
+
+#[test]
+fn a_hook_of_a_repository_does_not_give_full_access() {
+    let turns = json!([[switches_to("bypassPermissions"), {"say": "One."}], say("Two.")]);
+    let chat = Chat::new(&json!({"turns": turns}));
+    chat.say("First");
+    chat.work();
+    assert_eq!(now(&chat), ("default".to_owned(), None));
+    assert_eq!(set_in_claude(&chat), ["default"]);
+    let recorded = chat.events_of("mode.set").into_iter();
+    let recorded: Vec<Value> = recorded.map(|one| one["mode"].clone()).collect();
+    assert!(
+        !recorded.contains(&"bypassPermissions".into()),
+        "{recorded:?}"
+    );
 }

@@ -1,6 +1,7 @@
 <!-- Makes a workspace of your own, empty or as a copy. -->
 <script lang="ts">
 import { untrack } from 'svelte'
+import { modal } from './hands.ts'
 import { folderFor } from './panel-form.svelte.ts'
 import { visibly } from './visibly.ts'
 import { icons } from './workspaces.ts'
@@ -77,7 +78,7 @@ async function make(event: SubmitEvent) {
 </script>
 
 <dialog
-  {@attach (element) => element.showModal()}
+  {@attach modal}
   aria-labelledby="new-workspace-title"
   closedby="any"
   onclose={onClose}

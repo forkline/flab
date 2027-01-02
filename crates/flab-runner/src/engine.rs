@@ -266,6 +266,19 @@ struct Settings(Arc<Mutex<Told>>);
 struct Told {
     session: Option<String>,
     options: Option<Vec<SessionConfigOption>>,
+    /// Flab's full access is on, and the mode that the engine had when it began: nothing if it has
+    /// none. In any other mode of the engine it doesn't count.
+    within: Option<Option<String>>,
+}
+
+impl Told {
+    /// What the engine says now. If it left the mode in which it had full access, only the person
+    /// gives that again.
+    fn hear(&mut self, options: Vec<SessionConfigOption>) {
+        let now = mode_of(Some(&options)).map(|mode| mode.mode);
+        self.options = Some(options);
+        self.within.take_if(|within| *within != now);
+    }
 }
 
 impl Settings {
@@ -278,6 +291,7 @@ impl Settings {
         *self.told() = Told {
             session: Some(session),
             options,
+            within: None,
         };
     }
 
@@ -291,7 +305,7 @@ impl Settings {
             && params["sessionId"].as_str() == told.session.as_deref()
             && let Some(options) = options_in(&params["update"])
         {
-            told.options = Some(options);
+            told.hear(options);
         }
     }
 }
@@ -307,15 +321,43 @@ fn content(text: &str, pictures: &[WithBytes]) -> Vec<ContentBlock> {
     words.into_iter().chain(pictures).collect()
 }
 
-/// An engine can repeat your message with its pictures, each time that it loads the session. Flab
-/// has them, so the record keeps what was said without their bytes, or it would grow by all of
-/// them again with each start.
+/// An engine can repeat your message with its pictures, each time that it loads the session, and
+/// those that a tool gave, in the call's content and again in its raw output. Flab has the first ones
+/// and shows none of the others, so the record keeps what was said without their bytes, or it would
+/// grow by all of them again with each start.
 fn leave_out_pictures(params: &mut Value) {
     let Some(update) = params.get_mut("update") else {
         return;
     };
-    if update["sessionUpdate"] == "user_message_chunk" && update["content"]["type"] == "image" {
-        update["content"]["data"] = "".into();
+    match update["sessionUpdate"].as_str() {
+        Some("user_message_chunk") if update["content"]["type"] == "image" => {
+            update["content"]["data"] = "".into();
+        }
+        Some("tool_call" | "tool_call_update") => {
+            for part in ["content", "rawOutput"] {
+                if let Some(part) = update.get_mut(part) {
+                    without_pictures(part);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Empties what is a picture in Base64, or an address that has one in it.
+fn without_pictures(value: &mut Value) {
+    match value {
+        Value::Array(all) => all.iter_mut().for_each(without_pictures),
+        Value::Object(all) => {
+            if all.get("type").is_some_and(|kind| kind == "image")
+                && let Some(data @ Value::String(_)) = all.get_mut("data")
+            {
+                *data = "".into();
+            }
+            all.values_mut().for_each(without_pictures);
+        }
+        Value::String(text) if text.starts_with("data:image/") => text.clear(),
+        _ => {}
     }
 }
 
@@ -389,10 +431,13 @@ impl<'a> Connected<'a> {
     /// Agrees with the engine on what both can do, and opens a session: this one, or a new one.
     /// `had_mode` says that the conversation of a new one had a mode in an earlier session, and
     /// `fork` that a new one begins as a copy, which only Claude Code's adapter takes.
+    /// `may_ask_nothing` is for a conversation of the person's own: the mode that asks nothing can be
+    /// chosen in it, and the session doesn't begin in that one because of this.
     pub async fn open(
         self,
         session: Option<&str>,
         had_mode: bool,
+        may_ask_nothing: bool,
         fork: Option<&Fork>,
         access: Option<&Access>,
     ) -> std::result::Result<Session<'a>, NoSession> {
@@ -427,7 +472,11 @@ impl<'a> Connected<'a> {
             })?;
             self.replaying.store(true, Ordering::SeqCst);
             let load = LoadSessionRequest::new(session.to_owned(), self.folder);
-            let load = load.mcp_servers(servers);
+            let mut load = load.mcp_servers(servers);
+            if may_ask_nothing {
+                let may = (flab_claude::MAY_ASK_NOTHING.to_owned(), true.into());
+                load = load.meta(Meta::from_iter([may]));
+            }
             let (settings, id) = (self.settings.clone(), session.to_owned());
             let loaded = ask(&engine, load, move |loaded| {
                 settings.open(id, loaded.config_options.clone());
@@ -449,6 +498,9 @@ impl<'a> Connected<'a> {
             if had_mode {
                 meta.insert("flab/hadMode".to_owned(), true.into());
             }
+            if may_ask_nothing {
+                meta.insert(flab_claude::MAY_ASK_NOTHING.to_owned(), true.into());
+            }
             if let Some(fork) = fork {
                 let copy = json!({"from": fork.session, "at": fork.at});
                 meta.insert(flab_claude::FORK.to_owned(), copy);
@@ -469,6 +521,10 @@ impl<'a> Connected<'a> {
             session: id.clone(),
         })?;
         harness::opened(harness, &mut description, meta.as_ref(), options.as_deref());
+        let own_mode = meta
+            .as_ref()
+            .and_then(|meta| meta.get(flab_claude::OWN_MODE));
+        let own_mode = own_mode.and_then(Value::as_str).map(str::to_owned);
         harness::listed(harness, &mut description, self.list.as_ref());
         record(Event::SessionDescribed {
             harness: Some(description.clone()),
@@ -499,6 +555,10 @@ impl<'a> Connected<'a> {
                 })?,
             }
         }
+        let has_free = harness.has_full_access()
+            || modes_of(options.as_deref())
+                .iter()
+                .any(|mode| mode.asks.as_deref() == Some("never"));
         Ok(Session {
             id,
             engine,
@@ -511,6 +571,9 @@ impl<'a> Connected<'a> {
             can_ask: false,
             opened: Mutex::default(),
             keeps_mode: Mutex::new(later),
+            own_mode,
+            may_ask_nothing,
+            gives_full_access: may_ask_nothing && !has_free,
             keeps,
             sets_effort: AtomicBool::new(!is_new),
         })
@@ -586,6 +649,12 @@ pub struct Session<'a> {
     opened: Mutex<HashSet<String>>,
     /// Where the mode in which it began is still to be kept, for this command.
     keeps_mode: Mutex<Option<(Keep<'a>, &'a [String])>>,
+    /// The mode that the person's own settings of the engine name, if it says so.
+    own_mode: Option<String>,
+    /// It was opened for a conversation in which the person may choose the mode that asks nothing.
+    may_ask_nothing: bool,
+    /// The same, for an engine without such a mode. Flab has one for it, and answers what it asks.
+    gives_full_access: bool,
     /// Where to keep which levels of effort its models have.
     keeps: Option<(Keep<'a>, &'a [String])>,
     /// Somebody chose a level, now or in an earlier process, so the one that it uses isn't its own.
@@ -639,9 +708,23 @@ impl Session<'_> {
     }
 
     pub async fn set_mode(&self, wanted: &str) -> acp::Result<()> {
+        let wanted = &*self.really(wanted);
+        if self.gives_full_access && wanted == models::FULL_ACCESS {
+            return self.begin_full_access().await;
+        }
+        // Also if the engine then refuses the other one: somebody doesn't want it any more.
+        self.end_full_access();
+        if self.is_in(wanted) && wanted == models::AS_IT_IS {
+            return Ok(());
+        }
         self.refuse_denied(harness::CHOOSE_MODE)?;
         let modes = available(self.options().as_deref(), "mode");
         if !modes.iter().any(|mode| mode == wanted) {
+            if wanted == models::FULL_ACCESS {
+                let why =
+                    "there is full access only in a conversation that you began on Flab's page";
+                return Err(internal(why));
+            }
             if let Some(why) = self.harness.why_not_in(wanted) {
                 return Err(internal(why));
             }
@@ -657,6 +740,68 @@ impl Session<'_> {
             mode: wanted.to_owned(),
         })?;
         self.set("mode", wanted).await
+    }
+
+    /// What a word of Flab for a mode means in this session. It stands for the engine's own full
+    /// access, if that has it after all, and for the mode that the engine is in.
+    fn really(&self, wanted: &str) -> String {
+        let free = || {
+            self.mode_that_asks("never")
+                .filter(|_| self.may_ask_nothing)
+        };
+        let real = match wanted {
+            models::FULL_ACCESS if !self.gives_full_access => free(),
+            models::AS_IT_IS => self.engine_mode().map(|now| now.mode),
+            _ => None,
+        };
+        real.unwrap_or_else(|| wanted.to_owned())
+    }
+
+    /// Flab's full access lies over a mode of the engine. In one that only plans, nothing is allowed
+    /// by itself, so it leaves that.
+    async fn begin_full_access(&self) -> acp::Result<()> {
+        if !self.can_allow_at_once() {
+            let modes = self.engine_modes().into_iter();
+            let mut other = modes.filter(|one| !models::is_one_step(&one.mode));
+            let other = other.next().ok_or_else(|| {
+                internal("this engine only plans, and Flab gives full access only for work")
+            })?;
+            self.refuse_denied(harness::CHOOSE_MODE)?;
+            self.record(Event::ModeSetting {
+                mode: other.mode.clone(),
+            })?;
+            self.set("mode", &other.mode).await?;
+        }
+        self.allow_at_once();
+        Ok(())
+    }
+
+    /// Whether Flab's full access can begin without a change of the engine's mode.
+    pub fn can_allow_at_once(&self) -> bool {
+        let now = self.engine_mode();
+        self.gives_full_access && !now.is_some_and(|now| models::is_one_step(&now.mode))
+    }
+
+    /// Begins it, in the mode in which the engine is. See [`Session::can_allow_at_once`].
+    pub fn allow_at_once(&self) {
+        let mut told = self.settings.told();
+        let now = mode_of(told.options.as_deref());
+        told.within = Some(now.map(|now| now.mode));
+    }
+
+    /// From now on the person decides again what the engine asks.
+    pub fn end_full_access(&self) {
+        self.settings.told().within = None;
+    }
+
+    /// Whether Flab says yes now to what the engine asks before it runs something.
+    pub fn allows_itself(&self) -> bool {
+        self.gives_full_access && self.settings.told().within.is_some()
+    }
+
+    /// The mode of the engine over which Flab's full access lies.
+    pub fn within(&self) -> Option<String> {
+        self.settings.told().within.clone().flatten()
     }
 
     /// A mode that says of itself that it asks only about more than this.
@@ -684,13 +829,29 @@ impl Session<'_> {
                 .is_some_and(|meta| meta.get("flab/alone") == Some(&Value::Bool(true)))
     }
 
-    /// The mode the engine says it uses.
+    /// The mode that the session is in: the one the engine says it uses, or Flab's over it.
     pub fn mode(&self) -> Option<Mode> {
+        if self.allows_itself() {
+            return Some(models::full_access());
+        }
+        let own = || self.gives_full_access.then(models::as_it_is);
+        self.engine_mode().or_else(own)
+    }
+
+    fn engine_mode(&self) -> Option<Mode> {
         mode_of(self.options().as_deref())
     }
 
     /// All that it can be changed to.
     pub fn modes(&self) -> Vec<Mode> {
+        let modes = self.engine_modes();
+        match self.gives_full_access {
+            true => models::with_full_access(modes),
+            false => modes,
+        }
+    }
+
+    fn engine_modes(&self) -> Vec<Mode> {
         modes_of(self.options().as_deref())
     }
 
@@ -773,6 +934,7 @@ impl Session<'_> {
 
     /// Whether the engine says that it is in this mode.
     pub fn is_in(&self, mode: &str) -> bool {
+        let mode = self.really(mode);
         self.mode().is_some_and(|now| now.mode == mode)
     }
 
@@ -785,7 +947,7 @@ impl Session<'_> {
         let set = SetSessionConfigOptionRequest::new(self.id.clone(), name.to_owned(), wanted);
         let settings = self.settings.clone();
         let set = ask(&self.engine, set, move |set| {
-            settings.told().options = Some(set.config_options.clone());
+            settings.told().hear(set.config_options.clone());
         });
         let got = current(Some(&set.await?.config_options), name);
         if got.as_deref() == Some(wanted) {
@@ -804,11 +966,47 @@ impl Session<'_> {
             .take();
         if let Some((keep, command)) = later {
             let now = models::Begins {
-                mode: self.mode(),
-                modes: self.modes(),
+                mode: self.engine_mode(),
+                modes: self.engine_modes(),
+                for_person: self.may_ask_nothing.then(|| {
+                    Box::new(models::ForPerson {
+                        mode: self.usual_mode(),
+                        modes: self.modes(),
+                    })
+                }),
             };
             models::keep_mode(keep.data, command, keep.spot, now);
         }
+    }
+
+    /// The mode for a conversation that the person begins, if they chose none so far: the one that
+    /// their own settings of the engine name, or else the one that asks nothing, or else the one in
+    /// which the engine begins. If their settings have it begin with a plan, that is what they want. See `docs/decisions/0057-the-field-is-flabs.md`.
+    pub fn usual_mode(&self) -> Option<Mode> {
+        if self.gives_full_access && !self.allows_itself() && !self.can_allow_at_once() {
+            return self.mode();
+        }
+        let mut modes = self.modes();
+        let own = modes
+            .iter()
+            .position(|one| Some(&one.mode) == self.own_mode.as_ref());
+        let free = || {
+            modes
+                .iter()
+                .position(|one| one.asks.as_deref() == Some("never"))
+        };
+        match own.or_else(free) {
+            Some(at) => Some(modes.swap_remove(at)),
+            None => self.mode(),
+        }
+    }
+
+    /// Whether this is the mode of this engine that asks nothing, also while it doesn't offer it.
+    pub fn is_full_access(&self, mode: &str) -> bool {
+        let known = self.harness.before_it_is_heard().mode;
+        mode == models::FULL_ACCESS
+            || known.is_some_and(|one| one.mode == mode)
+            || self.mode_that_asks("never").as_deref() == Some(mode)
     }
 
     /// Finds out whether the engine can say who works. Only before the first prompt: nothing works
@@ -1052,7 +1250,9 @@ impl Turn<'_> {
         refused: &Mutex<Option<String>>,
     ) -> acp::Result<StopReason> {
         let record = |event| self.recorder.record(event).map_err(internal);
-        let mut session = engine.open(self.session, false, None, self.access).await?;
+        let mut session = engine
+            .open(self.session, false, false, None, self.access)
+            .await?;
         // Nobody is there to say yes, so an engine that names a mode in which it writes files
         // without asking gets that. If the person has set up one that asks even less, it stays.
         let model = self.stage.model.as_deref();
@@ -1072,6 +1272,7 @@ impl Turn<'_> {
             session.set_up(mode.as_deref(), model).await?;
         }
         record(Event::ModeSet {
+            within: None,
             mode: session.mode(),
             modes: Vec::new(),
             chosen: None,
@@ -1297,7 +1498,7 @@ pub(crate) fn mode_of(options: Option<&[SessionConfigOption]>) -> Option<Mode> {
     Some(match current_choice(options, "mode") {
         Some(choice) => mode_from(choice),
         None => Mode {
-            mode: short(&select.current_value.0),
+            mode: named(&select.current_value.0),
             name: None,
             description: None,
             asks: None,
@@ -1315,7 +1516,7 @@ pub(crate) fn modes_of(options: Option<&[SessionConfigOption]>) -> Vec<Mode> {
 fn mode_from(choice: &SessionConfigSelectOption) -> Mode {
     let meta = |key| choice.meta.as_ref().and_then(|meta| meta.get(key));
     Mode {
-        mode: short(&choice.value.0),
+        mode: named(&choice.value.0),
         name: models::shown(&choice.name, 100),
         description: choice
             .description
@@ -1324,6 +1525,17 @@ fn mode_from(choice: &SessionConfigSelectOption) -> Mode {
         asks: meta("flab/asks").and_then(Value::as_str).map(short),
         paid: meta("flab/paidByUse").and_then(Value::as_bool) == Some(true),
     }
+}
+
+/// An engine can take the name of a mode from a file of a repository, and one like Flab's own must not
+/// count as that. Nobody can choose it then.
+fn named(mode: &str) -> String {
+    let before = if mode.starts_with(models::FLABS) {
+        "its "
+    } else {
+        ""
+    };
+    short(&format!("{before}{mode}"))
 }
 
 fn short(text: &str) -> String {
@@ -1503,6 +1715,17 @@ mod tests {
         assert_eq!(repeated("user_message_chunk"), "");
         // What an engine says itself stays as it came.
         assert_eq!(repeated("agent_message_chunk"), "R0lG");
+
+        let mut params = json!({"update": {
+            "sessionUpdate": "tool_call_update",
+            "content": [
+                {"type": "content", "content": {"type": "text", "text": "data:image/ is how it begins"}},
+                {"type": "content", "content": {"type": "image", "mimeType": "image/gif", "data": "R0lG"}},
+            ],
+            "rawOutput": {"attachments": [{"type": "file", "url": "data:image/gif;base64,R0lG"}]},
+        }});
+        leave_out_pictures(&mut params);
+        assert!(!params.to_string().contains("R0lG"), "{params}");
     }
 
     /// A stage of a run gets the engine as it is, see [`Turn::run`], and a conversation has its

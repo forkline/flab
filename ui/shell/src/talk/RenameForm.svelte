@@ -5,6 +5,7 @@
  */
 import type { ConversationSummary } from '@forkline/flab-tool'
 import { onDestroy, untrack } from 'svelte'
+import { modal } from '../hands.ts'
 import { visibly } from '../visibly.ts'
 import type { TalkServices } from './services.ts'
 
@@ -62,9 +63,10 @@ async function save(event: Event) {
 <dialog
   bind:this={dialog}
   {@attach (element) => {
-    element.showModal()
+    const back = modal(element)
     // Not when the field gets the focus: WebKit puts the caret at the start after that.
     element.querySelector('input')?.select()
+    return back
   }}
   aria-labelledby="rename-title"
   onclose={onClose}

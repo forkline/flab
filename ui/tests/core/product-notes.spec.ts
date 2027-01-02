@@ -8,7 +8,18 @@ import { command, pressToOpen, resize, slot, tool } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { expect, press, question, start, test, viewer } from './base.ts'
 import { approve, type Bench, write } from './bench.ts'
-import { asked, asks, click, field, more, openTalk, write as say, strip, talk } from './talking.ts'
+import {
+  asked,
+  asks,
+  click,
+  field,
+  letItAsk,
+  more,
+  openTalk,
+  write as say,
+  strip,
+  talk,
+} from './talking.ts'
 import { add, choose, item, openWork } from './work.ts'
 
 export const round = `---
@@ -665,6 +676,7 @@ test('a permission that was refused is kept as a decision', async ({ page, creat
   const bench = await create({ talk: [[asks('cargo publish'), 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await say(page, 'Publish it')
   await asked(bench)
   await click(page, 'No')

@@ -19,7 +19,8 @@ use super::{
     ListCalls, ListSwitch, SAY_IF_WORKING, SHOW_AGENTS, STOP_AGENT, SigningIn, TAKE_BACK_ADDED,
     TELL_LIMITS, TELL_SUMMARIES, Theirs, is_summary, plan_in,
 };
-use crate::models::shown;
+use crate::models::{self, ForPerson, shown};
+use crate::record::Mode;
 use crate::talk::{ContextUse, Tasks};
 
 /// Its own notification about a subagent.
@@ -57,6 +58,10 @@ const LIST_CALLS: usize = 8;
 /// Its flags, with commas between them. `todo` switches that tool on, and `-todo` off. See
 /// `docs/research/opencode.md`.
 const FLAGS: &str = "OPENCODE_FLAGS";
+/// What it says of its modes.
+const BUILD: &str = "The default agent. Executes tools based on configured permissions.";
+const PLAN: &str =
+    "Read-only agent for exploring the codebase and planning work before implementation.";
 /// Settings of its own that a person's environment can name.
 const SETTINGS_FROM: [&str; 4] = [
     "OPENCODE_CONFIG",
@@ -114,6 +119,22 @@ impl Harness for OpenCode {
         };
         known.tried_with(TRIED.map(str::to_owned).to_vec());
         known
+    }
+
+    /// The two of its own that a person can choose. It says itself if their settings have others.
+    fn before_it_is_heard(&self) -> ForPerson {
+        let own = [("build", "Build", BUILD), ("plan", "Plan", PLAN)];
+        let own = own.map(|(mode, name, does)| Mode {
+            mode: mode.to_owned(),
+            name: Some(name.to_owned()),
+            description: Some(does.to_owned()),
+            asks: None,
+            paid: false,
+        });
+        ForPerson {
+            mode: Some(models::full_access()),
+            modes: models::with_full_access(own.to_vec()),
+        }
     }
 
     fn initialized(&self, about: &InitializeResponse, description: &mut Description) {

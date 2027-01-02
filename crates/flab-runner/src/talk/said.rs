@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 
 use super::pictures::{self, PICTURES, Picture, WithBytes};
 use super::state::Talk;
-use crate::asker::{self, Asker};
+use crate::asker::{self, Asker, Through, Who};
 use crate::git::trees::Left;
 use crate::{Error, Result, at, record};
 
@@ -179,6 +179,36 @@ pub struct Engine {
     /// it is another one, that message waits. Nothing for who read nothing, such as a program.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shown_mode: Option<ShownMode>,
+    /// The mode for a conversation that the person began in Flab's field without choosing one there.
+    /// Only the core says this, never whoever asks for the conversation. Missing for every other
+    /// one, and for those of an earlier version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub begins: Option<BeginsIn>,
+}
+
+/// Where a conversation takes its first mode from. See `docs/decisions/0057-the-field-is-flabs.md`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum BeginsIn {
+    /// The one that the person chose last for this engine.
+    Last { mode: String },
+    /// They chose none so far: the one that their own settings of the engine name, or else the one
+    /// that asks nothing.
+    Usual {},
+    /// They may have chosen one, and nobody knows it any more: the engine's own.
+    Own {},
+}
+
+impl Conversation {
+    /// The person began it on Flab's page, so they may choose the mode that asks nothing. Not one of an
+    /// automation, a program or an agent.
+    pub fn may_ask_nothing(&self) -> bool {
+        let by_person = self
+            .by
+            .as_ref()
+            .is_some_and(|by| by.who == Who::Person && by.through == Some(Through::Page));
+        by_person && self.automation.is_none()
+    }
 }
 
 /// What the field says about the mode in which a session will begin.

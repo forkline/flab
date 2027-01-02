@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { Snippet } from 'svelte'
 import type { EditPlan } from './api.ts'
+import { modal } from './hands.ts'
 import PlanFiles from './PlanFiles.svelte'
 import ToRead from './ToRead.svelte'
 import { ToEnd } from './to-end.svelte.ts'
@@ -44,8 +45,9 @@ const read = new ToEnd()
 const counts = $derived(!plan.runs?.length || read.seen)
 
 function show(element: HTMLDialogElement) {
-  element.showModal()
+  const back = modal(element)
   element.querySelector<HTMLElement>('.no')?.focus()
+  return back
 }
 
 async function agree() {

@@ -1,6 +1,8 @@
 //! The change of a conversation and of each of its turns, as evidence. See
 //! `docs/decisions/0061-a-conversation.md#the-change-of-each-turn`.
 
+use std::collections::BTreeMap;
+
 use flab_runner::asker::{Asker, Who};
 use flab_runner::talk;
 use serde::Serialize;
@@ -17,6 +19,10 @@ pub struct Change {
     /// The patch, to read as evidence of the conversation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub patch: Option<Ref>,
+    /// By its path, for each changed file with lines in the patch: all lines that it has where the
+    /// change ends, to read as evidence of the conversation.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub whole: BTreeMap<String, Ref>,
 }
 
 impl Core {
@@ -49,11 +55,25 @@ impl Core {
                     "the private copy was removed, and with it the trees of its turns".to_owned(),
                 );
             }
-            return Ok(Change { changes, patch });
+            let whole = BTreeMap::new();
+            return Ok(Change {
+                changes,
+                patch,
+                whole,
+            });
         }
         let changes = talk::changes(&dir, turn).await?;
-        let patch = changes.patch.as_ref();
-        let patch = patch.map(|name| Ref::local("flab/evidence", format!("{id}/{name}")));
-        Ok(Change { changes, patch })
+        let evidence = |name: &String| Ref::local("flab/evidence", format!("{id}/{name}"));
+        let patch = changes.patch.as_ref().map(evidence);
+        let whole = changes.files.iter().filter_map(|file| {
+            let lines = file.lines.as_ref()?;
+            Some((file.path.clone(), evidence(lines)))
+        });
+        let whole = whole.collect();
+        Ok(Change {
+            changes,
+            patch,
+            whole,
+        })
     }
 }

@@ -29,7 +29,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-use crate::models::shown;
+use crate::models::{self, ForPerson, shown};
 use crate::talk::{ContextUse, Tasks};
 
 /// One thing that an engine starts or uses of a repository without asking.
@@ -478,6 +478,21 @@ pub(crate) trait Harness: Sync {
         None
     }
 
+    /// What a conversation that the person begins has, as far as Flab knows it before this engine was
+    /// ever started.
+    fn before_it_is_heard(&self) -> ForPerson {
+        ForPerson {
+            mode: Some(models::full_access()),
+            modes: models::with_full_access(Vec::new()),
+        }
+    }
+
+    /// It has a mode that asks nothing, also where a session doesn't offer it. So Flab never gives it
+    /// another one in its place, such as where its settings switch that off.
+    fn has_full_access(&self) -> bool {
+        false
+    }
+
     /// Why a session doesn't offer this mode, if it is one that the engine has only sometimes.
     fn why_not_in(&self, _mode: &str) -> Option<&'static str> {
         None
@@ -774,6 +789,11 @@ impl ByCommand<'_> {
         self.harness.missing(self.command)
     }
 
+    /// See [`Harness::before_it_is_heard`].
+    pub fn before_it_is_heard(&self) -> ForPerson {
+        self.harness.before_it_is_heard()
+    }
+
     /// See [`Harness::number`].
     pub(crate) fn number(&self, tool: &str, field: &str, value: u64) -> Option<String> {
         self.harness.number(tool, field, value)
@@ -926,12 +946,17 @@ fn server_in<'a>(name: &'a str, between: &str, tool: &str) -> Option<&'a str> {
     (!server.is_empty()).then_some(server)
 }
 
-/// The tool that `name` names, if it is one of this server.
+/// The tool that `name` names, if it is one of this server. With Claude Code, the server's name ends
+/// with the beginning of the session's id, such as `flab_cadf1b27`: see `flab-claude`.
 pub(crate) fn tool_of<'a>(name: &'a str, server: &str) -> Option<&'a str> {
     let mut ways = ALL.iter().filter_map(|one| one.tool_names());
     ways.find_map(|(before, between)| {
         let rest = name.strip_prefix(before)?.strip_prefix(server)?;
-        rest.strip_prefix(between)
+        let of_session = || {
+            let (id, tool) = rest.strip_prefix('_')?.split_once(between)?;
+            (id.len() == 8 && id.chars().all(|c| c.is_ascii_hexdigit())).then_some(tool)
+        };
+        rest.strip_prefix(between).or_else(of_session)
     })
 }
 

@@ -12,6 +12,7 @@ import {
   type Ref,
   type Run,
   runsFrom,
+  type Sending,
   type View,
   visibly,
 } from '@forkline/flab-tool'
@@ -29,6 +30,7 @@ import { withLeftBehind } from './left.ts'
 import { make, setText } from './make.ts'
 import { turnMarks } from './marks.ts'
 import { quotes, type Written } from './passage.ts'
+import { onItsWay } from './pending.ts'
 import { rememberBreaks } from './piece.ts'
 import { isPerson, replies } from './replies.ts'
 import { openRun } from './runs.ts'
@@ -213,17 +215,11 @@ let isOpening = false
 /** Whether that is the place where it is. */
 let isAtTurn = false
 let folding: ReturnType<typeof withLeftBehind> | undefined
-/** What stands above the first message, so that an answer stays where it is when steps fold. */
-let room = 0
 function setFollowing(isOn: boolean) {
   following = isOn
   isOpening = false
   isAtTurn = false
   toEnd.hidden = isOn
-}
-function setRoom(height: number) {
-  room = height
-  main.style.setProperty('--room', `${height}px`)
 }
 const isAtEnd = () => main.scrollHeight - main.scrollTop - main.clientHeight < 8
 /** What somebody does ends the beginning, wherever they are then. */
@@ -306,7 +302,6 @@ function stay() {
     toEnd.hidden = isAtEnd()
     return
   }
-  if (room > 0) useRoom()
   if (following) {
     main.scrollTop = main.scrollHeight
     // As it is now. Somebody can go up before the browser says that the page moved, and next to
@@ -317,16 +312,6 @@ function stay() {
   // At the very top, the browser doesn't keep the place when older ones come.
   // What is known is enough: asking would make it lay out everything with each new word.
   else if (lastTop < 1) main.scrollTop = 1
-}
-/** What has come since takes the room above the first message, and nothing moves. */
-function useRoom() {
-  if (following) main.scrollTop = main.scrollHeight
-  const less = Math.min(room, main.scrollTop)
-  if (less < 1) return
-  const top = main.scrollTop - less
-  setRoom(room - less)
-  main.scrollTop = top
-  lastTop = main.scrollTop
 }
 /** The entries in view, from above. */
 function inView() {
@@ -352,11 +337,8 @@ const reading: Reading = {
     const before = kept?.getBoundingClientRect().top ?? 0
     change()
     if (kept) {
-      const moved = () => kept.getBoundingClientRect().top - before
-      main.scrollTop += moved()
-      // There is nothing more above that could come down.
-      const missing = -moved()
-      if (!place && missing > 0.5) setRoom(room + missing)
+      // With nothing more above that could come down, the page stays at its top, and the answer goes up.
+      main.scrollTop += kept.getBoundingClientRect().top - before
     }
     lastTop = main.scrollTop
     lastHeight = main.clientHeight
@@ -377,12 +359,18 @@ function sent() {
   setFollowing(true)
   stay()
 }
+/** One that was sent at the field below brought the end already. Who goes up after that reads on. */
+let isBrought = false
 /** One that waits for its turn brings the end when it is sent, and not again when it is its turn. */
 function hearWaiting({ waiting = [] }: Conversation) {
   const mine = waiting.filter(({ by }) => isPerson(by)).map(({ id }) => id)
   const isNew = waited && mine.some((id) => !waited?.has(id))
   waited = new Set([...(waited ?? []), ...mine])
-  if (isNew) sent()
+  if (isNew) {
+    pending.clear()
+    if (!isBrought) sent()
+    isBrought = false
+  }
 }
 toEnd.onclick = () => {
   setFollowing(true)
@@ -412,6 +400,24 @@ main.addEventListener('keydown', (event) => {
   next.scrollIntoView({ block: 'nearest' })
 })
 
+/** What a press does something with, or what takes keys. */
+const pressed = 'a, button, input, textarea, select, label, summary, audio, video, [role="button"]'
+/** A browser selects a word at the second press only in a page that has the keyboard already. */
+const secondPress = 400
+let goesOn: ReturnType<typeof setTimeout> | undefined
+// Flab's field has the next letter, and no key has to be told to it. What was selected is for copying.
+addEventListener('click', ({ target, button, detail, defaultPrevented }) => {
+  if (defaultPrevented || button !== 0 || detail === 0) return
+  if (target instanceof Element && target.closest(pressed)) return
+  const place = document.activeElement
+  clearTimeout(goesOn)
+  goesOn = setTimeout(() => {
+    const isThere = document.hasFocus() && document.activeElement === place
+    if (isThere && (getSelection()?.isCollapsed ?? true)) flab.goOn()
+  }, secondPress)
+})
+addEventListener('pointerdown', () => clearTimeout(goesOn))
+
 // Finding words, and putting a passage at the field
 
 const find = finder({
@@ -428,6 +434,7 @@ const find = finder({
   },
   stand: () => setFollowing(false),
   inView,
+  done: () => flab.goOn(),
   leave() {
     const wasFollowing = following
     const place = [...inView()][0]
@@ -495,6 +502,27 @@ flab.onSent((id) => {
   else begunHere = id
 })
 
+/** What is on its way to the conversation that it says. */
+let sending: Sending | null = null
+const pending = onItsWay(main)
+function showPending() {
+  const isHere = sending !== null && sending.conversation === (current?.id ?? null)
+  // The first one of a new conversation is there before the conversation is.
+  talk.hidden = current === null && !isHere
+  lastOnes.hidden = current !== null || isHere || !hasList
+  if (sending && isHere) pending.show(sending)
+  else pending.clear()
+}
+flab.onSending((message) => {
+  const isNext = message !== null && message.at !== sending?.at
+  sending = message
+  if (current === undefined) return
+  showPending()
+  if (!isNext) return
+  isBrought = true
+  sent()
+})
+
 // With a conversation that is known already, this calls `begin` at once: all that it sets is above.
 flab.watch('conversation', (ref, view) => {
   isKnown = true
@@ -508,6 +536,7 @@ flab.watch('conversation', (ref, view) => {
     find.reset()
     passages.show(undefined, goTo)
     main.replaceChildren()
+    showPending()
     void loadList()
     return
   }
@@ -557,6 +586,7 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
   })
   blocks = own
   main.replaceChildren()
+  showPending()
   readRuns.stop()
   lastHead = undefined
   hearHead.clear()
@@ -570,8 +600,8 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
   setFollowing(true)
   isOpening = ref.id !== begunHere
   begunHere = undefined
-  setRoom(0)
   waited = undefined
+  isBrought = false
   arriving = arrivals()
   pastLine.hidden = true
   const short = {
@@ -645,11 +675,13 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
       void showAgent(place, ref, id, uses, AbortSignal.any([signal, inside])),
   }
   const came = (entry: Entry) => {
+    pending.sees(entry, true)
     // Whoever reads the last answer goes on reading it.
     if (isAtTurn) setFollowing(isAtEnd())
     isOpening = false
     if (entry.type === 'message' && isPerson(entry.by) && !waited?.has(entry.id)) sent()
   }
+  const read = (entry: Entry) => pending.sees(entry, false)
   // One that goes on elsewhere has no field here.
   quoteHint.hidden = ref.connection !== 'local'
   passages.show(
@@ -666,11 +698,13 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
         },
     goTo,
   )
-  showAll(main, ref, uses, signal, stay, came, folding, begun.element).catch((error: Error) => {
-    if (signal.aborted) return
-    main.setAttribute('aria-busy', 'false')
-    main.append(make('p', 'problem', `The messages can’t be read. ${error.message}`))
-  })
+  showAll(main, ref, uses, signal, stay, came, read, folding, begun.element, pending.place).catch(
+    (error: Error) => {
+      if (signal.aborted) return
+      main.setAttribute('aria-busy', 'false')
+      main.append(make('p', 'problem', `The messages can’t be read. ${error.message}`))
+    },
+  )
 }
 
 /** Flab's form for a new decision of the product, which only the person commits. */
@@ -704,13 +738,21 @@ async function loadHead(ref: Ref<'flab/conversation'>, view: View) {
 }
 
 async function readChange({ ref, turns, state }: Conversation, view: View) {
-  const now = `${turns} ${state === 'working' || state === 'asking'}`
+  const isBusy = state === 'working' || state === 'asking'
+  const now = `${turns} ${isBusy}`
   if (ref.connection !== 'local' || now === changedIn) return
   changedIn = now
   const mine = links
-  // Without an answer, the names are only names.
-  const { files } = (await view.changes(ref).catch(() => undefined)) ?? { files: [] }
-  if (mine === links && files.length > 0) mine?.know(files.map(({ path }) => path))
+  // The tree of a turn can come a moment after it ended, and what it changed only with it.
+  for (const seconds of [0, 1, 2, 4, 8]) {
+    if (seconds > 0) await new Promise((done) => setTimeout(done, seconds * 1_000))
+    if (mine !== links || now !== changedIn) return
+    // Without an answer, the names are only names.
+    const changes = await view.changes(ref).catch(() => undefined)
+    if (mine !== links || !changes) return
+    if (changes.files.length > 0) mine?.know(changes.files.map(({ path }) => path))
+    if (isBusy || !changes.behind) return
+  }
 }
 
 function showHead(now: Conversation) {

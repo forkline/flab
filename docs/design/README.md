@@ -163,7 +163,7 @@ The difference is 100 times the distance in the OKLab colour space. Two is barel
 
 ## Navigation and width
 
-Where the navigation sits is a setting of its own: as it fits, side, top, narrow bar or dock. "As it fits" is the default: it is at the side, and the narrow bar in Work, whose three columns need the room. Whoever chose a place has it everywhere.
+Where the navigation sits is a setting of its own: narrow bar, side, top or dock. The narrow bar is the default since 2 January 2027, and is the same in every workspace. Until then it was at the side and narrow only in Work, so it changed its width with each way from Work to another one.
 
 | Width | What changes |
 | --- | --- |

@@ -62,6 +62,7 @@ import { eodChanges } from './eod.svelte.ts'
 import FactorySave from './FactorySave.svelte'
 import FirstSteps from './FirstSteps.svelte'
 import { frameIn, withKeyboard } from './frames.ts'
+import { watchHands } from './hands.ts'
 import { type Consent, type Hold, notCheckedHere, outOfReach, valuesOf, type Would } from './host.ts'
 import Icon from './Icon.svelte'
 import { chosenKeys } from './keys.svelte.ts'
@@ -85,6 +86,7 @@ import { type NoteWish, noteForm, writeNote } from './notes.svelte.ts'
 import { openedFolder, readFolder, type Wanted } from './opened-folder.svelte.ts'
 import PanelMenu, { type Act, type Thing } from './PanelMenu.svelte'
 import { newPanelPlace, panelFrom, seedPanel } from './panel-seed.ts'
+import type { OnPage } from './point/spot.ts'
 import { openWindow } from './press.ts'
 import { isActivated } from './preview-keyboard.ts'
 import { requestIn } from './rights.ts'
@@ -110,6 +112,7 @@ import { Drafts, mostCards, mostComments } from './talk/drafts.svelte.ts'
 import Finder from './talk/Finder.svelte'
 import { createGoalCards } from './talk/goal.ts'
 import { bringTo } from './talk/keyboard.ts'
+import { LeftBehind, notSentOf } from './talk/left-behind.svelte.ts'
 import { createNotesCard } from './talk/notes-card.svelte.ts'
 import { Pictures } from './talk/pictures.svelte.ts'
 import { SET_UP, type SetUp } from './talk/set-up.ts'
@@ -119,7 +122,7 @@ import { loadTheme } from './themes.ts'
 import { act as askFlab } from './tool-commands.svelte.ts'
 import { folderOf, isAdded, nameIn } from './tools.ts'
 import { keepUnsent, unsent } from './unsent.ts'
-import { exactly, quoted, visibly } from './visibly.ts'
+import { exactly, named, quoted, visibly } from './visibly.ts'
 import Where from './Where.svelte'
 import WorkspaceFile from './WorkspaceFile.svelte'
 import Workspaces from './Workspaces.svelte'
@@ -148,6 +151,8 @@ const { tools: own, api, firstTheme, sample = false }: Props = $props()
 // Theme: loaded with its typefaces, then given to this page and to every open tool.
 
 let theme = $state.raw(untrack(() => firstTheme))
+
+$effect(watchHands)
 
 $effect(() => {
   let outdated = false
@@ -796,6 +801,31 @@ function roomOfFlabs(
 /** The workspaces whose arrangement you put away just now, in this tab. */
 const putAway = new SvelteSet<WorkspaceId>()
 const savedToFile = new SvelteSet<WorkspaceId>()
+/**
+ * The line that says so goes at the next thing that the person does. After a press and not with it, or
+ * the page would move under it. The way back stays in the menu of the workspace and in the commands.
+ */
+function wentOn(event: Event) {
+  if (putAway.size + savedToFile.size === 0) return
+  const { target } = event
+  if (target instanceof Element && target.closest('.said')) return
+  // These only lead to the button in the line.
+  if (event instanceof KeyboardEvent && ['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(event.key))
+    return
+  setTimeout(() => {
+    putAway.clear()
+    savedToFile.clear()
+  })
+}
+$effect(() => {
+  const ended = new AbortController()
+  const { signal } = ended
+  for (const type of ['click', 'keydown', 'wheel']) addEventListener(type, wentOn, { signal, capture: true, passive: true })
+  // A press in a tool, which tells nobody about it.
+  const intoTool = () => document.activeElement instanceof HTMLIFrameElement && wentOn(new Event('blur'))
+  addEventListener('blur', () => setTimeout(intoTool), { signal })
+  return () => ended.abort()
+})
 
 /** The dialog about the file of a workspace. */
 let onFile = $state.raw<{ id: WorkspaceId; mode: 'save' | 'history' | 'remove' }>()
@@ -1237,7 +1267,12 @@ function showsChange() {
 }
 
 /** Opens a tool about the conversation of a panel, beside it. By its name, it is one of Flab's. */
-async function showBeside(by: number, which: string | Tool, without: string[] = [], file?: string) {
+async function showBeside(
+  by: number,
+  which: string | Tool,
+  without: string[] = [],
+  lead?: { file?: string },
+) {
   const board = rooms.find(({ workspace }) => workspace.id === current)?.board
   const tool = typeof which === 'string' ? own.find(({ name }) => name === which) : which
   const before = board?.slots.length
@@ -1245,7 +1280,7 @@ async function showBeside(by: number, which: string | Tool, without: string[] = 
   if (id === undefined) return false
   const isNew = board?.slots.length !== before
   views.get(current)?.show(id)
-  if (file !== undefined) views.get(current)?.lead(id, file)
+  if (lead) views.get(current)?.lead(id, lead.file)
   await tick()
   const panel = document.getElementById(`slot-${id}`)
   panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -1349,6 +1384,7 @@ async function goBackTo(target: Ref, { before, undo, text = '' }: ActionValues, 
     if (talk.drafts.of(id)?.text === cameBackWith.get(id)) talk.drafts.write(id, '')
     cameBackWith.delete(id)
   } else giveWords(id, String(text), from)
+  if (!from) await toWords(id)
   return { result: 'done' }
 }
 
@@ -1425,6 +1461,18 @@ async function showLocal(address: string, by: number) {
   const panel = document.getElementById(`slot-${id}`)
   panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   panel?.focus({ preventScroll: true })
+}
+
+/** A place in such a page that a comment at the field is on. */
+async function showOnPage(mark: OnPage) {
+  const board = rooms.find(({ workspace }) => workspace.id === current)?.board
+  const talking = board?.talking()
+  if (!board || !talking || inApp || !api.localPage || !isLocal(new URL(mark.address))) return
+  const open = board.slots.find(({ web }) => web === mark.address)
+  if (open) views.get(current)?.show(open.id)
+  else await showLocal(mark.address, talking.id)
+  const slot = board.slots.find(({ web }) => web === mark.address)
+  if (slot) slot.mark = mark
 }
 
 const hasTools = (id: WorkspaceId) =>
@@ -1727,8 +1775,7 @@ $effect(() => {
 const position = $derived.by(() => {
   if (phone.current) return 'phone'
   const { value } = navigation
-  if (value !== 'fit') return tight.current && value === 'side' ? 'narrow' : value
-  return tight.current || current === 'work' ? 'narrow' : 'side'
+  return tight.current && value === 'side' ? 'narrow' : value
 })
 /** Without the page of one repository, which is reached by choosing it. */
 /** In your order, without the page of one repository and Tools. */
@@ -2118,6 +2165,13 @@ const commands = $derived<Command[]>([
         },
       ]
     : []),
+  ...rooms
+    .filter(({ workspace: { id, yours } }) => !safe && id === current && yours?.before && !yours.columns)
+    .map(({ workspace }) => ({
+      label: 'Bring back how you arranged it',
+      group: 'Workspace',
+      run: () => void arrange(workspace, { undo: true }),
+    })),
   ...(!safe && api.newWorkspace
     ? [
         { label: 'New workspace', group: 'Workspace', run: () => newWorkspace() },
@@ -2278,7 +2332,8 @@ function openNotes(work: Work, show: NotesShow = 'text', answer?: (changed: bool
 
 /** The form for a new conversation, which says what it will work on. Nothing is sent. */
 async function workOn(work: Work) {
-  workOnNext = work
+  // Another one each time, also for the same item: what goes out now keeps its own.
+  workOnNext = { ...work }
   await showTalk(null)
   await goalCards.add(work)
 }
@@ -2800,7 +2855,6 @@ interface Done {
 }
 
 /** Words of somebody else that Flab says in one line. They can be as long as a tool likes. */
-const named = (text: string) => quoted(text.length > 80 ? `${text.slice(0, 79)}…` : text)
 
 /** What Flab says after a tool did this, so that nothing happens unseen. */
 async function doneBy(action: string, target: Ref, values: ActionValues): Promise<Done | undefined> {
@@ -2942,6 +2996,7 @@ async function commentFor(
   tool: Tool,
   target: Ref,
   { key = '', title = '', text = '', comment, at }: ActionValues = {},
+  page?: OnPage,
 ): Promise<ActionResult> {
   const refused = (reason: string): ActionResult => ({ result: 'refused', reason })
   const isOpen = [...talk.open.values()].some((ref) => ref && isSameRef(ref, target))
@@ -2955,6 +3010,7 @@ async function commentFor(
     text: String(text),
     ...(comment !== undefined && { comment: String(comment).trim() }),
     ...(typeof at === 'number' && Number.isSafeInteger(at) && at >= 0 && { at }),
+    ...(page && { page }),
   }
   if (!words.key || words.key.length > 500) return refused('Its “key” has to have 1 to 500 signs.')
   const isPassage = words.comment === undefined
@@ -2980,15 +3036,17 @@ async function commentFor(
     )
   // The next "Enter" sends, so only a tool that is a part of Flab brings the keyboard there.
   if (tool.from !== 'flab') return { result: 'done' }
+  await toWords(target.id)
+  return { result: 'done' }
+}
+/** The person pressed something in a tool of Flab's, and goes on with what it put into the field. */
+async function toWords(id: string) {
   await tick()
   // On a phone the tool is in front of it, and there is more to read.
-  const field = document.querySelector<HTMLElement>(`textarea[data-draft="${CSS.escape(target.id)}"]`)
-  if (field?.checkVisibility() && isInSight(field)) {
-    field.focus({ preventScroll: true })
-    // The person wrote it, and goes on here.
-    if (document.activeElement === field) field.dispatchEvent(new Event('flab:chosen', { bubbles: true }))
-  }
-  return { result: 'done' }
+  const field = document.querySelector<HTMLElement>(`textarea[data-draft="${CSS.escape(id)}"]`)
+  if (!field?.checkVisibility() || !isInSight(field)) return
+  field.focus({ preventScroll: true })
+  if (document.activeElement === field) field.dispatchEvent(new Event('flab:chosen', { bubbles: true }))
 }
 /** In bytes, as Flab takes it. */
 const mostOfComment = 20 * 1024
@@ -2998,12 +3056,25 @@ const isInSight = (element: Element) => {
 }
 
 const drafts = new Drafts()
+const pictures = new Pictures(drafts, () => api.talks)
+const left: LeftBehind = new LeftBehind({
+  drafts,
+  pictures,
+  talks: () => api.talks,
+  tell: (one) => {
+    // A new one in sight says it.
+    const all = document.querySelectorAll('.strip.new')
+    if ([...all].some((strip) => strip.checkVisibility())) return
+    say(notSentOf(one), 'Show it', newTalk)
+  },
+})
 const talk: Services['talk'] = {
   get talks() {
     return api.talks
   },
   drafts,
-  pictures: new Pictures(drafts, () => api.talks),
+  pictures,
+  left,
   get products() {
     return products.value ?? []
   },
@@ -3055,6 +3126,14 @@ const talk: Services['talk'] = {
     location.hash = placeOfMade(talk, tool, hasTools(current) ? current : '')
   },
   show: (thing) => void openThing(thing),
+  async commentOnPage(talk, mark, page) {
+    const board = rooms.find(({ workspace }) => workspace.id === current)?.board
+    const tool = board?.slots.find(({ web }) => web !== undefined)?.tool
+    if (!tool) return
+    const done = await commentFor(tool, talk, { ...mark }, page)
+    return 'reason' in done ? done.reason : undefined
+  },
+  showOnPage: (page) => void showOnPage(page),
 }
 const goalCards = untrack(() => createGoalCards(api, talk.drafts, (why) => (said = why)))
 const notesCard = untrack(() => createNotesCard(api, talk.drafts, (why) => (said = why)))
@@ -3086,12 +3165,12 @@ const services: Services = {
     // Which conversation, the shell knows from the panel. The tool names none that counts.
     if (ref.kind === 'flab/agent' && by !== undefined) return showMap(by)
     if (ref.kind === 'flab/conversation' && typeof ref.file === 'string' && by !== undefined)
-      return showBeside(by, showsChange(), [], ref.file)
+      return showBeside(by, showsChange(), [], { file: ref.file })
     await openThing(ref, true, by)
     return true
   },
   onAside: async (by) => whyNot(await askAside(by)),
-  onChange: (by) => (isBusy() ? Promise.resolve(false) : showBeside(by, showsChange())),
+  onChange: (by) => (isBusy() ? Promise.resolve(false) : showBeside(by, showsChange(), [], {})),
   // After they agreed to the action, this is about what they just did.
   onAllow: allowCommand,
   describe(kind) {

@@ -378,6 +378,15 @@ export interface Begins {
   mode?: Mode
   /** Those to choose from. */
   modes?: Mode[]
+  /** What the latest conversation there that the person began had instead. */
+  for_person?: ForPerson
+}
+
+/** The modes of a conversation that the person begins in the field. */
+export interface ForPerson {
+  /** The one in which it begins if the person chose none so far. Missing if the engine has none. */
+  mode?: Mode
+  modes?: Mode[]
 }
 
 export interface Engines {
@@ -403,6 +412,12 @@ export interface EngineAbout {
   modes?: Mode[]
   /** The mode in which it begins by its own settings. Missing if Flab never heard it. */
   begins?: { last: Begins; empty?: Begins }
+  /** The mode that the person chose last in a conversation with it, for the next one. */
+  chosen_mode?: string
+  /** They may have chosen one, and Flab doesn’t know which. Then it begins in the engine’s own. */
+  choice_lost?: boolean
+  /** What a conversation that the person begins has before Flab ever heard the engine. */
+  at_first?: ForPerson
   /** The program that it needs, if that isn't on the computer of Flab. */
   missing?: string
   harness?: Described

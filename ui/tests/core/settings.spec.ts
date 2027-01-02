@@ -16,7 +16,6 @@ import {
   openChoice,
   openTalk,
   openWhere,
-  silent,
 } from './talking.ts'
 
 const file = (bench: Bench) => JSON.parse(readFileSync(join(bench.data, 'settings.json'), 'utf8'))
@@ -222,16 +221,16 @@ test('a new conversation can take another model of its engine', async ({ page, c
   await page.keyboard.press('Escape')
   await expect(about).toHaveCount(0)
   await expect(choice(page)).toHaveText('Engine and model: OpenCode · openai/small')
-  await expect(modeButton(page)).toHaveText('Mode: Mode not known yet')
+  await expect(modeButton(page)).toHaveText('Mode: Full access')
   await openChoice(page)
   await menu(page).getByRole('button', { name: 'Ask OpenCode for its models' }).click()
   await expect(choice(page)).toHaveText('Engine and model: OpenCode · OpenAI Small')
-  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
+  await expect(modeButton(page)).toHaveText('Mode: Full access')
   const model = menu(page).getByRole('combobox', { name: 'Model' })
   await model.fill('anthropic large')
   await model.press('Enter')
   await expect(choice(page)).toHaveText('Engine and model: OpenCode · Anthropic Large')
-  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
+  await expect(modeButton(page)).toHaveText('Mode: Full access')
   await field(page).fill('Good morning')
   await click(page, 'Send')
   await expect
@@ -323,7 +322,7 @@ test('the look is this browser’s, and can be taken back', async ({ page, creat
   await navigation.getByRole('radio', { name: 'Top' }).check()
   await expect(page.locator('.flab')).toHaveClass(/top/)
   await navigation.getByRole('button', { name: /^Undo/ }).click()
-  await expect(navigation.getByRole('radio', { name: 'As it fits' })).toBeChecked()
+  await expect(navigation.getByRole('radio', { name: 'Narrow bar' })).toBeChecked()
 })
 
 const PARTS = [

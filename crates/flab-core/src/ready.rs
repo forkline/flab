@@ -1552,8 +1552,8 @@ impl Core {
     }
 
     /// What a new conversation begins with: what the settings name, or else what the one had that
-    /// the person began last, or else the usual engine with what it takes by itself. The mode isn't
-    /// a part of it, so that nobody goes on in a freer one without choosing it.
+    /// the person began last, or else the usual engine with what it takes by itself. The mode is
+    /// one of each engine, see [`Core::chosen_last`].
     pub(crate) fn begins_with(&self, settings: &Settings) -> Result<BeginsWith> {
         let chosen = &settings.conversation;
         let last = self.begun_last(settings)?;

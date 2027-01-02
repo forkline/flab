@@ -249,7 +249,8 @@ export function coreSource(access: Access): Source {
 
     entries: async (ref, which) => get(entriesOf(ref, which)),
     picture: (ref, id) => picture(ref.id, id),
-    localPage: (address) => post('local-pages', { address }, null),
+    localPage: (address, conversation) =>
+      post('local-pages', { address, ...(conversation && { conversation }) }, null),
     changes: (ref, turn) => {
       const path = pathOf('conversations', ref.id, 'changes')
       return get(turn === undefined ? path : `${path}?turn=${turn}`)

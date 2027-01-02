@@ -10,6 +10,7 @@ import {
   choose,
   click,
   field,
+  letItAsk,
   more,
   openTalk,
   press,
@@ -65,6 +66,7 @@ test.describe('on a phone', () => {
     await work.tap()
     await expect(field(page)).toBeVisible()
     await expect(slot(page, 'Conversations')).toHaveCount(0)
+    await letItAsk(page)
     await write(page, 'Test it')
     await expect(press(page, 'Allow once')).toBeVisible()
     await more(page, 'New conversation')
@@ -97,6 +99,7 @@ test.describe('on a phone', () => {
     const bench = await create({ talk: [[{ say: 'Hello.' }], [asks('cargo test'), 'answered']] })
     await bench.serve()
     await openTalk(page, bench)
+    await letItAsk(page)
     await write(page, 'Hello')
     await expect(talk(page).getByText('Hello.', { exact: true })).toBeVisible()
     await field(page).fill('Test it')
@@ -145,6 +148,7 @@ test.describe('on a phone', () => {
     const bench = await create({ talk: [[asks('make test '.repeat(40)), 'answered']] })
     await bench.serve()
     await openTalk(page, bench)
+    await letItAsk(page)
     await write(page, 'Test it')
     await expect(press(page, 'Allow once')).toBeVisible()
     await page.setViewportSize({ width: 390, height: 420 })
@@ -191,6 +195,7 @@ for (const theme of ['paper', 'night']) {
       if (location.hostname === 'localhost') localStorage.setItem('theme', theme)
     }, theme)
     await openTalk(page, bench)
+    await letItAsk(page)
     await expectReadable(page)
     await write(page, 'Test it')
     await expect(strip(page).getByRole('article')).toBeVisible()
@@ -280,6 +285,7 @@ test('your own copy of the tool can do all that Flab’s can', async ({ page, cr
     .poll(async () => (await frameOf(page, 'My talks')).title().catch(() => ''))
     .toBe('Changed by me')
   const mine = slot(page, 'My talks').getByRole('region', { name: 'Write to the engine' })
+  await letItAsk(page, mine)
   await mine.getByRole('textbox', { name: 'First message' }).fill('Test it')
   const button = (name: string) => mine.getByRole('button', { name, exact: true })
   for (const name of ['Send', 'Allow once']) {

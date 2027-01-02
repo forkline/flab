@@ -6,6 +6,7 @@
 import type { ProductNoteSummary, Work } from '@forkline/flab-tool'
 import { untrack } from 'svelte'
 import type { FlabApi } from './api.ts'
+import { modal } from './hands.ts'
 import { visibly } from './visibly.ts'
 
 interface Props {
@@ -122,7 +123,7 @@ async function putBack(id: string) {
 
 <dialog
   bind:this={dialog}
-  {@attach (element) => element.showModal()}
+  {@attach modal}
   aria-labelledby="attached-title"
   onclose={() => {
     reader.close()

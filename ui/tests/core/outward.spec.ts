@@ -1,12 +1,12 @@
 /** From a conversation to a pull request: what the page says before a press, and what becomes of it. */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { command, resize } from '../flab.ts'
+import { allowClipboard, command, resize } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut, unseen } from '../look.ts'
 import { expect, test } from './base.ts'
 import { Bench, type Step } from './bench.ts'
 import { all, begin, button, dialog, giveRemote, open, press, view, way } from './outward.ts'
-import { press as inStrip, strip, talk } from './talking.ts'
+import { field, strip, talk } from './talking.ts'
 
 const change: Step = { run: 'echo changed > greeting.txt' }
 const wish = 'Round once, at the total'
@@ -130,10 +130,9 @@ test('a step that fails shows the answer, and what the copy holds can still be k
   )
   bench.executable('shop/.git/hooks/pre-commit')
   const id = await begin(page, bench)
-  const line = strip(page).locator('.one').filter({ hasText: 'in no branch of your repository' })
+  const line = strip(page).locator('.one').filter({ hasText: 'changed' })
   await expect(line).toContainText('1 file changed')
-  // The line of the copy and the button above lead to the same dialog.
-  await inStrip(page, 'Commit…').click()
+  await open(page)
   await expect(dialog(page)).toContainText('Git runs pre-commit.')
   await message(page).fill('My own words')
 
@@ -239,15 +238,30 @@ test('in my folder it names a new branch, leaves secrets out and never pushes to
 
 test('without a remote, with one that isn’t GitHub, and with a step that was cut off', async ({
   page,
+  context,
   create,
 }) => {
+  await allowClipboard(context)
   const bench = await create({ talk: [[change, { say: 'Done.' }]] })
   const id = await begin(page, bench)
   await open(page)
   await expect(way(page, 'Push')).toHaveAccessibleName(/no remote to push to/)
   await expect(way(page, 'Pull request')).toHaveCount(0)
   await expect(dialog(page).getByRole('button', { name: 'Commit', exact: true })).toBeVisible()
+  // Nothing brings it into the folder but the person, so what does that is there to be copied.
+  const merge = dialog(page).getByRole('button', { name: `Copy git merge ${branch}` })
+  await expect(merge).toHaveCount(0)
+  await press(page, 'Commit')
+  await merge.click()
+  await expect(merge).toHaveText('Copied')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`git merge ${branch}`)
   await press(page, 'Close')
+  bench.git('shop', 'merge', '--quiet', branch)
+  await open(page)
+  await expect(way(page, 'Commit')).toHaveAccessibleName(/all of it is on/)
+  await expect(merge).toHaveCount(0)
+  await press(page, 'Close')
+  bench.write(`${copyOf(id)}/greeting.txt`, 'once more\n')
 
   giveRemote(bench, 'elsewhere')
   const answer = 'https://git.example.com/acme/shop/compare/main...round'
@@ -281,6 +295,18 @@ test('without a remote, with one that isn’t GitHub, and with a step that was c
   await expect(trouble(page)).toContainText('was cut off, because Flab stopped')
   await press(page, 'Hide')
   await expect(trouble(page)).toHaveCount(0)
+})
+
+test('in my folder, without a remote, a commit leaves nothing to do and closes', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[change, { say: 'Done.' }]] })
+  await begin(page, bench, wish, '--in-my-folder')
+  await command(page, 'Commit, push or open a pull request')
+  await press(page, 'Commit')
+  await expect(dialog(page)).toHaveCount(0)
+  expect(bench.git('shop', 'log', '--format=%s', '-1')).toBe(wish)
 })
 
 test('without GitHub’s program it says so, and a push still works', async ({ page, create }) => {
@@ -329,7 +355,7 @@ test('everything is there and can be read at every width, and the keyboard is en
       await resize(page, { width: 1360, height: 820 })
       await page.keyboard.press('Escape')
       await expect(dialog(page)).toHaveCount(0)
-      await expect(button(page)).toBeFocused()
+      await expect(field(page)).toBeFocused()
     }
   }
   const allOfIt = dialog(page).getByRole('button', { name: all })

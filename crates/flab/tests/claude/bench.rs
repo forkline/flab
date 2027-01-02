@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use flab_runner::asker::Asker;
 use flab_runner::talk::{
-    self, Card, Choice, Conversation, Engine, Place, Report, ShownMode, State, What,
+    self, BeginsIn, Card, Choice, Conversation, Engine, Place, Report, ShownMode, State, What,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -55,11 +55,26 @@ impl Chat {
         self
     }
 
+    /// The same conversation, as somebody else began it.
+    pub fn by(self, by: Asker) -> Self {
+        self.changed(|about| about.by = Some(by))
+    }
+
+    /// The same conversation, as the core begins one that the person sends from Flab's field without
+    /// choosing a mode there.
+    pub fn begins(self, begins: BeginsIn) -> Self {
+        self.changed(|about| about.engine.begins = Some(begins))
+    }
+
     /// The same conversation, and the person read this about its mode.
     pub fn shown(self, shown: ShownMode) -> Self {
+        self.changed(|about| about.engine.shown_mode = Some(shown))
+    }
+
+    pub fn changed(self, change: impl FnOnce(&mut Conversation)) -> Self {
         let file = self.run_dir().join("conversation.json");
         let mut about: Conversation = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
-        about.engine.shown_mode = Some(shown);
+        change(&mut about);
         fs::write(file, serde_json::to_string(&about).unwrap()).unwrap();
         self
     }
@@ -100,6 +115,7 @@ impl Chat {
                 effort: None,
                 mode: None,
                 shown_mode: None,
+                begins: None,
             },
         };
         talk::create(&chat.run_dir(), &about).unwrap();

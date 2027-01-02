@@ -10,7 +10,7 @@ use crate::bench::{Bench, Server, id, wait_until};
 const WHOLE: &str = include_str!("../../../flab-core/src/blocks/whole.md").trim_ascii_end();
 const FEW: &str = include_str!("../../../flab-core/src/blocks/few.md").trim_ascii_end();
 /// The operations without the one for blocks.
-const OPERATIONS: [&str; 9] = [
+const OPERATIONS: [&str; 10] = [
     "read_along",
     "read_notes",
     "write_notes",
@@ -20,6 +20,7 @@ const OPERATIONS: [&str; 9] = [
     "show_tool",
     "read_workspace",
     "show_workspace",
+    "look_at_page",
 ];
 
 fn read_along() -> Value {
@@ -140,7 +141,14 @@ fn an_engine_is_told_only_with_the_setting_and_from_its_next_start() {
         .iter()
         .map(|one| &one["name"])
         .collect();
-    assert_eq!(env, ["FLAB_DATA_DIR", "FLAB_AGENT_KEY", "FLAB_AGENT_NOTE"]);
+    // The bench names no browser to look at pages with, and Flab hands that on.
+    let expected = [
+        "FLAB_DATA_DIR",
+        "FLAB_LOOK_BROWSER",
+        "FLAB_AGENT_KEY",
+        "FLAB_AGENT_NOTE",
+    ];
+    assert_eq!(env, expected);
 
     // Turned on while that engine runs, it changes nothing for it.
     tell(&server, true);

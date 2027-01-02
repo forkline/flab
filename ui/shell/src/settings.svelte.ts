@@ -9,12 +9,11 @@ export const themeChoices = {
   blueprint: 'Blueprint',
 }
 
-/** “As it fits” is at the side, and a narrow bar in Work, which has three columns. */
+/** The narrow bar leaves the most room, and is as wide in each workspace. */
 export const navigationChoices = {
-  fit: 'As it fits',
+  narrow: 'Narrow bar',
   side: 'Side',
   top: 'Top',
-  narrow: 'Narrow bar',
   dock: 'Dock',
 }
 
@@ -39,7 +38,7 @@ export const theme = remembered<keyof typeof themeChoices>('theme', themeChoices
 export const navigation = remembered<keyof typeof navigationChoices>(
   'navigation',
   navigationChoices,
-  'fit',
+  'narrow',
 )
 
 const dark = new MediaQuery('prefers-color-scheme: dark')

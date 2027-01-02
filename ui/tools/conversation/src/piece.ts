@@ -8,21 +8,27 @@ interface Store {
 }
 
 const key = 'break-lines'
-let breaks = false
+/** What the person chose with the button, if they did. */
+let chosen: boolean | undefined
 let keep: Store | undefined
+/** Such as with the change open beside the conversation: a line of code has no room there. */
+const narrow = matchMedia('(width < 700px)')
+const breaks = () => chosen ?? narrow.matches
+narrow.addEventListener('change', show)
 
 function show() {
-  document.documentElement.classList.toggle('breaks', breaks)
+  document.documentElement.classList.toggle('breaks', breaks())
   for (const one of document.querySelectorAll('.piece .break'))
-    one.setAttribute('aria-pressed', String(breaks))
+    one.setAttribute('aria-pressed', String(breaks()))
 }
 
 /** Whether long lines of code are broken is the same for all of it, and stays for the next visit. */
 export function rememberBreaks(store: Store) {
   keep = store
+  show()
   void store.get<boolean>(key).then(
     (isOn) => {
-      breaks = isOn === true
+      chosen = isOn
       show()
     },
     () => {},
@@ -48,12 +54,12 @@ const seen = matchMedia('(hover: none)').matches
 export function codePiece(code: HTMLElement, source: () => string) {
   const { element: toggle } = small('breaks', 'Break lines')
   toggle.classList.add('break')
-  toggle.setAttribute('aria-pressed', String(breaks))
+  toggle.setAttribute('aria-pressed', String(breaks()))
   toggle.onclick = () => {
-    breaks = !breaks
+    chosen = !breaks()
     show()
     // Only for the next visit, so it doesn't matter if Flab can't keep it.
-    keep?.set(key, breaks).catch(() => {})
+    keep?.set(key, chosen).catch(() => {})
   }
   const element = piece(
     code,
@@ -61,7 +67,8 @@ export function codePiece(code: HTMLElement, source: () => string) {
     copyButton('Copy', () => ({ text: source() })),
   )
   // Only code that is wider than its room has lines to break. Nobody asks before they are at it.
-  const look = () => element.classList.toggle('wide', breaks || code.scrollWidth > code.clientWidth)
+  const look = () =>
+    element.classList.toggle('wide', breaks() || code.scrollWidth > code.clientWidth)
   element.addEventListener('pointerenter', look)
   element.addEventListener('focusin', look)
   seen?.observe(element)

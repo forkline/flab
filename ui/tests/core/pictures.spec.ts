@@ -31,7 +31,6 @@ import {
   openTalk,
   press,
   rowOf,
-  silent,
   strip,
   talk,
   write,
@@ -311,7 +310,7 @@ test('a kept “Send” ends with a line when the model changes', async ({ page,
   await isTaken(page, 'slow.png')
   change.resolve()
   await expect(choice(page)).toHaveText('Engine and model: OpenCode · Anthropic Large')
-  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
+  await expect(modeButton(page)).toHaveText('Mode: Full access')
   await expect(strip(page).getByText(changed)).toBeVisible()
   await expect(field(page)).toHaveValue('Second')
   await click(page, 'Send')
@@ -915,6 +914,8 @@ test('several stand in their message, and no address of one is kept', async ({ p
   await large.getByRole('button', { name: 'Close' }).click()
   await expect(large).toHaveCount(0)
   await click(page, 'Send')
+  // Until Flab has the message, it is there pale, with pictures that give way to those of its entry.
+  await expect(answers(page)).toContainText('takes_pictures')
   const images = said(page).locator('img')
   await expect(images).toHaveCount(2)
   for (const image of await images.all()) await isDrawn(image)

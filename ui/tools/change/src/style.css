@@ -618,6 +618,15 @@ button.number:focus-visible {
   background: var(--flab-quiet);
 }
 
+/* A button where the lines can be had, which looks as calm as the words alone. */
+button.gap {
+  display: block;
+  width: calc(100% - 20px);
+  min-height: 24px;
+  font-weight: 400;
+  text-align: left;
+}
+
 @media (pointer: coarse) {
   #bar button,
   #find button,
@@ -632,6 +641,7 @@ button.number:focus-visible {
   }
 
   .seen,
+  button.gap,
   .comment-box button,
   .comment-form button {
     min-height: 40px;

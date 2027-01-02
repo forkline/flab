@@ -10,7 +10,7 @@ import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
 import { saysWhatItMayDo } from './forms.ts'
-import { asks, click, strip, write } from './talking.ts'
+import { asks, click, letItAsk, strip, write } from './talking.ts'
 import { allow, asking, connect, Forkline } from './there.ts'
 import { filters } from './tickets.ts'
 
@@ -262,6 +262,7 @@ test('the example, copied, set up and filled', async ({ page, create }) => {
   const send = async (title: string) => {
     await board.getByRole('button', { name: new RegExp(`^${title}`) }).click()
     await command(page, 'New conversation')
+    await letItAsk(page)
     await click(page, /^Add (?!a (?:picture|file)\b)/)
     await write(page, 'Look at this.')
     await page.evaluate(() => {

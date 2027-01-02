@@ -32,6 +32,7 @@
 //! copies/           which of your tools take the place of one of Flab's
 //! off.json          what the person turned off on this computer
 //! attention.json    what the person did with each conversation. See [`Attention`]
+//! chosen-modes.json  the mode that the person chose last for each engine
 //! added/            extensions of others: their files, and what the person said yes to
 //! extensions.yaml   those that come from a folder of this computer
 //! approvals/        the commands and links of tools, and the connections, that a person allowed
@@ -46,6 +47,7 @@ pub mod automations;
 pub mod blocks;
 mod branches;
 mod changes;
+mod chosen_modes;
 mod conversations;
 mod day;
 mod definition_guide;
@@ -74,6 +76,7 @@ mod notes;
 mod off;
 mod outdated;
 mod outward;
+mod page_look;
 mod pictures;
 pub mod places;
 mod preparing;
@@ -156,6 +159,7 @@ pub use outward::{
     Check, Checks, Comment, GitLook, HookAbout, NewChecks, NewCommitPress, NewFailures, NewGitLook,
     NewPullRequest, NewPush, PullRequest, RemoteAbout, Seen, Step, StepKind, StepState,
 };
+pub use page_look::{LOOK, LOOK_BROWSER, LookAt, LookedAt};
 pub use preparing::Preparing;
 pub use product_notes::{NoteList, NoteShown, NoteSummary};
 pub use query::{Answer, Moment, Row};

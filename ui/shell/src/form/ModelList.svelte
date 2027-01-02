@@ -8,7 +8,8 @@ import { tick } from 'svelte'
 import { visibly } from '../visibly.ts'
 import { inGroups, type KnownModels, matching } from './models.svelte.ts'
 
-type Choice = { value: string; name: string; about?: string | undefined }
+/** `stands` is the model that a choice with words of its own leads to. */
+type Choice = { value: string; name: string; about?: string | undefined; stands?: string | undefined }
 
 interface Props {
   /** Of what it belongs to. The list has `{id}-list`. */
@@ -57,7 +58,7 @@ const MOST = 200
 const all = $derived(known.list?.models ?? [])
 const fitting = $derived(matching(all, sought))
 /** The first choice stands for a model of its own, which isn't offered a second time. */
-const rest = $derived(sought ? fitting : fitting.filter((one) => one.value !== first?.value))
+const rest = $derived(sought ? fitting : fitting.filter((one) => one.value !== first?.value && (one.value !== first?.stands || one.value === value)))
 const offers = $derived.by((): { group: string | null; its: Choice[] }[] => {
   const found = inGroups(rest.slice(0, MOST)).map(([group, models]) => ({
     group,

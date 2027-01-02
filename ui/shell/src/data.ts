@@ -328,6 +328,7 @@ export function createData(source: Source): FlabApi {
       }
       if (ref.kind === 'flab/conversation') {
         following.wake(ref.id)
+        if (event !== 'conversation.grew') opened.still(ref.id)
         // What it has on a connection follows from its record.
         for (const entry of entries.values())
           if (entry.kind === 'flab/connection' && entry.id === ref.id) outdated(entry)

@@ -1,4 +1,4 @@
-import type { ChangedFile } from '@forkline/flab-tool'
+import type { ChangedFile, Ref } from '@forkline/flab-tool'
 import { parseDiff } from '@forkline/flab-tool/parse-diff'
 import { visibly } from '@forkline/flab-tool/visibly'
 
@@ -14,12 +14,20 @@ export interface Line {
   now?: Line
 }
 
+/** Lines that are the same, and left out. */
+export interface Gap {
+  kind: 'gap'
+  lines: number
+  /** The number that the first of them has after the change. */
+  from: number
+  /** What that number is more than the one before the change, for all of them. */
+  shift: number
+  /** What is left in the middle of a long one, of which both ends are shown. */
+  isRest?: boolean
+}
+
 /** What one reads from the top to the bottom. */
-export type Item =
-  | Line
-  /** This many lines that are the same are left out. */
-  | { kind: 'gap'; lines: number }
-  | { kind: 'note'; text: string }
+export type Item = Line | Gap | { kind: 'note'; text: string }
 
 /** What stands beside each other. One side can be empty. */
 export type Pair = Item | { kind: 'pair'; left: Line | undefined; right: Line | undefined }
@@ -34,6 +42,14 @@ export interface File {
   sign: string
   /** Characters in its longest line. */
   width: number
+  /** What the patch says of it, with nothing of its gaps shown. */
+  patched: Item[]
+  /** More lines may follow the last one, and the patch doesn't say how many. */
+  more?: Pick<Gap, 'from' | 'shift'>
+  /** The lines of its gaps that were shown, by their number after the change. */
+  revealed: Map<number, Line>
+  /** All its lines after the change, if Flab gives them. */
+  whole?: Ref<'flab/evidence'> | undefined
 }
 
 export const isLine = (item: Item | Pair): item is Line =>
@@ -79,20 +95,29 @@ export function filesOf(listed: readonly ChangedFile[], patch: string, ignoresSp
     }
     const items = [...notes]
     let line = 1
+    // How many more lines there are after the change than before, up to here.
+    let shift = 0
     let onlySpace = false
+    /** There are lines after the last that is here. */
+    let goesOn = false
     for (const part of parts) {
+      const before = shift
+      for (const { kind } of part.lines) shift += kind === 'added' ? 1 : kind === 'removed' ? -1 : 0
       const lines = ignoresSpace ? withoutSpace(part.lines) : part.lines
       if (ignoresSpace && lines.every(({ kind }) => kind === 'same')) {
         onlySpace = true
+        goesOn = true
         continue
       }
       const first = lines.find(({ after }) => after !== undefined)
       const left = first?.after === undefined ? 0 : first.after - line
-      if (left > 0) items.push({ kind: 'gap', lines: left })
+      if (left > 0) items.push({ kind: 'gap', lines: left, from: line, shift: before })
       markDiffering(lines)
       items.push(...lines, ...part.notes)
       const last = lines.findLast(({ after }) => after !== undefined)
       if (last?.after !== undefined) line = last.after + 1
+      // Git shows so many lines after a change, if there are that many.
+      goesOn = lines.length >= context && lines.slice(-context).every(({ kind }) => kind === 'same')
     }
     const lines = items.filter(isLine)
     if (lines.length === 0 && notes.length === 0) {
@@ -110,21 +135,121 @@ export function filesOf(listed: readonly ChangedFile[], patch: string, ignoresSp
       added: lines.filter(({ kind }) => kind === 'added').length,
       removed: lines.filter(({ kind }) => kind === 'removed').length,
       sign: signOf(mine.map(({ type, text }) => type + text)),
-      width: lines.reduce((most, { text }) => Math.max(most, text.length), 0),
+      width: widthOf(lines),
+      patched: items,
+      ...(goesOn && lines.length > 0 && { more: { from: line, shift } }),
+      revealed: new Map(),
     }
   })
-  const rest = [...known.values()].map(
-    (file): File => ({
+  const rest = [...known.values()].map((file): File => {
+    const items: Item[] = [{ kind: 'note', text: whyNoLines(file) }]
+    return {
       path: file.path,
       change: file.change,
-      items: [{ kind: 'note', text: whyNoLines(file) }],
+      items,
       added: file.added ?? 0,
       removed: file.removed ?? 0,
       sign: signOf([file.change, String(file.added), String(file.removed)]),
       width: 0,
-    }),
-  )
+      patched: items,
+      revealed: new Map(),
+    }
+  })
   return [...all, ...rest]
+}
+
+/** As many lines of context Git has around a change. */
+const context = 3
+
+export const widthOf = (items: readonly Item[]) =>
+  items.reduce((most, item) => (isLine(item) ? Math.max(most, item.text.length) : most), 0)
+
+/** From one line to another, by their numbers after the change. */
+export type Range = readonly [from: number, to: number]
+
+/** A gap of at most so many lines is shown whole, and of a longer one this many at each end. */
+export const shownAtEnds = 20
+
+/** What a press on a gap shows. */
+export function rangesOf({ from, lines, isRest }: Gap): Range[] {
+  const to = from + lines - 1
+  if (isRest || lines <= 2 * shownAtEnds) return [[from, to]]
+  return [
+    [from, from + shownAtEnds - 1],
+    [to - shownAtEnds + 1, to],
+  ]
+}
+
+/** The text of a file as its lines. */
+export function splitLines(text: string) {
+  const lines = text.split('\n')
+  if (lines.at(-1) === '') lines.pop()
+  return lines
+}
+
+/** Whether both are read the same. */
+export const isSameItems = (a: readonly Item[], b: readonly Item[]) =>
+  a.length === b.length &&
+  a.every((item, index) => {
+    const other = b[index] as Item
+    if (item.kind === 'gap')
+      return other.kind === 'gap' && item.from === other.from && item.lines === other.lines
+    if (item.kind === 'note') return other.kind === 'note' && item.text === other.text
+    return (
+      isLine(other) &&
+      item.kind === other.kind &&
+      item.before === other.before &&
+      item.after === other.after &&
+      item.text === other.text
+    )
+  })
+
+/** The items of a file with these lines of it shown, from all lines that it has after the change. */
+export function unfold(file: File, text: readonly string[], ranges: readonly Range[]): Item[] {
+  const { patched, more, revealed } = file
+  const after: Item[] =
+    more && text.length >= more.from
+      ? [{ kind: 'gap', lines: text.length - more.from + 1, ...more }]
+      : []
+  return [...patched, ...after].flatMap((item) => {
+    if (item.kind !== 'gap') return [item]
+    const end = item.from + item.lines
+    const inside = ranges
+      .map(
+        ([from, to]) =>
+          [Math.max(from, item.from), Math.min(to + 1, end, text.length + 1)] as const,
+      )
+      .filter(([from, to]) => from < to)
+      .sort(([a], [b]) => a - b)
+    if (inside.length === 0) return [item]
+    const result: Item[] = []
+    let next = item.from
+    const leave = (to: number, isRest: boolean) => {
+      if (to > next)
+        result.push({
+          kind: 'gap',
+          lines: to - next,
+          from: next,
+          shift: item.shift,
+          ...(isRest && { isRest }),
+        })
+    }
+    for (const [from, to] of inside) {
+      leave(from, next > item.from)
+      for (let number = Math.max(from, next); number < to; number++) {
+        let line = revealed.get(number)
+        if (!line) {
+          const words = text[number - 1] ?? ''
+          line = { kind: 'same', text: words, before: number - item.shift, after: number }
+          revealed.set(number, line)
+        }
+        result.push(line)
+      }
+      next = Math.max(next, to)
+    }
+    leave(end, false)
+    return result
+  })
 }
 
 /** Whether a file is the one that a person has seen. A short sum is enough for that. */

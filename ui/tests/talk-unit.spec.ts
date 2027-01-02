@@ -2,7 +2,15 @@
 import { expect, test } from '@playwright/test'
 import { askedOf, patchOf } from '../shell/src/talk/asks.ts'
 import { formOf, valuesOf } from '../shell/src/talk/form.ts'
-import { lastModeOf, ownModeOf, sendsIn, shownOf, wordsOf } from '../shell/src/talk/mode.ts'
+import {
+  doesIn,
+  firstModeOf,
+  lastModeOf,
+  ownModeOf,
+  sendsIn,
+  shownOf,
+  wordsOf,
+} from '../shell/src/talk/mode.ts'
 import { signInOf, versionOf } from '../shell/src/talk/says.ts'
 import type { EngineAbout, EngineCheck } from '../shell/src/talk/source.ts'
 import { helpFor, nearWords } from '../shell/src/talk/words.ts'
@@ -211,9 +219,16 @@ test('what can’t be shown is said to be hidden', () => {
 test('the lasting answer says in a few words what it covers', () => {
   const request = { toolCall: { kind: 'execute', rawInput: { command: 'cargo test -p a' } } }
   const allows = { short: 'cargo test', rule: 'Commands that begin with cargo test' }
-  expect(askedOf(request, 'command', undefined, allows).always).toEqual({
+  expect(askedOf(request, 'commands', undefined, allows).always).toEqual({
     button: 'Allow cargo test here',
     means: allows.rule,
+  })
+  // Only the command that stands there needs no sentence above the answers.
+  const exact = { short: 'this command', rule: 'Exactly this command' }
+  expect(askedOf(request, 'command', undefined, exact).always).toEqual({
+    button: 'Allow this command here',
+    means: exact.rule,
+    isPlain: true,
   })
   const long = { short: 'x'.repeat(200), rule: 'All of it' }
   expect(askedOf(request, 'command', undefined, long).always?.button.length).toBeLessThan(60)
@@ -235,6 +250,8 @@ test('a step that is an operation of Flab says what it did, and never its name',
   expect(says('show_tool', 'by-week', 'in_progress')).toBe('Shows by week')
   expect(says('tool_guide')).toBe('Read how a tool is made')
   expect(says('show_workspace')).toBe('Changed the workspace')
+  expect(says('look_at_page')).toBe('Looked at the page')
+  expect(says('look_at_page', '/new-cart_2', 'in_progress')).toBe('Looks at /new-cart_2')
   expect(says('from_a_newer_flab')).toBe('Used Flab: from a newer flab')
   expect(sayOperation({ ...step, state: 'completed' })).toBeUndefined()
 })
@@ -270,7 +287,7 @@ test('the mode of an engine’s settings is the one of the place, or says that i
   expect(words({})).toBe('Mode not known yet')
   expect(words({ last_mode: { mode: 'free', asks: 'never' } })).toBe('Mode not known yet')
   expect(words({ begins: { last: {} } })).toBe('No modes')
-  expect(words({ begins: { last: begins('free', 'never') } })).toBe('Asks nothing')
+  expect(words({ begins: { last: begins('free', 'never') } })).toBe('Full access')
   expect(words({ begins: { last: begins('edits', 'files') } })).toBe('Changes files without asking')
   // What the page doesn't know says nothing about asking.
   expect(words({ begins: { last: begins('new', 'sometimes') } })).toBe(
@@ -279,6 +296,48 @@ test('the mode of an engine’s settings is the one of the place, or says that i
   expect(words({ begins: { last: begins('silent') } })).toBe(
     'Unknown how much it asks (its mode “silent”)',
   )
+})
+
+test('a conversation of the person begins with what they chose last, their settings, or full access', () => {
+  const ask = { mode: 'ask', asks: 'changes' }
+  const edits = { mode: 'edits', asks: 'files' }
+  const free = { mode: 'free', asks: 'never' }
+  const engine = { title: 'One', looks_in_repository: false }
+  const first = (about: Partial<EngineAbout> | undefined) => {
+    const { begins, from } = firstModeOf(
+      'one',
+      about && { ...engine, ...about },
+      'empty',
+      undefined,
+    )
+    return [begins && (begins.mode?.mode ?? 'none'), from]
+  }
+  const all = { mode: ask, modes: [ask, edits, free] }
+  // The runner said what it is for the person: here their own settings name one.
+  const settings = { ...all, for_person: { mode: edits, modes: [ask, edits, free] } }
+  expect(first(undefined)).toEqual([undefined, 'usual'])
+  expect(first({})).toEqual([undefined, 'usual'])
+  expect(first({ at_first: { mode: free, modes: [ask, free] } })).toEqual(['free', 'usual'])
+  expect(first({ begins: { last: settings } })).toEqual(['edits', 'usual'])
+  expect(first({ begins: { last: all } })).toEqual(['free', 'usual'])
+  // Only heard in another place, whose settings can be others: how it began here, or full access.
+  const elsewhere = { ...all, for_person: { mode: edits, modes: [ask, edits] } }
+  expect(first({ begins: { last: elsewhere, empty: all } })).toEqual(['ask', 'usual'])
+  const freely = { ...all, for_person: { mode: free, modes: [ask, edits, free] } }
+  expect(first({ begins: { last: freely, empty: all } })).toEqual(['free', 'usual'])
+  expect(first({ begins: { last: { mode: ask, modes: [ask, edits] } } })).toEqual(['ask', 'usual'])
+  expect(first({ begins: { last: {} } })).toEqual(['none', 'usual'])
+
+  expect(first({ begins: { last: settings }, chosen_mode: 'ask' })).toEqual(['ask', 'last'])
+  expect(first({ begins: { last: settings }, chosen_mode: 'free' })).toEqual(['free', 'last'])
+  expect(first({ at_first: { mode: free, modes: [ask, free] }, chosen_mode: 'ask' })).toEqual([
+    'ask',
+    'last',
+  ])
+  // Not offered any more, such as since settings switched full access off: the engine’s own.
+  expect(first({ begins: { last: settings }, chosen_mode: 'gone' })).toEqual(['ask', 'usual'])
+  // Nobody knows what they chose, so it isn’t full access.
+  expect(first({ begins: { last: all }, choice_lost: true })).toEqual(['ask', undefined])
 })
 
 test('the name of a mode never passes for what Flab says of it', () => {
@@ -309,14 +368,30 @@ test('what helps with a mode never names a list that isn’t there', () => {
   expect(helpFor(other, false, false)).toBe('The button says in which mode it goes.')
 })
 
+test('a mode that plans or refuses says so by what the engine says of it, and not by its name', () => {
+  const plan = { mode: 'one', name: 'Plan', asks: 'plan' }
+  const refuses = { mode: 'two', name: 'Don’t ask, refuse', asks: 'refuses' }
+  expect(lastModeOf(plan)).toBe('Plans, asks before changes')
+  expect(doesIn(plan)).toBe(
+    'Looks around and writes a plan, and asks you before it changes something',
+  )
+  expect(lastModeOf(refuses)).toBe('Refuses what you didn’t allow')
+  expect(doesIn(refuses)).toBe('Refuses what it would have to ask you')
+  // One of a repository or of another engine with these names, which says nothing of it.
+  for (const mode of ['plan', 'dontAsk']) {
+    expect(lastModeOf({ mode, name: 'Plan' })).toBe('Unknown how much it asks (its mode “Plan”)')
+    expect(doesIn({ mode, name: 'Plan' })).toBe('Unknown how much it asks')
+  }
+})
+
 test('the button names the mode in which it sends what waits, and how much it asks', () => {
-  const free = { mode: 'free', name: 'Asks nothing', asks: 'never' }
-  expect(sendsIn(free, 1)).toBe('Send it in “Asks nothing”')
-  expect(sendsIn({ ...free, name: 'Full access' }, 2)).toBe(
-    'Send both in “Full access” (asks nothing)',
+  const free = { mode: 'free', name: 'Full access', asks: 'never' }
+  expect(sendsIn(free, 1)).toBe('Send it in “Full access”')
+  expect(sendsIn({ ...free, name: 'Asks nothing' }, 2)).toBe(
+    'Send both in “Asks nothing” (full access)',
   )
   expect(sendsIn({ ...free, name: 'Asks before changes' }, 3)).toBe(
-    'Send all 3 in “Asks before changes” (asks nothing)',
+    'Send all 3 in “Asks before changes” (full access)',
   )
   // Without a word on asking, a name that reads like this one says nothing.
   expect(sendsIn({ mode: 'odd', name: 'Unknown how much it asks' }, 1)).toBe(

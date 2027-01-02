@@ -20,6 +20,7 @@ use std::path::Path;
 
 use flab_runner::asker::{Asker, Who};
 use jiff::Timestamp;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -195,12 +196,12 @@ impl Core {
 }
 
 /// Nothing if it is there and can't be read.
-fn read(path: &Path) -> Result<Option<Attention>> {
+pub(crate) fn read<T: Default + DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     // Nothing that isn't a small file is opened: a pipe would never end.
     let about = match fs::metadata(path) {
         Ok(about) => about,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(Some(Attention::default()));
+            return Ok(Some(T::default()));
         }
         Err(error) => return Err(at(path)(error)),
     };
@@ -220,6 +221,12 @@ fn read_or_put_aside(path: &Path) -> Result<Attention> {
     if let Some(all) = read(path)? {
         return Ok(all);
     }
+    put_aside(path)?;
+    Ok(Attention::default())
+}
+
+/// Gives a file that can't be read another name. Only while nobody else can write.
+pub(crate) fn put_aside(path: &Path) -> Result<()> {
     let now = Timestamp::now().as_second();
     let mut aside = path.with_extension(format!("unreadable-{now}.json"));
     let mut number = 1;
@@ -233,11 +240,11 @@ fn read_or_put_aside(path: &Path) -> Result<Attention> {
         path.display(),
         aside.display()
     );
-    Ok(Attention::default())
+    Ok(())
 }
 
 /// Complete before it gets its name, so that nobody ever finds a half.
-fn write(path: &Path, all: &Attention) -> Result<()> {
+pub(crate) fn write(path: &Path, all: &impl Serialize) -> Result<()> {
     let json = serde_json::to_vec(all).expect("it is valid JSON");
     let folder = path.parent().expect("it is in the data folder");
     let file = tempfile::NamedTempFile::new_in(folder).map_err(at(folder))?;

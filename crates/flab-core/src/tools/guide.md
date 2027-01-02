@@ -90,7 +90,7 @@ flab.watch('run', async (run, view) => {
 | `view.list(kind, of)` | Everything of a kind, or what belongs to `of`, such as the runs of a product |
 | `view.entries(conversation, { before, limit, agent })` | What was said and done in a `flab/conversation`: the last entries, or those before one. `end` is where `follow` goes on. |
 | `view.follow(conversation, { after, agent }, show)` | Everything after that, as it comes: a new entry, all of one that changed, or `{ entry, add }` with more text. Begin it once, when `view.isUpdate` is false. |
-| `view.changes(conversation, { turn })` | The files that a turn changed, or all turns without `turn`. `patch` is a `flab/evidence`: `view.read(patch)` has the lines. Needs `flab/conversation` and `flab/evidence` in `reads`. |
+| `view.changes(conversation, { turn })` | The files that a turn changed, or all turns without `turn`. `patch` is a `flab/evidence`: `view.read(patch)` has the lines. `whole[path]` is one too, and `view.read` of it gives as `text` all lines that a changed file has after that change. Needs `flab/conversation` and `flab/evidence` in `reads`. |
 | `view.picture(conversation, id)` | A picture of a message. Only Flab's own tool gets it, and for yours it fails. An entry has the picture's name, kind and size: show those. |
 | `view.history(work)` | Every change of a work item, the oldest first |
 | `view.notes(work, before)` | The notes of a goal with their last versions, the newest first. Plain text that agents may have written: show it as text. |
@@ -112,8 +112,11 @@ flab.watch('run', async (run, view) => {
 | `flab.store.get(key)`, `flab.store.set(key, value)` | Small things that only this tool reads |
 | `flab.onFind(hear)` | The person pressed Ctrl+F or ⌘F beside your tool, or chose it in the menu of its panel. In your tool itself, the key is yours. |
 | `flab.onGo(hear)` | The person wants to see an entry of the conversation that your tool shows. `hear` gets its number. |
+| `flab.goOn()` | The person is done with what takes keys in your tool, such as after a press that did nothing. Only for Flab’s own tools does Flab then put the keyboard into the field below: what somebody types into yours never goes to an agent. |
 | `flab.onSent(hear)` | The person began a conversation from the field below your tool. `hear` gets its id, before or after your input points at it. |
+| `flab.onSending(hear)` | A message is on its way from the field below your tool: `hear` gets it as soon as the person sent it, and `null` when none is any more. Take yours away as soon as its entry is there. Only a tool that reads `flab/conversation` hears it. |
 | `flab.onFile(hear)` | The person wants to see a file in the change that your tool shows. `hear` gets its path. |
+| `flab.onAll(hear)` | The person pressed what counts all changes of the conversation, such as “3 files changed”. If your tool shows only a part of them then, show all. |
 | `flab.settings`, `flab.onSettings(hear)` | The values of your `settings` as they are now, and when one changed |
 
 A setting is something that a colleague may want a little different. Declare it in `extension.yaml`: `settings: { period: { title: From the last, choices: [7d, 30d] } }`. It is one line of text, or one of `choices` of which the first is the usual one; the other words are `hint`, `advice` (what to choose and why, in a sentence) and `optional`. Never a secret. The workspace file and the person set values, and `flab.settings.period` is the one that counts. In a panel without code `"{period}"` in `where` and `since` stands for it. A value is never part of a command line.

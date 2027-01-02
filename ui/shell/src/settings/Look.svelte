@@ -104,7 +104,7 @@ let open = $state(false)
       id="navigation"
       title="Navigation"
       group
-      help="“As it fits” is at the side, and a narrow bar in Work, which needs the room."
+      help="The narrow bar leaves the most room for what you work with."
       saving={placed}
     >
       {#snippet children(describes)}

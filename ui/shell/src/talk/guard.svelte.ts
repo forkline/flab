@@ -55,6 +55,13 @@ export function createGuard(
     const offs = (['pointerdown', 'keydown'] as const).map((type) =>
       on(window, type, elsewhere, { capture: true }),
     )
+    // Who presses a button of Flab's beside this, such as a row of the list, isn't in the tool any more.
+    offs.push(
+      on(window, 'click', (event) => {
+        const isInTool = withKeyboard() instanceof HTMLIFrameElement
+        if (!isKey(event) && !isInTool && !root()?.contains(event.target as Node | null)) here()
+      }),
+    )
     return () => {
       for (const off of offs) off()
     }
@@ -131,6 +138,11 @@ export function createGuard(
         on(section, 'input', ({ target }) => {
           if (!fromTool && target instanceof HTMLTextAreaElement)
             for (const steady of ofField) steady.goOn()
+        }),
+        // They pressed in Flab's own tool, and nothing there took it. As a press in the field.
+        on(section, 'flab:back' as 'change', (event) => {
+          pointedAt = event.timeStamp
+          here(true)
         }),
         on(section, 'flab:chosen' as 'change', (event) => {
           // The page has put the keyboard where the person chose to go.

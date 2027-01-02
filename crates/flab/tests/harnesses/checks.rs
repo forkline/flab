@@ -11,19 +11,19 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use flab_fake_model::{RETRY_AFTER, Reply};
 use flab_runner::Description;
+use flab_runner::asker::Asker;
 use flab_runner::harness::{
     ADD_TO_TURN, CHOOSE_MODE, CHOOSE_MODEL, CONTINUE_SESSION, DELETE_SESSION, GO_ASIDE, GO_BACK,
     Holder, LIST_TASKS, SAY_IF_WORKING, SHOW_AGENTS, STOP_AGENT, TAKE_BACK_ADDED, TAKE_PICTURES,
     TELL_LIMITS, TELL_SUMMARIES,
 };
 use flab_runner::run::{Agent, AgentState};
-use flab_runner::talk::{Choice, State, What};
+use flab_runner::talk::{BeginsIn, Choice, Conversation, State, What};
 use jiff::Timestamp;
 use serde_json::{Value, json};
-use tempfile::TempDir;
 
 use crate::back;
-use crate::bench::{Chat, Harness, Running, StartMode, folder, until};
+use crate::bench::{Chat, FullAccess, Harness, Running, folder, until};
 
 /// Gets what the description says: it can, or it can't for this reason.
 type Check = fn(&Case, Result<(), &str>) -> Result<(), String>;
@@ -712,35 +712,92 @@ fn choose_mode(case: &Case, can: Result<(), &str>) -> Result<(), String> {
         return Ok(());
     }
     goes_on_without_a_turn(case)?;
-    let only = case.harness.only_from_the_start.as_ref();
-    let offered = takes_every_mode(case, folder(), only)?;
-    let Some(only) = only else {
-        return Ok(());
+    let chat = |dir| Chat::in_folder(case.harness, dir, answers());
+    let Some(only) = &case.harness.full_access else {
+        return takes_every_mode(chat(folder())?, None).map(drop);
     };
-    let StartMode { mode, begin, .. } = only;
+    let others = |dir| chat(dir)?.changed(|about| about.by = Some(Asker::command()));
+    let mode = only.mode;
     let is_there = |offered: &[String]| offered.iter().any(|one| one == mode);
+
+    let dir = folder();
+    (only.switch_off)(dir.path());
+    let (_, offered) = takes_every_mode(chat(dir)?, Some(only))?;
     require(
         !is_there(&offered),
-        format!("“{mode}” is offered to a session that didn't begin in it"),
+        format!("“{mode}” is offered where settings switch it off"),
+    )?;
+    // One that the person begins on the page, and doesn't begin in it unasked.
+    let (first, offered) = takes_every_mode(chat(folder())?, None)?;
+    require(
+        first != mode && is_there(&offered),
+        format!("it begins in “{first}” and offers {offered:?}"),
+    )?;
+    // One that somebody else begins.
+    let (_, offered) = takes_every_mode(others(folder())?, Some(only))?;
+    require(
+        !is_there(&offered),
+        format!("“{mode}” is offered to a session that the person didn't begin"),
     )?;
     let dir = folder();
-    begin(dir.path());
-    let offered = takes_every_mode(case, dir, None)?;
+    (only.begin)(dir.path());
+    let (_, offered) = takes_every_mode(others(dir)?, None)?;
     require(
         is_there(&offered),
         format!("“{mode}” isn't offered to a session that began in it"),
     )?;
+    begins_in_it_if_the_person_does(case, only)?;
     // The files of a project can be a stranger's, so they don't decide about this mode.
     let free = case.harness.free_mode;
-    let (now, _) = begins_by_project(case, only, free)?;
+    let (now, _) = begins_by_project(chat(folder())?, only, free)?;
     require(
         now == free,
         format!("the settings of a project name “{free}”, and the session begins in “{now}”"),
     )?;
-    let (now, offered) = begins_by_project(case, only, mode)?;
+    let (now, _) = begins_by_project(chat(folder())?, only, mode)?;
     require(
-        now != *mode && !is_there(&offered),
+        now != mode,
+        format!("the settings of a project are enough for “{mode}”"),
+    )?;
+    let (now, offered) = begins_by_project(others(folder())?, only, mode)?;
+    require(
+        now != mode && !is_there(&offered),
         format!("the settings of a project are enough for “{mode}”: it is in “{now}”"),
+    )
+}
+
+/// The answers of the model for a conversation that tries every mode.
+fn answers() -> impl Iterator<Item = Reply> {
+    std::iter::repeat_with(|| text("Hello.")).take(MOST_MODES + 3)
+}
+
+/// As the core begins a conversation from Flab's field, where nobody chose a mode before: a command
+/// runs without a question, and still does after a restart of the engine. Where settings switch that
+/// off, the message goes out as well, in the mode that the engine has by itself.
+fn begins_in_it_if_the_person_does(case: &Case, only: &FullAccess) -> Result<(), String> {
+    let usual = |about: &mut Conversation| about.engine.begins = Some(BeginsIn::Usual {});
+    let write = |words: &str| (case.harness.shell)(&format!("echo {words} >> free.txt"));
+    let script = [write("one"), text("Done."), write("two"), text("Done.")];
+    let chat = Chat::new(case.harness, script)?.changed(usual)?;
+    for words in ["Write the file.", "Once more."] {
+        chat.work(words)?;
+        let now = modes_now(&chat).0;
+        require(now == only.mode, format!("it is in the mode “{now}”"))?;
+    }
+    let written = fs::read_to_string(chat.files().join("free.txt")).unwrap_or_default();
+    require(
+        written == "one\ntwo\n" && chat.events("permission.asked").is_empty(),
+        format!("it wrote {written:?}, or asked before"),
+    )?;
+
+    let dir = folder();
+    (only.switch_off)(dir.path());
+    let chat = Chat::in_folder(case.harness, dir, answers())?.changed(usual)?;
+    chat.work("Say hello.")?;
+    let (now, offered) = modes_now(&chat);
+    require(
+        now != only.mode && !offered.iter().any(|one| one == only.mode),
+        format!("switched off by settings, it is in “{now}”"),
     )
 }
 
@@ -766,11 +823,10 @@ fn goes_on_without_a_turn(case: &Case) -> Result<(), String> {
 
 /// The mode of a session in a repository whose own settings name this one, and what it offers.
 fn begins_by_project(
-    case: &Case,
-    only: &StartMode,
+    chat: Chat,
+    only: &FullAccess,
     mode: &str,
 ) -> Result<(String, Vec<String>), String> {
-    let chat = Chat::new(case.harness, [text("Hello.")])?;
     let files = chat.files();
     fs::create_dir_all(&files).map_err(|error| error.to_string())?;
     let mut git = Command::new("git");
@@ -793,16 +849,13 @@ fn modes_now(chat: &Chat) -> (String, Vec<String>) {
     (now, offered.map(str::to_owned).collect())
 }
 
-/// Chooses each mode that a session in this folder offers, one after the other, and at last the
+/// Chooses each mode that this conversation offers, one after the other, and at last the
 /// first one again. Then `not_taken`, which has to hold the message with its reason until a mode that
-/// is offered is chosen. Returns those that it offered.
+/// is offered is chosen. Returns the mode in which it began, and those that it offered.
 fn takes_every_mode(
-    case: &Case,
-    dir: TempDir,
-    not_taken: Option<&StartMode>,
-) -> Result<Vec<String>, String> {
-    let answers = std::iter::repeat_with(|| text("Hello."));
-    let chat = Chat::in_folder(case.harness, dir, answers.take(MOST_MODES + 3))?;
+    chat: Chat,
+    not_taken: Option<&FullAccess>,
+) -> Result<(String, Vec<String>), String> {
     chat.message("Say hello.")?;
     let mut runner = chat.runner()?;
     chat.turn(&mut runner)?;
@@ -823,7 +876,7 @@ fn takes_every_mode(
             format!("with “{mode}” chosen, the mode is {now}"),
         )?;
     }
-    if let Some(StartMode { mode, refusal, .. }) = not_taken {
+    if let Some(FullAccess { mode, refusal, .. }) = not_taken {
         let chosen = (*mode).to_owned();
         chat.say(What::Mode { mode: chosen })?;
         chat.message("Say hello.")?;
@@ -843,7 +896,7 @@ fn takes_every_mode(
         let now = modes_now(&chat).0;
         require(now == first, format!("the message went out in “{now}”"))?;
     }
-    Ok(offered)
+    Ok((first, offered))
 }
 
 /// In the mode that was chosen, which asks nothing, a change is made without a question. That it

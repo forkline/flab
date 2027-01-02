@@ -12,6 +12,7 @@ import type {
   Query,
   QueryAnswer,
   Ref,
+  Sending,
   WaitingComment,
 } from '@forkline/flab-tool'
 import {
@@ -161,6 +162,7 @@ export const inPreview = {
   // Going somewhere in Flab, and other panels
   choose: 'press',
   commands: 'press',
+  'goes-on': 'press',
   'new-work': 'press',
   terminal: 'press',
   select: 'press',
@@ -279,6 +281,8 @@ interface Options {
   onPointed?(part: Part | null): void
   /** It can find words in what it shows. */
   onFinds?(): void
+  /** The person is done with what takes keys in it. Only from a tool of Flab's own. */
+  onGoesOn?(): void
   /** The user pressed the keys for finding words inside the tool. */
   onFind?(): void
   /** Opens an address, or shows it to the person first. True if it was opened. */
@@ -321,8 +325,12 @@ export interface Host {
   go(at: number): void
   /** The person just began the conversation with this id, and waits for what comes. */
   sent(conversation: string): void
+  /** This message of the person is on its way, or none is any more. */
+  sending(message: Sending | null): boolean
   /** The person wants to see what changed in this file. */
   goToFile(path: string): void
+  /** The person wants to see all that the conversation changed. */
+  goToAll(): void
   /** `why` is what the person reads, if Flab stopped it. */
   close(why?: string): void
 }
@@ -389,6 +397,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   const send = (message: FromShell) => port?.postMessage(message)
   /** What `sent` was called with before the tool was there. */
   let began: string | undefined
+  /** The message that is on its way. */
+  let onItsWay: Sending | null = null
 
   /** Gives an input a new binding, so everything that was read with the old one is over. */
   function bind(name: string, ref: Ref | null) {
@@ -440,6 +450,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     for (const [name, waiting] of Object.entries(comments))
       send({ type: 'comments', name, comments: waiting })
     if (began !== undefined) send({ type: 'sent', conversation: began })
+    if (onItsWay) send({ type: 'sending', message: onItsWay })
   }
 
   /**
@@ -469,6 +480,10 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     setStatus('ready')
     if (message.type === 'alive') return
     if (message.type === 'finds') return options.onFinds?.()
+    if (message.type === 'goes-on') {
+      if (isOwn && !isPreview) options.onGoesOn?.()
+      return
+    }
     if (message.type === 'stop') return ongoing.get(message.id)?.end.abort()
     if (message.type === 'got') return took(message.id)
     if (message.type === 'pointed') {
@@ -1088,7 +1103,18 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       if (port) send({ type: 'sent', conversation })
       else began = conversation
     },
+    sending(message) {
+      // It is an entry of the conversation in a moment, so only who reads those gets it.
+      if (isPreview || !manifest.reads.includes('flab/conversation')) return false
+      if (!message && !onItsWay) return false
+      onItsWay = message && { ...message }
+      // As with `picture`.
+      if (onItsWay && !isOwn) delete onItsWay.pictures
+      send({ type: 'sending', message: onItsWay })
+      return isOwn
+    },
     goToFile: (path) => send({ type: 'file', path }),
+    goToAll: () => send({ type: 'all' }),
     close: stop,
   }
 }

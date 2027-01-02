@@ -32,9 +32,11 @@ import {
 } from './listed.ts'
 import RenameForm from './RenameForm.svelte'
 import RowMenu, { type Items } from './RowMenu.svelte'
+import { rowPresses } from './row-press.ts'
 import type { TalkServices } from './services.ts'
-import type { How } from './source.ts'
+import type { FoundIn, How } from './source.ts'
 import { Steady, settle } from './steady.svelte.ts'
+import { nearWords } from './words.ts'
 
 interface Props {
   id: string
@@ -120,15 +122,14 @@ function narrow(to: string) {
   sessionStorage.setItem(kept, to)
 }
 
+const isOfRepository = (one: ConversationSummary) =>
+  !repository || asks(one) || one.repository?.some((other) => isSameAddress(other, repository))
+
 // Where each stands
 
 const placed = $derived.by(() => {
   if (!from.read || !known || !looked) return
-  const shown = ofProduct.filter(
-    (one) =>
-      !repository || asks(one) || one.repository?.some((other) => isSameAddress(other, repository)),
-  )
-  return listed(shown, known, looked, now)
+  return listed(ofProduct.filter(isOfRepository), known, looked, now)
 })
 $effect(() => {
   if (placed || from.unread) untrack(onRead)
@@ -164,16 +165,119 @@ const hasDraft = (id: string) => id !== selected && drafts.waiting.has(id)
 
 const unfolded = new SvelteSet<Group>()
 let showsAll = $state(false)
-const folds = (group: Group) => group === 'Later' || group === 'Done'
+const folds = (group: Group | 'Found') => group === 'Later' || group === 'Done'
 const rowsOf = (group: Group, rows: Listed[]) => {
   if (folds(group) && !unfolded.has(group)) return []
   return group === 'Earlier' && !showsAll ? rows.slice(0, mostEarlier) : rows
 }
-const parts = $derived(
-  groups
-    .map((group) => ({ group, all: shownNow?.get(group) ?? [] }))
-    .filter(({ all }) => all.length > 0)
-    .map(({ group, all }) => ({ group, all, rows: rowsOf(group, all) })),
+
+// Finding one, in place of the groups
+
+/** What is typed above the list. `undefined` while nobody looks for one. */
+let words = $state<string>()
+const wanted = $derived(words?.trim() ?? '')
+let hits = $state.raw<{ for: string; of: FoundIn[]; more: boolean; problem?: string }>()
+let waiting: ReturnType<typeof setTimeout> | undefined
+function typed() {
+  clearTimeout(waiting)
+  first = undefined
+  if (wanted) waiting = setTimeout(() => void look(wanted), 150)
+}
+onDestroy(() => clearTimeout(waiting))
+async function look(text: string) {
+  let now: typeof hits
+  try {
+    const { conversations, more } = await talks.search(text)
+    now = { for: text, of: conversations, more }
+  } catch (error) {
+    now = { for: text, of: [], more: false, problem: String(error) }
+  }
+  if (text === wanted) hits = now
+}
+/** Those whose title has the words are there at once, and what the search finds comes below them. */
+const matches = $derived.by(() => {
+  if (!wanted || !known || !looked) return
+  const each = wanted.toLowerCase().split(/\s+/)
+  const titled = ofProduct
+    .filter(isOfRepository)
+    .filter(({ title }) => each.every((word) => title.toLowerCase().includes(word)))
+    .sort((a, b) => Date.parse(b.changed ?? '') - Date.parse(a.changed ?? '') || 0)
+  const own = new Set(titled.map(({ ref }) => ref.id))
+  const found = hits?.for === wanted ? hits.of : []
+  const more = found.filter(
+    (one) =>
+      !own.has(one.ref.id) &&
+      (!product || !one.product || one.product === product) &&
+      isOfRepository(one),
+  )
+  const all = [...titled, ...more]
+  const placed = new Map(
+    [...listed(all, known, looked, now).values()].flat().map((row) => [row.one.ref.id, row]),
+  )
+  return {
+    rows: all.flatMap(({ ref }) => {
+      const row = placed.get(ref.id)
+      return row ? [{ ...row, isAside: false }] : []
+    }),
+    /** What was found in the text of those whose title doesn't say it. */
+    inText: new Map(
+      more.flatMap(({ ref, hits }) => {
+        const hit = hits.findLast(({ kind }) => kind !== 'title')
+        return hit ? [[ref.id, hit] as const] : []
+      }),
+    ),
+    isElsewhere:
+      (hits?.for === wanted && hits.more) || found.some(({ ref }) => !placed.has(ref.id)),
+    isDone: hits?.for === wanted,
+  }
+})
+function findHere() {
+  words = ''
+}
+const focusIt = (input: HTMLElement) => input.focus()
+let glass = $state<HTMLElement>()
+async function found() {
+  words = hits = first = undefined
+  clearTimeout(waiting)
+  await tick()
+  glass?.focus()
+}
+/** The row that `Enter` opens. The keyboard stays where the words are typed. */
+let first = $state<string>()
+const aimed = $derived(
+  matches?.rows.find(({ one }) => one.ref.id === first)?.one.ref.id ?? matches?.rows[0]?.one.ref.id,
+)
+function aim(event: KeyboardEvent) {
+  if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
+  const { key } = event
+  if (key === 'Escape') void found()
+  else if (key === 'Enter' && aimed) {
+    if (!event.repeat) openOne(aimed)
+  } else if (key === 'ArrowDown' || key === 'ArrowUp') {
+    const ids = matches?.rows.map(({ one }) => one.ref.id) ?? []
+    const at = ids.indexOf(aimed ?? '') + (key === 'ArrowDown' ? 1 : -1)
+    first = ids[Math.min(Math.max(at, 0), ids.length - 1)]
+    openers()
+      .find(({ dataset }) => dataset.id === first)
+      ?.scrollIntoView({ block: 'nearest' })
+  } else return
+  event.preventDefault()
+}
+
+interface Shown {
+  group: Group | 'Found'
+  all: Listed[]
+  rows: Listed[]
+}
+const parts = $derived<Shown[]>(
+  matches
+    ? matches.rows.length > 0
+      ? [{ group: 'Found', all: matches.rows, rows: matches.rows }]
+      : []
+    : groups
+        .map((group) => ({ group, all: shownNow?.get(group) ?? [] }))
+        .filter(({ all }) => all.length > 0)
+        .map(({ group, all }) => ({ group, all, rows: rowsOf(group, all) })),
 )
 
 // The keyboard
@@ -207,6 +311,10 @@ interface Bar {
   /** What takes it back, as long as it is still `did`. */
   undo?: Fact
   did?: Attended
+  /** With this one open, it is still about what one sees. */
+  beside?: string | undefined
+  /** It was the open one, and "Undo" opens it again. */
+  opens?: Ref
 }
 let bar = $state.raw<Bar>()
 let foot = $state<HTMLElement>()
@@ -223,7 +331,7 @@ function say(next: Bar | undefined) {
 }
 let menu = $state.raw<{ row: Listed; opener: HTMLElement; point?: { x: number; y: number } }>()
 let renames = $state.raw<ConversationSummary>()
-let finding = $state.raw<{ ask?: { id: string; how: How } }>()
+let finding = $state.raw<{ ask?: { id: string; how: How }; words?: string }>()
 
 const titleOf = (one: ConversationSummary) => visibly(one.title) || untitled
 const short = (title: string) => (title.length > 60 ? `${title.slice(0, 59)}…` : title)
@@ -280,6 +388,48 @@ $effect(() => {
     }),
   )
 })
+// The open one stays in sight, also when it goes elsewhere in the list, but nothing under the pointer.
+const openRow = () => openers().find(({ dataset }) => dataset.id === selected)?.closest('li')
+function isInSight() {
+  const row = openRow()?.getBoundingClientRect()
+  const all = list?.getBoundingClientRect()
+  return !!row && !!all && row.top >= all.top && row.bottom <= all.bottom
+}
+let followed: string | undefined
+let wasInSight = false
+let isOwed = false
+let isPointed = false
+function toOpen() {
+  if (!isPointed) openRow()?.scrollIntoView({ block: 'nearest' })
+}
+function follow() {
+  isOwed = !isInSight()
+  if (!isOwed || isPointed) return
+  isOwed = false
+  toOpen()
+  // Rows have their real height only once they are near what is seen, which can move it again.
+  requestAnimationFrame(() => requestAnimationFrame(toOpen))
+}
+$effect.pre(() => {
+  movers()
+  wasInSight = untrack(isInSight)
+})
+$effect(() => {
+  movers()
+  const id = selected
+  untrack(() => {
+    if (!openRow()) return
+    // Who scrolled away from it stays where they are.
+    if (id !== followed || wasInSight) follow()
+    followed = id
+  })
+})
+function left() {
+  isPointed = false
+  release()
+  if (isOwed) void tick().then(follow)
+}
+
 const isTooSoon = (event: MouseEvent, { one }: Listed) => {
   const since = moved.get(one.ref.id)?.since ?? -settle
   // The keyboard goes with its row.
@@ -292,16 +442,34 @@ function wasLeft(by: Element | null) {
   return at === by || (at === document.body && !by?.isConnected)
 }
 
-async function attend(row: Listed, fact: Fact, words: string, undo: Fact) {
+/**
+ * What comes after this one in the list, or else before it. Not what was put away, and not one that
+ * is open in another workspace. Without any, it is the form for a new one.
+ */
+function nextTo(id: string): Ref | null {
+  const rows = parts.flatMap(({ rows }) => rows)
+  const at = rows.findIndex(({ one }) => one.ref.id === id)
+  const isNext = ({ one, group }: Listed) =>
+    one.ref.id !== id && !folds(group) && !one.makes && one.closing !== 'delete' && !isUnread(one)
+  return (rows.slice(at + 1).find(isNext) ?? rows.slice(0, Math.max(at, 0)).findLast(isNext))?.one.ref ?? null
+}
+
+async function attend(row: Listed, fact: Fact, words: string, undo: Fact, goesOn = false) {
   const { one } = row
   const { id } = one.ref
+  const next = nextTo(id)
   const at = openers().findIndex((opener) => opener.dataset.id === id)
   const by = document.activeElement
   quiet = performance.now() + settle
   const title = short(titleOf(one))
   const did = await write(id, title, fact)
   if (!did) return
-  say({ id, title, words, undo, did })
+  // Who opened another one meanwhile is there already.
+  if (goesOn && selected === id) {
+    say({ id, title, words, undo, did, beside: next?.id, opens: one.ref })
+    return onChoose(next)
+  }
+  say({ id, title, words, undo, did, beside: selected })
   await tick()
   const rows = openers()
   if (at >= 0 && wasLeft(by)) rows[Math.min(at, rows.length - 1)]?.focus({ preventScroll: true })
@@ -320,15 +488,19 @@ async function write(id: string, title: string, fact: Fact) {
 }
 
 const done = (row: Listed) =>
-  attend(row, { done: { seen: row.one.mark } }, `“${short(titleOf(row.one))}” is done.`, {
-    done: null,
-  })
+  attend(
+    row,
+    { done: { seen: row.one.mark } },
+    `“${short(titleOf(row.one))}” is done.`,
+    { done: null },
+    true,
+  )
 
 /** Who opens another conversation is past it. What went wrong stays until it is read. */
 $effect(() => {
-  void selected
+  const now = selected
   untrack(() => {
-    if (bar?.undo) bar = undefined
+    if (bar?.undo && bar.beside !== now) bar = undefined
   })
 })
 
@@ -358,7 +530,7 @@ function back(row: Listed) {
 
 async function undo(event: Event) {
   if (!bar?.undo || !steady.allows(event)) return
-  const { id, title, undo, did } = bar
+  const { id, title, undo, did, beside, opens } = bar
   const [fact] = Object.keys(undo) as (keyof Attended)[]
   const isSame = fact && JSON.stringify(known?.[id]?.[fact]) === JSON.stringify(did?.[fact])
   if (!isSame)
@@ -366,6 +538,7 @@ async function undo(event: Event) {
   const by = document.activeElement
   if (!(await write(id, title, undo))) return
   say(undefined)
+  if (opens && selected === beside) return onChoose(opens)
   await tick()
   const row = openers().find((opener) => opener.dataset.id === id)
   if (wasLeft(by)) (row ?? openers()[0])?.focus()
@@ -444,8 +617,14 @@ const isLoud = ({ group, isNew, one }: Listed) =>
   group === 'Needs you' || group === 'New' || (group === 'Pinned' && (isNew || waits(one)))
 
 function open(one: ConversationSummary) {
-  if (one.makes) onShow(one.ref)
-  else onChoose(one.ref)
+  const at = matches?.inText.get(one.ref.id)?.entry
+  const ref = at === undefined ? one.ref : { ...one.ref, at }
+  if (one.makes) onShow(ref)
+  else onChoose(ref)
+}
+const openOne = (id: string) => {
+  const row = parts.flatMap(({ rows }) => rows).find(({ one }) => one.ref.id === id)
+  if (row) open(row.one)
 }
 </script>
 
@@ -455,29 +634,32 @@ function open(one: ConversationSummary) {
   {const title = $derived(titleOf(one))}
   {const draft = $derived(hasDraft(own))}
   {const line = $derived(lineOf(row, now, isOneOnly, draft))}
+  {const hit = $derived(matches?.inText.get(own))}
   {const tab = $derived(own === stop ? 0 : -1)}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -- The same menu as its button. -->
   <li
-    class={{ on: own === selected, opened: menu?.row.one.ref.id === own, loud: isLoud(row), aside: row.isAside }}
+    class={{ on: own === selected, aimed: matches && own === aimed, opened: menu?.row.one.ref.id === own, loud: isLoud(row), aside: row.isAside }}
     data-mark={markOf(row) ?? (draft ? 'draft' : undefined)}
     oncontextmenu={(event) => openAnywhere(event, row)}
   >
     <button
       type="button"
       class="open"
+      id="{id}-row-{own}"
       data-id={own}
       aria-current={own === selected ? 'true' : undefined}
       tabindex={tab}
       title={[title, line, engineOf(one), one.failed && visibly(one.failed)].filter(Boolean).join('\n')}
       onfocus={() => (focused = own)}
-      onclick={(event) => !isTooSoon(event, row) && open(one)}
     >
       <i>
         {#if draft && !markOf(row)}<Icon path="M4 20l1-4L16 5l3 3L8 19z" size={13} />{/if}
       </i>
       <strong>{title}</strong>
       <span class="about">
-        {#if line}<small>{line}</small>{/if}
+        {#if hit}
+          <small>{#each nearWords(hit.text, 12) as piece, at (at)}{#if piece.found}<mark>{piece.text}</mark>{:else}{piece.text}{/if}{/each}</small>
+        {:else if line}<small>{line}</small>{/if}
         <time>{agoOf(row.since, now)}</time>
         {#if engines.size > 1 && engineOf(one)}
           <span class="engine" role="img" aria-label={engineOf(one)}>{engineOf(one)?.[0]}</span>
@@ -529,7 +711,32 @@ function open(one: ConversationSummary) {
 <svelte:window onkeydown={({ target }) => !list?.contains(target as Node) && release()} />
 
 <div class={['listed', { flows, bare: isBare }]}>
-  {#if head && isBare}
+  {#if head && isBare && words !== undefined}
+    <search class="top">
+      <input
+        type="search"
+        aria-label="Words to find"
+        aria-controls="{id}-groups"
+        aria-activedescendant={aimed && `${id}-row-${aimed}`}
+        placeholder="Find in titles and texts"
+        autocomplete="off"
+        spellcheck="false"
+        bind:value={words}
+        {@attach focusIt}
+        oninput={typed}
+        onkeydown={aim}
+      />
+      <button
+        type="button"
+        class="find"
+        title="Show all again"
+        aria-label="Show all again"
+        onclick={() => void found()}
+      >
+        <Icon path="M7 7l10 10M17 7L7 17" size={16} />
+      </button>
+    </search>
+  {:else if head && isBare}
     <div class="top">
       <!-- The heading of the panel says it to a screen reader. -->
       <span class="name" aria-hidden="true">Conversations</span>
@@ -539,7 +746,8 @@ function open(one: ConversationSummary) {
         class="find"
         title="Find a conversation"
         aria-label="Find a conversation"
-        onclick={() => (finding = {})}
+        bind:this={glass}
+        onclick={findHere}
       >
         <Icon path="M11 5a6 6 0 100 12 6 6 0 000-12M15.500 15.500L20 20" size={18} />
       </button>
@@ -560,7 +768,7 @@ function open(one: ConversationSummary) {
     </div>
   {/if}
   <!-- biome-ignore lint/a11y/noStaticElementInteractions: the arrows only go from button to button. -->
-  <div class="groups" role="presentation" bind:this={list} onkeydown={move} onpointermove={goesThrough} onpointerleave={release}>
+  <div class="groups" id="{id}-groups" role="presentation" bind:this={list} {@attach rowPresses(openOne)} onkeydown={move} onpointermove={goesThrough} onpointerleave={left} onpointerenter={(event) => { isPointed = event.pointerType === 'mouse' }}>
     {#if from.unread && !from.read}
       <p class="says" role="alert">
         The conversations can’t be read. {visibly(String(from.unread))}
@@ -617,10 +825,21 @@ function open(one: ConversationSummary) {
         {/if}
       </section>
     {/each}
-    {#if placed && parts.length === 0}
+    {#if matches}
+      {#if hits?.for === wanted && hits.problem}
+        <p class="says" role="alert">Flab can’t search. {visibly(hits.problem)}</p>
+      {:else if matches.isDone && parts.length === 0}
+        <p class="says quiet" role="status">Nothing here has all of these words.</p>
+      {/if}
+      {#if matches.isElsewhere}
+        <button type="button" class="rest" onclick={() => (finding = { words: wanted })}>
+          Look in all conversations
+        </button>
+      {/if}
+    {:else if placed && parts.length === 0}
       <p class="says quiet">What you talk about is listed here.</p>
     {/if}
-    {#if from.read && from.read.length >= most}
+    {#if !matches && from.read && from.read.length >= most}
       <button type="button" class="rest" onclick={() => (finding = {})}>Find older ones</button>
     {/if}
   </div>
@@ -660,6 +879,7 @@ function open(one: ConversationSummary) {
   <Finder
     {services}
     ask={finding.ask}
+    words={finding.words}
     shown={selected}
     onShow={onChoose}
     onClose={() => (finding = undefined)}
@@ -726,6 +946,37 @@ function open(one: ConversationSummary) {
     padding: 0;
     border-radius: var(--flab-shape-item);
     background: none;
+  }
+
+  .top input {
+    flex: 1;
+    min-width: 0;
+    min-height: 32px;
+    margin-left: -8px;
+    padding: 0 8px;
+    border: 1px solid var(--flab-line);
+    border-radius: var(--flab-shape-item);
+    background: var(--flab-panel);
+    color: inherit;
+    font: inherit;
+    font-size: 13.5px;
+  }
+
+  /* The button beside it does the same. */
+  .top input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  .top input:focus {
+    border-color: var(--flab-selected-text);
+    outline: none;
+    box-shadow: 0 0 0 2px var(--flab-selected-fill);
+  }
+
+  mark {
+    background: none;
+    color: var(--flab-text);
+    font-weight: 600;
   }
 
   .find:hover {
@@ -832,6 +1083,7 @@ function open(one: ConversationSummary) {
   }
 
   li:hover,
+  .aimed,
   .opened,
   .fold:hover,
   .rest:hover {

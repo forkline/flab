@@ -15,6 +15,7 @@ import {
   usualWords,
 } from '../form/models.svelte.ts'
 import { withKeyboard } from '../frames.ts'
+import { handBack } from '../hands.ts'
 import { visibly } from '../visibly.ts'
 import { type ContextUse, contextOf } from './context.ts'
 import Efforts from './Efforts.svelte'
@@ -118,7 +119,8 @@ const needsEngine = $derived(model !== undefined && isElsewhere(model))
  * model by its name, because nothing sets it back.
  */
 const first = $derived.by(() => {
-  if (!conversation) return { value: '', name: unchosenWords(title, known, usual) }
+  if (!conversation)
+    return { value: '', name: unchosenWords(title, known, usual), stands: usual ?? known.list?.own ?? undefined }
   if (usual) return { value: usual, name: usualWords(known, usual) }
   return own ? { value: own, name: ownWords(title, known) } : undefined
 })
@@ -136,25 +138,30 @@ let active = $state<string>()
 let open = $state(false)
 let typed = $state('')
 
-/** Above the field or below it, where there is more room. It never covers the field. */
 /** The engines stand at the left of the models, where there is room, so that more models are in sight. */
 let isBeside = $state(false)
 
+/**
+ * Above the field or below it, where there is more room, and never over the field. Only on a phone that
+ * has little room on both sides, it stands at the lower edge and covers it, or one would see two models.
+ */
 function place() {
   if (!panel || !open) return
   const around = (button.closest('[data-field]') ?? button).getBoundingClientRect()
   const above = around.top - 12
   const below = innerHeight - around.bottom - 12
   const isBelow = above < Math.min(320, below)
+  const most = Math.max(0, Math.min(520, isBelow ? below : above))
+  const covers = innerWidth < 760 && most < 520
   isBeside = (engines?.length ?? 0) > 1 && innerWidth >= 760
   const wide = Math.min(isBeside ? 560 : 360, innerWidth - 16)
   const { left, right } = button.getBoundingClientRect()
   const begins = (left + right) / 2 > innerWidth / 2 ? right - wide : left
   panel.style.width = `${wide}px`
   panel.style.left = `${Math.max(8, Math.min(begins, innerWidth - wide - 8))}px`
-  panel.style.maxHeight = `${Math.max(0, Math.min(520, isBelow ? below : above))}px`
-  panel.style.top = isBelow ? `${around.bottom + 4}px` : 'auto'
-  panel.style.bottom = isBelow ? 'auto' : `${innerHeight - around.top + 4}px`
+  panel.style.maxHeight = `${covers ? Math.min(520, innerHeight - 64) : most}px`
+  panel.style.top = isBelow && !covers ? `${around.bottom + 4}px` : 'auto'
+  panel.style.bottom = covers ? '8px' : isBelow ? 'auto' : `${innerHeight - around.top + 4}px`
 }
 
 /** Also from a notice about the model. */
@@ -178,7 +185,7 @@ export async function show() {
 function close(back = false) {
   if (!open) return
   open = false
-  if (back) button.focus()
+  if (back) handBack(button)
 }
 
 function choose(chosen: string) {
@@ -615,6 +622,16 @@ $effect(() => {
   @media (pointer: coarse), (width < 760px) {
     .panel :global(.from button) {
       min-height: 44px;
+    }
+
+    /* Two beside each other, so that the models are in sight and not only the engines. */
+    fieldset {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    /* What is wrong with one, in its words. */
+    fieldset > :global(.engine:has([aria-expanded='true'])) {
+      grid-column: 1 / -1;
     }
 
     /* Smaller, and a phone makes the whole page larger when somebody writes. */

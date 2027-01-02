@@ -1,4 +1,4 @@
-import type { EntryPart, Published, Ref, WaitingComment } from './model.ts'
+import type { EntryPart, Published, Ref, Sending, WaitingComment } from './model.ts'
 
 /** What a tool may do, from its `extension.yaml`. Its name and where it's from are Flab's words. */
 export interface Manifest {
@@ -111,8 +111,12 @@ export type FromShell =
   | { type: 'go'; at: number }
   /** The person just began this conversation with a message, and waits for what comes. */
   | { type: 'sent'; conversation: string }
+  /** This message is on its way, or with `null` none is any more. */
+  | { type: 'sending'; message: Sending | null }
   /** The person wants to see what changed in this file. */
   | { type: 'file'; path: string }
+  /** The person wants to see all that the conversation changed. */
+  | { type: 'all' }
   | { type: 'reply'; id: number; value: unknown }
   | { type: 'error'; id: number; message: string }
 
@@ -226,6 +230,11 @@ export type FromTool =
   | { type: 'new-work'; below?: Ref }
   /** It can find words in what it shows, when the person asks for that outside of it. */
   | { type: 'finds' }
+  /**
+   * The person is done with what takes keys here, and goes on writing in Flab's field. It says nothing
+   * of any key. Flab listens to it only from a tool of its own.
+   */
+  | { type: 'goes-on' }
   | { type: 'terminal' }
   /** How high the page is, in pixels. Only if the panel `flows`. */
   | { type: 'height'; height: number }

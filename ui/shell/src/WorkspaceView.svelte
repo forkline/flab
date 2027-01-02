@@ -20,6 +20,8 @@ import Overlay from './Overlay.svelte'
 import type { Act } from './PanelMenu.svelte'
 import type { Wired } from './Preview.svelte'
 import ProblemList from './ProblemList.svelte'
+import type { Comments } from './point/marks.ts'
+import { pointing } from './point/spot.ts'
 import { openRecovery } from './recovery.ts'
 import Slot, { heightKeyOf, type Services } from './Slot.svelte'
 import type { Adds } from './shared.ts'
@@ -210,7 +212,9 @@ const acts = $derived.by((): Act[] | undefined => {
     if (onKeep) found.push({ words: 'Keep what is open here', does: onKeep })
     found.push({ words: 'Put back what was here', does: onPutBack })
   }
-  if (canArrange) found.push({ words: 'Arrange this workspace', does: arrange })
+  if (canArrange) found.push({ words: 'Arrange this workspace', does: arrange, isFirst: true })
+  if (workspace.yours?.before && !workspace.yours.columns)
+    found.push({ words: 'Bring back how you arranged it', does: onUndo })
   if (isYours) {
     const changed = whatChanged(workspace)
     const about = changed ? `${changed}. You see yours.` : 'Arranged by you.'
@@ -595,9 +599,9 @@ export function show(id: number) {
   raised = [...raised.filter((one) => one !== id), id]
 }
 
-/** The file that the person wants to see in a panel, for each of them. */
-let leads = $state.raw<Record<number, { path: string }>>({})
-export function lead(id: number, path: string) {
+/** The file that the person wants to see in a panel, for each of them, or else all of the change. */
+let leads = $state.raw<Record<number, { path: string | undefined }>>({})
+export function lead(id: number, path?: string) {
   leads = { ...leads, [id]: { path } }
 }
 
@@ -627,6 +631,24 @@ async function bringBack(id: number) {
   show(id)
   await tick()
   document.getElementById(`slot-${id}`)?.focus({ preventScroll: true })
+}
+
+/** The conversation that a page is beside, if it has begun. */
+function besides(): string | undefined {
+  const talking = board.talking()
+  const talk = talking && board.talk(talking)
+  return talk?.id
+}
+
+/** The page of a server on this computer is beside a conversation, and what one writes on it goes there. */
+function commentsOnPage(): Comments | undefined {
+  const talking = board.talking()
+  const talk = talking && board.talk(talking)
+  if (!talk) return
+  return {
+    waiting: services.talk.drafts.commentsOf(talk.id, pointing),
+    add: (mark, page) => services.talk.commentOnPage(talk, mark, page),
+  }
 }
 
 /**
@@ -929,6 +951,10 @@ $effect(() => {
               id={slot.id}
               address={slot.web}
               api={services.api}
+              conversation={besides()}
+              comments={commentsOnPage()}
+              mark={slot.mark}
+              onMarked={() => (slot.mark = undefined)}
               {flows}
               onSettled={() => settle(slot.id)}
               onGreedy={() => (slot.returns = false)}
@@ -980,6 +1006,7 @@ $effect(() => {
               onTalked?.(slot.tool.from === 'flab' ? 'chosen' : 'in a tool')
             }}
             onTogglePin={(name) => board.togglePin(slot, name)}
+            newAsked={board.fresh[slot.id]}
             onTalk={(ref, isBegun) => {
               board.setTalk(slot, ref)
               onTalked?.(isBegun ? 'begun' : 'chosen')

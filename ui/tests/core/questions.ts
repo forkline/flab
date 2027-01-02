@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect } from './base.ts'
 import type { Bench, Step } from './bench.ts'
-import { asked, choosePlace, openTalk, strip, write } from './talking.ts'
+import { asked, choosePlace, letItAsk, openTalk, strip, write } from './talking.ts'
 
 export const lines = Array.from({ length: 60 }, (_, at) => `line ${at + 1}`)
 export const file = `${lines.join('\n')}\n`
@@ -73,6 +73,7 @@ export async function askInShop(
   })
   await bench.serve(undefined, [])
   await openTalk(page, bench)
+  await letItAsk(page)
   await choosePlace(page, /^In my own folder/)
   await write(page, 'Change it')
   await asked(bench)

@@ -1,9 +1,12 @@
 import { type Picture, visibly } from '@forkline/flab-tool'
 import { button, make } from './make.ts'
 
+/** What is shown of one. */
+type Shown = Pick<Picture, 'id' | 'width' | 'height' | 'name'>
+
 type Read = (picture: string) => Promise<Blob>
 
-const inPixels = ({ width, height }: Picture) =>
+const inPixels = ({ width, height }: Shown) =>
   [width, height].map((side) => side.toLocaleString('en-US')).join(' × ')
 
 /** So often one is tried again by itself, each time that it comes back near the screen. */
@@ -15,7 +18,7 @@ const never = /^Refused: only Flab/
  * The pictures of a message, each as a button that opens it large. One is read when it comes near
  * the screen. Its place has the right size before, so nothing moves.
  */
-export function picturesOf(list: readonly Picture[], read: Read, signal: AbortSignal) {
+export function picturesOf(list: readonly Shown[], read: Read, signal: AbortSignal) {
   const all = make('div', list.length > 1 ? 'pictures several' : 'pictures')
   const comes = new Map<Element, (isNear: boolean) => void>()
   const near = new IntersectionObserver(
@@ -40,7 +43,7 @@ export function picturesOf(list: readonly Picture[], read: Read, signal: AbortSi
 /** Tells whether it is near the screen, at once and with each change. Gives back how to end that. */
 type Watch = (element: Element, tell: (isNear: boolean) => void) => () => void
 
-function shown(picture: Picture, read: Read, watch: Watch, signal: AbortSignal) {
+function shown(picture: Shown, read: Read, watch: Watch, signal: AbortSignal) {
   // Whoever made the file chose its name, and can have given it none.
   const given = visibly(picture.name ?? '')
   const name = given || 'Picture without a name'

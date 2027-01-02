@@ -1,5 +1,6 @@
 <script lang="ts">
 import { tick } from 'svelte'
+import { modal } from './hands.ts'
 import { isSameAddress, partsOf, type Repository } from './where.ts'
 
 interface Props {
@@ -82,9 +83,10 @@ async function onkeydown(event: KeyboardEvent & { currentTarget: HTMLDialogEleme
 {#if isOpen}
   <dialog
     {@attach (element) => {
-      element.showModal()
+      const back = modal(element)
       const to = element.querySelector<HTMLElement>('input, [aria-current="true"], button')
       to?.focus()
+      return back
     }}
     aria-labelledby="where-title"
     closedby="any"

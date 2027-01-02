@@ -7,6 +7,7 @@
 //! conversation.json   what doesn't change: when, who, product, place, commit, engine
 //! said.jsonl          what people did, one line each. See [`say`].
 //! pictures/           those that messages name. See [`Picture`].
+//! looks/              the pages that its agent may look at, and the last pictures. See [`Looked`].
 //! events.jsonl        what happened. Only the runner writes it.
 //! lock                held while a runner is alive
 //! engine/<n>.log      what the engine wrote to stderr after its nth start
@@ -27,6 +28,7 @@ mod compare;
 mod copy;
 mod entries;
 mod form;
+mod looked;
 mod picture_file;
 mod pictures;
 mod runner;
@@ -50,6 +52,7 @@ pub use copy::{
     keep as keep_copy_diff, look as copy_look, look_in as copy_look_in, unkept,
 };
 pub use entries::{Entries, Long, Step, Steps, Text, change, evidence};
+pub use looked::Looked;
 pub use picture_file::Kind as PictureKind;
 #[cfg(test)]
 pub(crate) use pictures::tests::gif as tests_gif;
@@ -60,9 +63,9 @@ pub use pictures::{
 };
 pub use runner::{Context, LOOK, work};
 pub use said::{
-    Aside, Automation, Card, Choice, Conversation, ELSEWHERE, Engine, Fork, Makes, NOTES, Place,
-    Prompt, READ_NOTES, STEP_LOCK, Said, ShownMode, What, create, load as said, mark, prompt, say,
-    say_unchanged, say_with_pictures,
+    Aside, Automation, BeginsIn, Card, Choice, Conversation, ELSEWHERE, Engine, Fork, Makes, NOTES,
+    Place, Prompt, READ_NOTES, STEP_LOCK, Said, ShownMode, What, create, load as said, mark,
+    prompt, say, say_unchanged, say_with_pictures,
 };
 pub use same::Covers;
 pub use shows::{Named, Shows};

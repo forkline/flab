@@ -38,7 +38,12 @@ export interface Asked {
   /** How the engine calls it. A model can have written that. */
   says: string[]
   /** On the button that allows it for the whole conversation, and what that means. */
-  always?: { button: string; means: string }
+  always?: {
+    button: string
+    means: string
+    /** The button says all of it, so what it means is only its hint. */
+    isPlain?: boolean
+  }
   /** A part of it can't be drawn, such as a picture. */
   hidden?: true
 }
@@ -72,6 +77,12 @@ function placeOf({ path, short, outside, leads_to, unsure }: Named) {
     ...(unsure ? ['Flab can’t tell where this leads.'] : []),
   ]
   return { text: inOneLine(short || path), ...(notes.length && { notes }) }
+}
+
+/** Whether one of these paths stands in a command as a word of its own, and not as a part of one. */
+function isNamedIn(command: string, paths: (string | undefined)[]) {
+  const words = command.split(/[\s'"=;|&<>()]+/)
+  return paths.some((path) => path && words.includes(path))
 }
 
 /** Whether a title says no more than the tool and a path that the card shows anyway. */
@@ -118,18 +129,22 @@ export function askedOf(
     parts.push({ label: 'Command', text: exactly(input.command) })
     const where = named ? String(input[named]) : undefined
     if (named) delete rest[named]
-    if (shows?.folder?.short === '') parts.push({ label: 'In the folder of this conversation' })
-    else if (shows?.folder) {
+    // The folder of the conversation goes without saying. Only another one, or an unknown one, is said.
+    if (shows?.folder && shows.folder.short !== '') {
       const { unsure, ...known } = shows.folder
       const place = placeOf(known)
       const notes = [...(place.notes ?? []), 'Flab doesn’t know in which folder it runs.']
       parts.push({ label: 'In the folder', ...place, ...(unsure && { notes }) })
-    } else if (where || folder)
+    } else if (!shows?.folder && (where || folder))
       parts.push({ label: 'In the folder', text: exactly(where ?? folder ?? '') })
     const beside = paths.filter((path) => path !== where)
     if (shows) {
-      for (const one of files.filter(({ path }) => beside.includes(path)))
-        parts.push({ label: 'It also names', ...placeOf(one) })
+      for (const one of files.filter(({ path }) => beside.includes(path))) {
+        const place = placeOf(one)
+        // What the command shows by itself is said again only with something to say about it.
+        if (!place.notes && isNamedIn(input.command, [one.path, one.short])) continue
+        parts.push({ label: 'It also names', ...place })
+      }
     } else if (beside.length)
       parts.push({ label: 'It also names', text: exactly(beside.join('\n')) })
   } else {
@@ -286,7 +301,7 @@ const texts = [
 
 /**
  * Flab decides what a yes covers when the request comes, and says it in these words: a short one for
- * the button, and the whole rule, which stands above it. See
+ * the button, and the whole rule, which stands above it if it says more. See
  * `docs/decisions/0055-where-a-conversation-works.md#what-allow-here-is-for`.
  */
 function alwaysOf(covers: Covers, count: number, allows: Allows | undefined) {
@@ -294,7 +309,11 @@ function alwaysOf(covers: Covers, count: number, allows: Allows | undefined) {
     // A name in it can come from an agent, and be as long as that likes.
     const short = exactly(allows.short)
     const cut = short.length > 40 ? `${short.slice(0, 39)}…` : short
-    return { button: `Allow ${cut} here`, means: exactly(allows.rule) }
+    return {
+      button: `Allow ${cut} here`,
+      means: exactly(allows.rule),
+      ...(covers === 'command' && { isPlain: true }),
+    }
   }
   // A runner from before that has only these.
   const files = count === 1 ? 'this file' : 'these files'

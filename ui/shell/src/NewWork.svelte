@@ -3,6 +3,7 @@ import type { Product, Work } from '@forkline/flab-tool'
 import { readWhen } from '@forkline/flab-tool/when'
 import { untrack } from 'svelte'
 import { type FlabApi, NoReply, type Understood } from './api.ts'
+import { modal } from './hands.ts'
 import { visibly } from './visibly.ts'
 
 interface Props {
@@ -133,7 +134,7 @@ function onkeydown(event: KeyboardEvent) {
 
 <dialog
   bind:this={dialog}
-  {@attach (element) => element.showModal()}
+  {@attach modal}
   aria-labelledby="new-work-title"
   onclose={onClose}
 >

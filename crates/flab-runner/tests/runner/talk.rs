@@ -30,7 +30,14 @@ impl Chat {
     }
 
     pub fn with(bench: Bench, command: Vec<String>, model: Option<&str>, place: Place) -> Self {
-        let about = Conversation {
+        let about = Self::about(command, model, place);
+        talk::create(&bench.run_dir(), &about).unwrap();
+        Self { bench }
+    }
+
+    /// What a person begins.
+    pub fn about(command: Vec<String>, model: Option<&str>, place: Place) -> Conversation {
+        Conversation {
             prepare: None,
             id: "c1".into(),
             at: "2026-12-24T10:00:00Z".parse().unwrap(),
@@ -48,10 +55,9 @@ impl Chat {
                 effort: None,
                 mode: None,
                 shown_mode: None,
+                begins: None,
             },
-        };
-        talk::create(&bench.run_dir(), &about).unwrap();
-        Self { bench }
+        }
     }
 
     pub fn dir(&self) -> PathBuf {

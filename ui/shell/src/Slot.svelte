@@ -45,7 +45,7 @@ export interface Services {
 </script>
 
 <script lang="ts">
-import type { KindDescription, Ref } from '@forkline/flab-tool'
+import type { KindDescription, Ref, Sending } from '@forkline/flab-tool'
 import type { ActionValues, Part, Settings, Theme } from '@forkline/flab-tool/protocol'
 import { type Snippet, untrack } from 'svelte'
 import AskCommand from './AskCommand.svelte'
@@ -57,6 +57,8 @@ import DayEnd from './DayEnd.svelte'
 import DayFile from './DayFile.svelte'
 import Framed from './Framed.svelte'
 import Words from './form/Words.svelte'
+import { withKeyboard } from './frames.ts'
+import { backFrom, toTalk } from './hands.ts'
 import {
   type Consent,
   type Hold,
@@ -130,10 +132,12 @@ interface Props {
   onChange?: () => void
   /** For a question on the side. Says what went wrong. */
   onAside?: () => Promise<string | undefined>
-  /** A file in the change that the tool shows, once for each press that leads there. */
-  lead?: { path: string } | undefined
+  /** A file in the change that the tool shows, or all of it, once for each press that leads there. */
+  lead?: { path: string | undefined } | undefined
   /** The person wants to talk in this conversation, or in a new one. `isBegun`: they just began it. */
   onTalk?: (conversation: Ref | null, isBegun?: boolean) => void
+  /** Goes up each time that they want a new one, also where there is none yet. */
+  newAsked?: number | undefined
   /** On a phone: to the list that this panel came from. */
   onList?: (() => void) | undefined
   /** What it shows says what it is, so its bar is only there for a screen reader. */
@@ -204,6 +208,7 @@ const {
   onSelectByUser,
   onTogglePin,
   onTalk,
+  newAsked,
   onChange,
   onAside,
   lead,
@@ -293,8 +298,10 @@ const subject = $derived.by(() => {
 })
 
 const conversation = $derived(inputs.find(({ name }) => name === tool.talks)?.ref ?? null)
+/** The message on its way from the field below. The tool shows it, in the place that it will have. */
+let sending = $state.raw<Sending | null>(null)
 /** The tool loads meanwhile, so that it is there with the first message. */
-const isBefore = $derived(before !== undefined && !conversation)
+const isBefore = $derived(before !== undefined && !conversation && !sending)
 /** The id of the conversation on this computer that is talked in here. */
 const talked = $derived(conversation && !isThere(conversation) ? conversation.id : undefined)
 /** The conversation here that this shows something of, whose map may miss what is elsewhere. */
@@ -421,6 +428,8 @@ function answerCommand(answer: 'yes' | 'no' | 'later') {
 
 /** Higher ones scroll. */
 const highest = 560
+/** Milliseconds that a message which Flab has may stay pale, if no entry comes for it. */
+const longestPale = 3_000
 /** As the tool said it the last time, so that the page doesn't jump when it opens. */
 const heightKey = untrack(() => heightKeyOf(tool.name))
 let height = $state(Number(localStorage.getItem(heightKey)) || 120)
@@ -571,6 +580,10 @@ function connect(frame: HTMLIFrameElement) {
       onFinds: () => {
         finds = true
       },
+      onGoesOn: () => {
+        // They can have gone elsewhere meanwhile, or into what has opened.
+        if (withKeyboard() === page && !services.isBusy()) backFrom(panel)
+      },
       onFind: () => {
         if (searches && !services.isBusy()) find()
       },
@@ -582,6 +595,18 @@ function connect(frame: HTMLIFrameElement) {
       line?.answer(false)
     }
   })
+}
+
+let paleFor: ReturnType<typeof setTimeout> | undefined
+function sends(message: Sending | null, isThere = false) {
+  clearTimeout(paleFor)
+  // Another one shows it then, or none.
+  if (isThere) sending = null
+  else sending = message
+  const shows = host?.sending(message) ?? false
+  // The tool took it away as soon as its entry came. One without an entry goes too.
+  if (isThere) paleFor = setTimeout(() => host?.sending(null), longestPale)
+  return shows
 }
 
 /** What Flab's own part below the tool chose. A tool hears of one that a message just began. */
@@ -613,7 +638,9 @@ $effect(() => {
   if (status === 'ready') page?.dispatchEvent(new Event('flab:ready', { bubbles: true, composed: true }))
 })
 $effect(() => {
-  if (lead && status === 'ready') untrack(() => host?.goToFile(lead.path))
+  if (!lead || status !== 'ready') return
+  const { path } = lead
+  untrack(() => (path === undefined ? host?.goToAll() : host?.goToFile(path)))
 })
 $effect(() => host?.setTheme(theme))
 $effect(() => host?.setSettings(settings))
@@ -736,6 +763,10 @@ function togglePins() {
                 }}>{words}</button
               >
             {/snippet}
+            {#each acts?.filter(({ isFirst }) => isFirst) as act (act.words)}
+              {@render row(act.words, act.does)}
+              <hr>
+            {/each}
             {#if conversation}
               {#if outward && !outward.isNone}
                 {@render row('Commit, push, pull request…', () => ask('commit'))}
@@ -764,10 +795,11 @@ function togglePins() {
               {/if}
               {#if about?.isThere}{@render row('Delete…', () => ask('find', 'delete'))}{/if}
             {/if}
-            {#if acts?.length}
+            {const below = $derived(acts?.filter(({ isFirst }) => !isFirst) ?? [])}
+            {#if below.length > 0}
               <hr>
-              {#each acts as act, at (act.words)}
-                {#if act.about && act.about !== acts[at - 1]?.about}
+              {#each below as act, at (act.words)}
+                {#if act.about && act.about !== below[at - 1]?.about}
                   <p class="no-editor">{act.about}</p>
                 {/if}
                 {@render row(act.words, act.does)}
@@ -951,6 +983,7 @@ function togglePins() {
         onChoose={(ref) => {
           onSelect('conversation', ref)
           onSelectByUser('conversation')
+          if (ref) void toTalk(ref.id)
         }}
         onShow={(ref) => void services.onShow(ref)}
         onRead={() => (listRead = true)}
@@ -1003,9 +1036,11 @@ function togglePins() {
       asksBelowTool={idsAsked}
       isAlone={settings?.list === 'beside'}
       {making}
+      {newAsked}
       onChoose={chose}
       {onChange}
       {onAside}
+      onSending={sends}
       onGo={(at) => host?.go(at)}
       bind:about
       {queue}

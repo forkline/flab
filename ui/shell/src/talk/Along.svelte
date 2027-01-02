@@ -5,6 +5,7 @@
  */
 import { tick } from 'svelte'
 import Icon from '../Icon.svelte'
+import type { OnPage } from '../point/spot.ts'
 import { exactly } from '../visibly.ts'
 import type { WaitingCard } from './drafts.svelte.ts'
 import type { Card } from './source.ts'
@@ -20,9 +21,11 @@ interface Props {
   onRemove(event: MouseEvent, at: number): boolean
   /** Shows the entry of the conversation that a card is from. */
   onGo?: ((at: number) => void) | undefined
+  /** Shows the place in a page that a card is on. */
+  onPage(page: OnPage): void
 }
 
-const { id, cards, removes, refuses, onRemove, onGo }: Props = $props()
+const { id, cards, removes, refuses, onRemove, onGo, onPage }: Props = $props()
 
 let root = $state<HTMLElement>()
 let list = $state<HTMLElement>()
@@ -135,6 +138,12 @@ $effect(() => {
           {#if open === at}
             {#if card.comment !== undefined}
               <p class="says">{shown(card.comment)}</p>
+            {/if}
+            {#if card.page}
+              {const page = $derived(card.page)}
+              <button class="flab-act lead" onclick={(event) => !refuses(event) && onPage(page)}
+                >Show it on the page</button
+              >
             {/if}
             {#if card.from}
               <p class="small missing">It was written in {card.from}.</p>
@@ -276,6 +285,12 @@ $effect(() => {
     font-size: 14px;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
+  }
+
+  .lead {
+    min-height: 32px;
+    margin: 0 12px 8px;
+    font-size: 13px;
   }
 
   .words-of-title {

@@ -18,6 +18,7 @@ export interface Asking {
 </script>
 
 <script lang="ts">
+import { modal } from './hands.ts'
 import { steadyIn } from './talk/steady.svelte.ts'
 import Values from './Values.svelte'
 import { inFull } from './visibly.ts'
@@ -36,9 +37,10 @@ function agree(event: Event) {
 }
 
 function show(element: HTMLDialogElement) {
-  element.showModal()
+  const back = modal(element)
   // Pressing Enter by accident must not do it.
   element.querySelector<HTMLElement>('.no')?.focus()
+  return back
 }
 </script>
 

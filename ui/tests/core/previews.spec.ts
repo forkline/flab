@@ -110,7 +110,7 @@ test('a tool that tries everything at once changes nothing outside of its previe
   await done(page, bench, 1)
   // What the page keeps about conversations that were on the screen isn't the tool's. The command was
   // asked for and didn't run, as is looked at below.
-  expect(asked.filter((one) => !one.includes('/flab%2Fopened/'))).toEqual([
+  expect(asked.filter((one) => one !== 'POST /api/stored/flab/opened')).toEqual([
     'POST /api/tools/greedy/commands/touch/run',
   ])
   expect(await bench.flab('show', run)).toMatchObject({ state: 'waiting' })

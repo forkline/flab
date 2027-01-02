@@ -34,6 +34,8 @@ export type Step =
   | { flab: [string, object] }
   /** The same, without saying what came back. */
   | { flab_quietly: [string, object] }
+  /** The same as a step of the conversation, with its words and pictures. */
+  | { flab_shown: [string, object] }
   | { send: [method: string, params: object] }
   | { busy: boolean }
   /** Asks for permission to do this, and doesn't wait. */
@@ -274,6 +276,7 @@ export class Bench {
       GIT_CONFIG_SYSTEM: '/dev/null',
       // No test ever opens a real browser. There is no program with this name.
       FLAB_BROWSER: this.path('no-browser'),
+      FLAB_LOOK_BROWSER: '',
       // Nor a window of the desktop app, or a folder dialog, on somebody's screen.
       FLAB_APP: '',
       DISPLAY: undefined,

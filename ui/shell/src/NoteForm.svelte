@@ -9,6 +9,7 @@ import { type FlabApi, Refusal, type WrittenNote } from './api.ts'
 import Conflict from './Conflict.svelte'
 import EditPlan from './EditPlan.svelte'
 import { Editor } from './editor.svelte.ts'
+import { modal } from './hands.ts'
 import type { NoteWish } from './notes.svelte.ts'
 import { visibly } from './visibly.ts'
 
@@ -205,7 +206,7 @@ function cancel() {
   bind:this={dialog}
   aria-labelledby="note-heading"
   onclose={() => onClose(null)}
-  {@attach (element) => element.showModal()}
+  {@attach modal}
 >
   <form onsubmit={save} novalidate>
     <h2 id="note-heading" class="panel-title">
@@ -302,7 +303,7 @@ function cancel() {
   />
 {/if}
 {#if changed}
-  <dialog class="both" aria-label="The file has changed" closedby="any" onclose={() => (changed = undefined)} {@attach (element) => element.showModal()}>
+  <dialog class="both" aria-label="The file has changed" closedby="any" onclose={() => (changed = undefined)} {@attach modal}>
     <Conflict
       changes={changed.diff}
       onReload={() => {

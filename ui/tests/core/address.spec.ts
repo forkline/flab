@@ -165,6 +165,7 @@ for (const [width, height] of [
 const looking = [
   'here',
   'query',
+  'agents/look',
   'connections/look',
   'automations/look',
   'stored/flab/opened',

@@ -7,7 +7,7 @@ use std::path::Path;
 
 use tokio::process::Command;
 
-use super::{LINKED, Store, WORK, lends, list_of};
+use super::{LARGEST, LINKED, Store, WORK, lends, list_of};
 use crate::git::{folder::Folder, start};
 use crate::{Result, at};
 
@@ -18,6 +18,8 @@ pub(crate) struct Difference {
     pub letter: char,
     /// The contents on both sides, as far as there are any.
     contents: Vec<String>,
+    /// The one of the second tree, if it is a file or a link there.
+    pub new: Option<String>,
 }
 
 /// What `git diff` says of two trees, without some paths.
@@ -51,12 +53,18 @@ impl Store {
             let &[old_mode, new_mode, old, new, letter] = words.as_slice() else {
                 continue;
             };
-            let sides = [(old_mode, old), (new_mode, new)].into_iter();
-            let contents = sides.filter(|(mode, _)| !matches!(*mode, "000000" | LINKED));
+            let there = |mode: &str, hash: &str| {
+                (!matches!(mode, "000000" | LINKED)).then(|| hash.to_owned())
+            };
+            let new = there(new_mode, new);
             all.push(Difference {
                 path: path.to_vec(),
                 letter: letter.chars().next().unwrap_or('M'),
-                contents: contents.map(|(_, hash)| hash.to_owned()).collect(),
+                contents: there(old_mode, old)
+                    .into_iter()
+                    .chain(new.clone())
+                    .collect(),
+                new,
             });
         }
         Ok(all)
@@ -77,6 +85,23 @@ impl Store {
             .iter()
             .filter(|one| one.contents.iter().any(|hash| !there.contains_key(hash)));
         Ok(gone.map(|one| one.path.clone()).collect())
+    }
+
+    /// The bytes of one content, as they are. None if it isn't there or is larger than a file of a
+    /// tree can be, which one that the commit has can be.
+    pub(crate) async fn content(
+        &self,
+        borrowed: Option<&Path>,
+        hash: &str,
+    ) -> Result<Option<Vec<u8>>> {
+        self.check()?;
+        let size = self.sizes(borrowed, [hash]).await?.get(hash).copied();
+        if size.is_none_or(|size| size > LARGEST) {
+            return Ok(None);
+        }
+        let mut command = self.git(borrowed);
+        command.args(["cat-file", "blob", hash]);
+        Ok(Some(start::printed(command).await?))
     }
 
     /// The change between two trees as `git diff` shows it, without the paths in `except`. If the

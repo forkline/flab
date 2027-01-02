@@ -9,6 +9,7 @@ import {
   choice,
   chooseAbout,
   chooseEngine,
+  letItAsk,
   menu,
   modeButton,
   more,
@@ -233,6 +234,9 @@ test('a harness that the page has never heard of has all of it', async ({ page, 
     .getByRole('option', { name: /^Local Large/ })
     .click()
   await expect(choice(page)).toHaveText('Engine and model: Third Engine · Local Large')
+  // A new conversation has full access also with it. In its own mode, Flab knows no words for it.
+  await expect(modeButton(page)).toHaveText('Mode: Full access')
+  await letItAsk(page)
   await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
   await write(page, 'Good morning')
   await expect(wordsOf(talk(page).getByRole('article', { name: /^Answer/ }))).toHaveText('Hello.')

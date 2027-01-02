@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::compare::compare;
+use super::looked::Looked;
 use super::said::{self, Choice, Conversation, Said, What};
 use super::state::MAIN;
 use crate::agents::{AgentState, Agents, Speaker};
@@ -761,14 +762,17 @@ impl Entries {
         let names = [&update["name"], &update["title"]];
         let own = names
             .into_iter()
-            .find_map(|name| own_operation(name.as_str()?));
+            .find_map(|name| own_operation(name.as_str()?))
+            .or_else(|| operation_in(update["rawInput"]["code"].as_str()?));
         if let Some(operation) = own {
             entry.insert("operation".into(), cut(operation, 40).into());
         }
         let is_own = own.is_some() || known.is_some_and(|index| self.calls[index].own);
         if is_own {
             let input = &update["rawInput"];
-            let about = input["title"].as_str().or_else(|| input["name"].as_str());
+            let about = ["title", "name", "path"]
+                .iter()
+                .find_map(|name| input[name].as_str());
             if let Some(about) = about {
                 entry.insert("about".into(), cut(about, 200).into());
             }
@@ -788,6 +792,10 @@ impl Entries {
             entry.insert("output".into(), end.into());
             if is_own {
                 entry.insert("bytes".into(), output.len().into());
+            }
+            // Also if a script of the engine called Flab. Only a picture that Flab took can be read.
+            if let Some(looked) = Looked::read(&output) {
+                entry.insert("picture".into(), looked.shown());
             }
             // `null` takes away what an earlier update said.
             let all = (end.len() < output.len()).then(|| self.evidence(line, "output.txt"));
@@ -825,6 +833,7 @@ impl Entries {
             }
             call.open = open;
         }
+        call.own |= own.is_some();
         if !entry.is_empty() {
             let n = call.n;
             out.push(Step::Change { n, fields: entry });
@@ -1112,6 +1121,20 @@ fn own_operation(name: &str) -> Option<&str> {
     (!operation.is_empty() && operation.chars().all(is_name)).then_some(operation)
 }
 
+/// The same in the script with which OpenCode 2.6 calls an operation. Only if it does nothing else, so
+/// that the words of the operation never hide something.
+fn operation_in(script: &str) -> Option<&str> {
+    let call = script.trim().trim_end_matches(';').strip_suffix(')')?;
+    let call = call.strip_prefix("return ").unwrap_or(call);
+    let call = call.strip_prefix("await ").unwrap_or(call);
+    let (name, arguments) = call.strip_prefix("tools.")?.split_once('(')?;
+    let (server, operation) = name.split_once('.')?;
+    let only_values = !arguments.contains(['(', ')', '`', ';']);
+    (server == "flab" && only_values).then_some(())?;
+    let is_name = |c: char| c.is_ascii_lowercase() || c == '_';
+    (!operation.is_empty() && operation.chars().all(is_name)).then_some(operation)
+}
+
 /// At most so many bytes, with a sign that something is missing.
 fn cut(text: &str, most: usize) -> String {
     if text.len() <= most {
@@ -1180,6 +1203,10 @@ pub fn evidence(dir: &Path, place: &str, name: &str) -> Result<Long> {
         return Ok(Long::Change(String::from_utf8_lossy(&patch).into_owned()));
     }
     if place == "changes" {
+        if name.ends_with(".txt") {
+            let (name, text) = super::turns::text_now(dir, name)?;
+            return Ok(Long::Text { name, text });
+        }
         return super::turns::patch_now(dir, name).map(Long::Change);
     }
     if let Some(number) = number("along-", ".txt") {
@@ -1392,8 +1419,36 @@ mod tests {
     }
 
     #[test]
+    fn a_script_that_only_calls_flab_is_that_operation() {
+        for (script, operation) in [
+            (
+                "return await tools.flab.look_at_page({path: '/a?b=2'})",
+                Some("look_at_page"),
+            ),
+            ("await tools.flab.read_notes({});\n", Some("read_notes")),
+            ("return await tools.other.look_at_page({})", None),
+            (
+                "return await tools.flab.read_notes(await tools.other.drop({}))",
+                None,
+            ),
+            ("return tools.flab.read_notes({a: `${tools.other}`})", None),
+            (
+                "await tools.other.drop({}); return await tools.flab.read_notes({})",
+                None,
+            ),
+            ("return 1", None),
+        ] {
+            assert_eq!(operation_in(script), operation, "{script}");
+        }
+    }
+
+    #[test]
     fn a_call_to_flab_says_which_operation_it_is_and_what_it_is_about() {
-        for name in ["mcp__flab__show_tool", "flab_show_tool"] {
+        for name in [
+            "mcp__flab__show_tool",
+            "mcp__flab_cadf1b27__show_tool",
+            "flab_show_tool",
+        ] {
             let written = Written::new(&[
                 json!({"type": "session.opened", "session": "s"}),
                 call(

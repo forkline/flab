@@ -20,6 +20,7 @@ export const nothingUnstarted = (): Unstarted => ({
 import type { Product, Ref, Work } from '@forkline/flab-tool'
 import { untrack } from 'svelte'
 import type { FlabApi, NewRun } from './api.ts'
+import { modal } from './hands.ts'
 import NotesList from './NotesGoing.svelte'
 import Starts from './talk/Starts.svelte'
 import type { RepositoryStarts } from './talk/source.ts'
@@ -263,7 +264,7 @@ const named = (version: string) => version.replace(/@(.{7}).*/, ' ($1)')
 
 <dialog
   bind:this={dialog}
-  {@attach (element) => element.showModal()}
+  {@attach modal}
   aria-labelledby="start-title"
   onclose={onClose}
 >

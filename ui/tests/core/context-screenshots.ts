@@ -5,7 +5,7 @@ import { chromium } from '@playwright/test'
 import { Bench, type Step } from './bench.ts'
 import { line, offers, unsure, uses } from './contexts.ts'
 import { withModels } from './setup-states.ts'
-import { asked, asks, ended, openChoice, openTalk, press, write } from './talking.ts'
+import { asked, asks, ended, letItAsk, openChoice, openTalk, press, write } from './talking.ts'
 
 const folder = join(
   process.env.SCREENSHOTS ?? join(import.meta.dirname, '../../screenshots'),
@@ -63,6 +63,7 @@ async function take(theme: string, width: number, state: string, steps: Step[]) 
   bench.changeSettings({ engines: { opencode: engine } })
   await bench.serve()
   await openTalk(page, bench)
+  if (state === 'asks') await letItAsk(page)
   await write(page, 'How do we round?')
   if (state === 'asks') {
     await asked(bench)

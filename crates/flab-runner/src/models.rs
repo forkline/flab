@@ -37,6 +37,15 @@ pub const LONGEST_MODEL: usize = 200;
 const LONGEST_NAME: usize = 200;
 /// The mode is kept for as many places of one engine, those of the latest sessions.
 const MOST_PLACES: usize = 50;
+/// Flab's own mode of a session: it says yes, each time once, to what the engine asks before it runs
+/// something. For an engine without such a mode of its own. See
+/// `docs/decisions/0100-claude-code-through-an-adapter-of-flabs-own.md`.
+pub const FULL_ACCESS: &str = "flab:full-access";
+/// An engine without modes, in which Flab answers nothing.
+pub const AS_IT_IS: &str = "flab:own";
+/// Before the names of those two. No engine and no repository can give a mode such a name.
+pub(crate) const FLABS: &str = "flab:";
+
 const LONGEST_GROUP: usize = 100;
 /// More levels of effort than a person chooses from.
 const MOST_EFFORTS: usize = 20;
@@ -85,6 +94,61 @@ pub struct Begins {
     /// Those to choose from.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modes: Vec<Mode>,
+    /// What the latest conversation there that the person began had instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_person: Option<Box<ForPerson>>,
+}
+
+fn of_flab(mode: &str, name: &str, asks: Option<&str>) -> Mode {
+    Mode {
+        mode: mode.to_owned(),
+        name: Some(name.to_owned()),
+        description: None,
+        asks: asks.map(str::to_owned),
+        paid: false,
+    }
+}
+
+/// See [`FULL_ACCESS`].
+pub fn full_access() -> Mode {
+    of_flab(FULL_ACCESS, "Full access", Some("never"))
+}
+
+/// Whether this is that one, and not one that an engine calls the same.
+pub(crate) fn is_flabs(mode: &Mode) -> bool {
+    mode.mode == FULL_ACCESS
+}
+
+/// See [`AS_IT_IS`].
+pub(crate) fn as_it_is() -> Mode {
+    of_flab(AS_IT_IS, "As in its settings", None)
+}
+
+/// The modes of an engine with Flab's own, which stands where Claude Code has its own.
+pub(crate) fn with_full_access(mut modes: Vec<Mode>) -> Vec<Mode> {
+    if modes.is_empty() {
+        modes.push(as_it_is());
+    }
+    modes.push(full_access());
+    modes
+}
+
+/// The modes of a conversation that a person begins in Flab's field. They can be more than those of
+/// any other session, because only such a conversation may have the one that asks nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForPerson {
+    /// The one in which it begins if the person chose none so far. Nothing if the engine has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<Mode>,
+    /// Those to choose from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<Mode>,
+}
+
+/// Whether a mode is only a step of one task, so that a choice of it says nothing about the next
+/// conversation. Every engine that has one calls it so.
+pub fn is_one_step(mode: &str) -> bool {
+    mode == "plan"
 }
 
 /// Where a session worked. The settings of a project can say another mode than the person's own, and
@@ -163,15 +227,22 @@ impl Offered {
         })
     }
 
-    /// A new session began so, in this place if that says something about later ones.
-    fn began(&mut self, spot: Option<&Spot>, now: Begins) {
+    /// A new session began so, in this place if that says something about later ones. What is for
+    /// the person's own conversations stays, if this was another one.
+    fn began(&mut self, spot: Option<&Spot>, mut now: Begins) {
         if let Some(spot) = spot {
+            if now.for_person.is_none() {
+                now.for_person = self.begins_in(spot).and_then(|one| one.for_person.clone());
+            }
             let is_here = |one: &Kept| matches!(one, Kept::Known(one) if one.spot == *spot);
             self.places.retain(|one| !is_here(one));
             let (spot, begins) = (spot.clone(), now.clone());
             self.places
                 .insert(0, Kept::Known(BeginsIn { spot, begins }));
             self.places.truncate(MOST_PLACES);
+        }
+        if now.for_person.is_none() {
+            now.for_person = self.begins.take().and_then(|one| one.for_person);
         }
         self.begins = Some(now);
     }
@@ -336,6 +407,7 @@ fn write(data: &Path, heard: Heard) -> io::Result<()> {
         let now = Begins {
             mode: mode_of(heard.options),
             modes: modes_of(heard.options),
+            for_person: None,
         };
         offered.began(heard.spot, now);
     }
@@ -785,6 +857,7 @@ mod tests {
         let none = Begins {
             mode: None,
             modes: Vec::new(),
+            for_person: None,
         };
         assert_eq!(found.begins, Some(none));
 

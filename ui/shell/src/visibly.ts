@@ -43,6 +43,9 @@ const isHalf = new RegExp(`^${single}$`, 'u')
 export const quoted = (text: string) =>
   `“${visibly(text).replace(marks, (found) => (isHalf.test(found) ? found : '’'))}”`
 
+/** The beginning of a long text, for a sentence about it. */
+export const named = (text: string) => quoted(text.length > 80 ? `${text.slice(0, 79)}…` : text)
+
 /** More than a few lines with nothing in them. */
 const empty = /(?<=^|\n)(?:[ \t]*\n){4,}/g
 

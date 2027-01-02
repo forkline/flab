@@ -10,6 +10,7 @@ import type {
   LocalTool,
 } from './api.ts'
 import { panelsIn } from './layout.ts'
+import type { OnPage } from './point/spot.ts'
 import { isSameRef } from './shared.ts'
 import { nameIn } from './tools.ts'
 import { quoted, visibly } from './visibly.ts'
@@ -81,6 +82,8 @@ export interface Opened {
   web?: string | undefined
   /** Whether that page comes back when Flab's page is loaded again. `soon`: once it did no harm. */
   returns?: boolean | 'soon'
+  /** The place in it that somebody wants to see again. */
+  mark?: OnPage | undefined
 }
 
 /** What stands where in Flab's own Work. */
@@ -594,6 +597,7 @@ export class Board {
    * there.
    */
   setTalk(slot: Opened, ref: Ref | null, from?: number) {
+    if (!ref) this.#began(slot)
     this.#goingOn(() => this.#setTalk(slot, ref), from)
   }
 
@@ -617,7 +621,19 @@ export class Board {
     if (slot) this.#setTalk(slot, ref)
   }
 
+  /** How often the person asked for a new one there. The conversation can be none before and after. */
+  fresh = $state.raw<Record<number, number | undefined>>({})
+
+  #began(slot: Opened) {
+    this.fresh = { ...this.fresh, [slot.id]: (this.fresh[slot.id] ?? 0) + 1 }
+  }
+
   select(slot: Opened, name: string, ref: Ref | null) {
+    if (!ref)
+      for (const one of this.slots) {
+        const source = one.tool.talks ? one.inputs[one.tool.talks] : undefined
+        if (source && 'follow' in source && source.follow === `${slot.id}/${name}`) this.#began(one)
+      }
     this.#goingOn(() => this.#put(`${slot.id}/${name}`, ref))
   }
 

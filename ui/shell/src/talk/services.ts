@@ -1,9 +1,12 @@
 import type { ConversationSummary, Product, Ref, Work } from '@forkline/flab-tool'
 import type { Theme } from '@forkline/flab-tool/protocol'
 import type { Connection, LocalTool } from '../api.ts'
+import type { Mark } from '../point/marks.ts'
+import type { OnPage } from '../point/spot.ts'
 import type { Services } from '../Slot.svelte'
 import type { Adds } from '../shared.ts'
 import type { Drafts } from './drafts.svelte.ts'
+import type { LeftBehind } from './left-behind.svelte.ts'
 import type { Pictures } from './pictures.svelte.ts'
 import type { Card, Talks } from './source.ts'
 
@@ -12,6 +15,8 @@ export interface TalkServices {
   readonly talks: Talks
   readonly drafts: Drafts
   readonly pictures: Pictures
+  /** First messages that went on without the person. */
+  readonly left: LeftBehind
   readonly products: Product[]
   /** The name of the one that the page is about. */
   readonly product: string | undefined
@@ -49,6 +54,17 @@ export interface TalkServices {
   readonly preview: { services: Services; theme: Theme; product: Product | undefined }
   /** Takes the person to the preview of a tool that the agent of a conversation made. */
   lookAtMade(talk: string, tool: string): void
+  /**
+   * What somebody wrote on a place in the page beside this conversation waits at its field. Gives back
+   * why it can't.
+   */
+  commentOnPage(
+    talk: Ref,
+    mark: Mark & { title: string; text: string },
+    page?: OnPage,
+  ): Promise<string | undefined>
+  /** Takes the person to that place. */
+  showOnPage(page: OnPage): void
   /** Takes the person to a thing, because they pressed it in Flab's own part. */
   show(thing: Ref): void
 }
