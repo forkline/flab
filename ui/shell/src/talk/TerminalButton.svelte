@@ -46,8 +46,8 @@ const title = $derived(`${terminals.isOpen ? 'Hide' : 'Show'} the terminal (Ctrl
 
   .dot {
     position: absolute;
-    top: 5px;
-    right: 6px;
+    top: calc(50% - 11px);
+    left: calc(50% + 5px);
     width: 7px;
     height: 7px;
     border: 1px solid var(--flab-panel);

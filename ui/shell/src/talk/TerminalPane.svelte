@@ -51,11 +51,19 @@ const coming = new Set<string>()
 let isReady = $state(false)
 let hasRoom = $state(false)
 let isAwake = $state(document.visibilityState === 'visible')
+/** On a phone, nothing beside it can be seen. */
+const coversAll = $derived(terminals.isOpen && phone.current)
 const isSeen = $derived(terminals.isOpen && hasRoom && isAwake)
 
 const front = $derived(terminals.list.find((one) => one.id === terminals.shown))
-const nameOf = ({ title, shell }: Terminal) =>
+const ownName = ({ title, shell }: Terminal) =>
   visibly(title) || visibly(shell.split('/').at(-1) ?? '') || 'Terminal'
+/** Two with the same name get a number. */
+function nameOf(one: Terminal) {
+  const name = ownName(one)
+  const same = terminals.list.filter((other) => ownName(other) === name)
+  return same.length > 1 ? `${name} ${same.findIndex(({ id }) => id === one.id) + 1}` : name
+}
 const label = 'Terminal. Ctrl+` hides it and goes back to the message.'
 const isFull = $derived(terminals.list.length >= terminals.most)
 
@@ -301,7 +309,8 @@ onDestroy(() => {
   for (const line of lines.values()) line.close()
 })
 
-// A tool can't take the keyboard out of the terminal: what somebody types here can be a password.
+// A tool can't take the keyboard out of the terminal: what somebody types here can be a password. After
+// a press on the screen, the keyboard is in its field, which is no part of what was pressed.
 const keyboard = createKeyboardGuard(() => pane)
 $effect(() => {
   const elsewhere = ({ target }: Event) => {
@@ -398,8 +407,7 @@ const stillWords = (still: StillRunning[]) =>
 />
 <svelte:document onvisibilitychange={() => (isAwake = document.visibilityState === 'visible')} />
 
-<!-- Always there, so that a screen reader says it when it appears. It stays when the last one closes. -->
-<div class="still" role="status">
+{#snippet stillThere()}
   {#if terminals.still.length > 0}
     <button onclick={() => (terminals.still = [])}>
       <span>
@@ -410,6 +418,11 @@ const stillWords = (still: StillRunning[]) =>
       <span class="unseen">Hide</span>
     </button>
   {/if}
+{/snippet}
+
+<!-- Always there, so that a screen reader says it when it appears. It stays when the last one closes. -->
+<div class="still" role="status">
+  {#if !coversAll}{@render stillThere()}{/if}
 </div>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -423,6 +436,7 @@ const stillWords = (still: StillRunning[]) =>
   style:top={phone.current ? `${seen?.top ?? 0}px` : undefined}
   onkeydowncapture={keyboard.touch}
   onpointerdowncapture={keyboard.touch}
+  onfocusin={keyboard.touch}
 >
   {#if !phone.current}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -519,6 +533,9 @@ const stillWords = (still: StillRunning[]) =>
       spellcheck="false"
     ></textarea>
   {/if}
+  <div class="still" role="status">
+    {#if coversAll}{@render stillThere()}{/if}
+  </div>
   <div class="said" role="status">
     {#if terminals.problem}
       <p class="wrong">{terminals.problem}</p>

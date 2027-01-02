@@ -13,7 +13,7 @@ export const rows = (page: Page) => pane(page).locator('[data-front] .xterm-rows
 export const keys = (page: Page) => pane(page).locator('[data-front] textarea')
 export const tabs = (page: Page) => pane(page).getByRole('tab')
 /** The line about what still runs. */
-export const still = (page: Page) => here(page).locator('.still')
+export const still = (page: Page) => here(page).locator('.still:visible')
 
 /** A conversation that has ended its turn, with a shell that is the same on every computer. */
 export async function begin(page: Page, bench: Bench) {
