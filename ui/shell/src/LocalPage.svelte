@@ -25,7 +25,9 @@ interface Props {
   address: string
   api: FlabApi
   flows: boolean
-  /** Of the conversation that it is beside. */
+  /** The one that it is beside, if it has begun. Its agent may look at the page too. */
+  conversation: string | undefined
+  /** Of that conversation. */
   comments: Comments | undefined
   /** The place that somebody wants to see again. */
   mark: OnPage | undefined
@@ -41,6 +43,7 @@ const {
   address,
   api,
   flows,
+  conversation,
   comments,
   mark,
   onMarked,
@@ -89,11 +92,22 @@ const words = $derived.by((): { text: string; again?: string } => {
   }
 })
 
+/** The conversation whose agent knows of this page. */
+let told: string | undefined
+// The page can be there before its conversation is. With another conversation, it goes.
+$effect(() => {
+  if (!holder || !conversation || told) return
+  told = conversation
+  // If this fails, the agent hears that no page is open, and the person can load the page again.
+  void api.localPage?.(address, conversation).catch(() => {})
+})
+
 async function load() {
   const mine = ++tries
   clear()
+  told = conversation
   try {
-    const answer = await api.localPage?.(address)
+    const answer = await api.localPage?.(address, conversation)
     if (mine !== tries || !answer) return
     if (answer.refused) instead = answer.refused
     else holder = answer.id

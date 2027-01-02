@@ -282,6 +282,10 @@ pub enum Event {
         /// The id of the line in which a person chose it, if this is because of one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         chosen: Option<String>,
+        /// Only with Flab's own full access: the mode of the engine over which it lies, if the engine
+        /// has modes.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        within: Option<String>,
     },
     /// The model the engine says it uses, and how much effort it takes, if that model has levels.
     #[serde(rename = "model.set")]
@@ -402,6 +406,10 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         shows: Option<Shows>,
     },
+    /// The engine asked for permission, and Flab's own full access is about to say yes to it, this
+    /// once. Nobody was asked. `request` is as it came, and `option` is the one of it that counts.
+    #[serde(rename = "permission.allowed")]
+    PermissionAllowed { request: Value, option: String },
     /// It wants to know something. As it came.
     #[serde(rename = "form.waiting")]
     FormWaiting { id: String, request: Value },
@@ -507,6 +515,7 @@ impl Event {
                 | Self::Stopped { .. }
                 // What the engine was allowed.
                 | Self::PermissionAnswering { request: Some(_), .. }
+                | Self::PermissionAllowed { .. }
                 | Self::FormAnswering { .. }
         )
     }

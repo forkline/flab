@@ -198,14 +198,14 @@ pub enum BeginsIn {
 }
 
 impl Conversation {
-    /// The person began it on Flab's page for themselves, so they may choose the mode that asks
-    /// nothing. Not one of an automation, a program or an agent, and not one that makes a tool.
+    /// The person began it on Flab's page, so they may choose the mode that asks nothing. Not one of an
+    /// automation, a program or an agent.
     pub fn may_ask_nothing(&self) -> bool {
         let by_person = self
             .by
             .as_ref()
             .is_some_and(|by| by.who == Who::Person && by.through == Some(Through::Page));
-        by_person && self.automation.is_none() && self.makes.is_none()
+        by_person && self.automation.is_none()
     }
 }
 

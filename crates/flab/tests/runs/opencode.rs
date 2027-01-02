@@ -36,7 +36,7 @@ pub fn shell(command: &str) -> Reply {
 }
 
 /// OpenCode 2.6.6 doesn't list the operations of MCP servers. The model calls them from a script.
-fn flab(call: &str) -> Reply {
+pub fn flab(call: &str) -> Reply {
     Reply::Tool {
         name: "execute".into(),
         arguments: json!({"code": format!("return await tools.flab.{call}")}),

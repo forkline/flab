@@ -130,9 +130,12 @@ impl Core {
         }
     }
 
-    /// A picture of a message of this conversation, with its content type. The type is read from the
+    /// A picture of a message of this conversation, or one that its agent took, with its content type. The type is read from the
     /// bytes, and is always one of those of [`PictureKind`].
     pub fn picture(&self, conversation: &str, id: &str) -> Result<(Vec<u8>, &'static str)> {
+        if let Some(found) = self.look_picture(conversation, id)? {
+            return Ok(found);
+        }
         let dir = self.conversation_folder(conversation)?;
         let missing =
             || Error::NotFound(format!("there is no picture {id:?} in this conversation"));

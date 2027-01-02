@@ -5,7 +5,7 @@ import { visibly } from '../../tool/src/visibly.ts'
 import { command, resize, tool } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { Bench, type Turns } from './bench.ts'
-import { asks, click, field, press, strip, talk, write } from './talking.ts'
+import { asks, click, field, letItAsk, press, strip, talk, write } from './talking.ts'
 import { add, choose, goToWork } from './work.ts'
 
 const goes = (page: Page) => strip(page).getByRole('region', { name: 'What goes along' })
@@ -169,6 +169,7 @@ for (const [width, height] of [
     create,
   }) => {
     const bench = await begin(page, create, [[Bench.until('go'), asks('make'), 'answered']])
+    await letItAsk(page)
     await write(page, 'First')
     await expect(press(page, 'Stop')).toBeVisible()
     await page.setViewportSize({ width, height })

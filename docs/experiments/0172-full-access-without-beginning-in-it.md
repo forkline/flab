@@ -52,17 +52,28 @@ By the documentation, it also asks before removing a home or a root folder, and 
 
 - `opencode acp` has no option for it. `--auto` is only there for its own screen and for `run`.
 - Its modes over ACP are its agents, `build` and `plan`, and none of its config options is about permissions.
-- Its usual rules allow every command, and ask for a few things, such as reading a `.env` file and folders outside.
+- Its usual rules allow every command, and ask for a few things. Of what was tried, only reading a `.env` file was asked. Reading a folder outside ran without a question, and so did `cat` of a file outside, and the same call five times.
 - A rule that allows all of it could be given with `OPENCODE_CONFIG_CONTENT`. It ranks above the person's own settings, so it would also take away what they forbid or want to be asked.
+
+Could Flab answer its approvals instead, and tell the person's own rules from OpenCode's? Each was tried over ACP, with the same scripted model and a temporary home:
+
+| Tried | What happened |
+| --- | --- |
+| Something that OpenCode asks by itself (`.env`) | `session/request_permission` with the tool, its kind and its input, and three options: once, always, reject |
+| `permission` in the person's settings with `ask` for a command, for folders outside, or for everything | A request of exactly the same form. It names no rule, and not where one comes from. |
+| The settings themselves | Nothing over ACP says the rules. The `debug` commands of OpenCode ask its shared service in the background, which can have others. |
+| A `deny` rule of the person | No request. The step fails with "Permission denied". |
+| The `question` tool of an agent | `elicitation/create`, a form, and never an approval |
+| `plan`, its other mode | `touch` in a command ran without a question. Writing a file with its tool failed. `.env` was asked. |
 
 ## What follows
 
 - The adapter gives the option in the conversations that a person begins on Flab's page, sets the mode before the first message, and starts once more without the option if `claude` ends before its first answer.
 - It sets the mode back if it becomes `bypassPermissions` and nobody chose that. A yes to a plan counts only for the mode that it carries, and only in that turn. If `claude` doesn't say by the end of the turn that it went back, Flab shows full access until it does. Commands of the same answer of the model may have run before that.
-- OpenCode keeps what it does by itself. The config isn't used, because it would go around rules of the person.
+- With OpenCode, Flab says yes itself, each time for once. The config isn't used, because it would go around what the person forbids. **What the person wants to be asked can't be told apart,** so full access answers that too, and the documents say it.
 
 **Not tried:** the real service, a managed settings file, being root, other versions, macOS. That root and the lock of an organisation lead to the mode that Claude Code takes by itself is tested with the scripted `claude` only, except for the lock in the person's settings.
 
 ## Repeat it
 
-`cargo test -p flab --test harnesses` runs the installed engines with a scripted model and holds them to this: full access is there without beginning in it, a switched-off one is refused, and OpenCode offers none. `cargo test -p flab --test claude modes` has the rest with a scripted `claude`.
+`cargo test -p flab --test harnesses` runs the installed engines with a scripted model and holds them to this: full access is there without beginning in it, a switched-off one is refused, and OpenCode offers none, so that Flab answers its approvals while its `deny` rules and its questions stay. `cargo test -p flab --test claude modes` has the rest with a scripted `claude`.

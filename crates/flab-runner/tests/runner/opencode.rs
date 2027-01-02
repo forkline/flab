@@ -11,7 +11,8 @@ use crate::bench::{Bench, report, wait_until};
 use crate::run::{BUILD_ONLY, Line, path};
 use crate::talk::{Chat, words_in};
 use flab_fake_model::{FakeModel, Gate, Reply};
-use flab_runner::talk::{Choice, Covers, Place, State, What};
+use flab_runner::FULL_ACCESS;
+use flab_runner::talk::{Choice, Covers, Kind, Place, State, What};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
@@ -649,4 +650,64 @@ fn opencodes_question_is_a_form() {
     let ended = chat.bench.events_of("turn.ended");
     // Skipping ends the turn.
     assert_eq!(ended[1]["stop_reason"], "cancelled");
+}
+
+/// A rule that asks can't be told from one of OpenCode's own. What a rule forbids is never asked.
+#[test]
+fn opencode_has_flabs_full_access_and_its_own_no_still_wins() {
+    let question = Reply::Tool {
+        name: "question".into(),
+        arguments: json!({"questions": [{"question": "Which way?", "header": "Way",
+            "options": [{"label": "Up", "description": "x"}]}]}),
+    };
+    let read = Reply::Tool {
+        name: "read".into(),
+        arguments: json!({"path": ".env"}),
+    };
+    let Some(opencode) = OpenCode::new([
+        shell("touch asked.txt"),
+        shell("rm asked.txt"),
+        read,
+        question,
+        shell("touch planned.txt"),
+        text("Done."),
+    ]) else {
+        return;
+    };
+    let rules = json!({"shell": {"touch *": "ask", "rm *": "deny"}});
+    opencode.ask_before(&rules);
+    let chat = opencode.talk();
+    let files = chat.dir().join("files");
+    fs::create_dir_all(&files).unwrap();
+    fs::write(files.join(".env"), "KEY=x").unwrap();
+    let choose = |mode: &str| {
+        let mode = mode.to_owned();
+        chat.try_say(What::Mode { mode }).unwrap();
+    };
+    let open = |id: &str| {
+        wait_until(id, || chat.look().open.iter().any(|one| one.id == id));
+        chat.look().open.remove(0)
+    };
+    choose(FULL_ACCESS);
+    chat.say("Run it");
+    let runner = chat.runner("0.1");
+    // The first one that a person sees is the agent's question.
+    assert_eq!(open("r1").kind, Kind::Form);
+    assert!(files.join("asked.txt").exists());
+    let allowed = chat.bench.events_of("permission.allowed");
+    let allowed: Vec<_> = allowed.iter().map(|one| &one["option"]).collect();
+    assert_eq!(allowed, ["once", "once"]);
+    choose("plan");
+    let request = "r1".to_owned();
+    chat.try_say(What::Form {
+        request,
+        values: None,
+    })
+    .unwrap();
+    chat.say("Plan it");
+    open("r2");
+    assert_eq!(chat.look().mode.unwrap().mode, "plan");
+    chat.answer("r2", Choice::No).unwrap();
+    report(runner);
+    assert!(!files.join("planned.txt").exists());
 }

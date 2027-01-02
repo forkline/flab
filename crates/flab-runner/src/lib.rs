@@ -44,8 +44,8 @@ use std::time::Duration;
 
 pub use harness::Description;
 pub use models::{
-    Begins, ForPerson, LONGEST_MODEL, Model, Offered, Spot, in_quotes, is_model, is_one_step,
-    offered,
+    Begins, FULL_ACCESS, ForPerson, LONGEST_MODEL, Model, Offered, Spot, in_quotes, is_model,
+    is_one_step, offered,
 };
 pub use prepare::Preparation;
 pub use probe::{Answered, Unanswered, Why, try_engine};

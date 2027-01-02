@@ -3,6 +3,7 @@
 mod adding;
 mod agents;
 mod bench;
+mod full_access;
 mod opencode;
 mod permissions;
 mod place;

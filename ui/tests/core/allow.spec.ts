@@ -5,7 +5,18 @@ import { command, resize } from '../flab.ts'
 import { expect, test } from './base.ts'
 import type { Bench, Step } from './bench.ts'
 import { askInShop, kinds } from './questions.ts'
-import { asked, asks, choose, field, openTalk, readAll, strip, talk, write } from './talking.ts'
+import {
+  asked,
+  asks,
+  choose,
+  field,
+  letItAsk,
+  openTalk,
+  readAll,
+  strip,
+  talk,
+  write,
+} from './talking.ts'
 
 const lines = (count: number) =>
   Array.from({ length: count }, (_, at) => `echo ${at + 1}`).join('\n')
@@ -21,6 +32,7 @@ async function ask(page: Page, create: (script: object) => Promise<Bench>, step:
   const bench = await create({ talk: [[step, 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Run it')
   await asked(bench)
   const card = strip(page).getByRole('article')
@@ -351,6 +363,7 @@ test('a question of another conversation with the same id begins anew', async ({
   })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'One')
   const card = strip(page).getByRole('article')
   await expect(card).toContainText('echo 60')
@@ -649,6 +662,7 @@ for (const what of ['a text that changes', 'the next question'] as const)
     const bench = await create({ talk: [[step, 'answered', step, 'answered']] })
     await bench.serve()
     await openTalk(page, bench)
+    await letItAsk(page)
     await write(page, 'Run it')
     await asked(bench)
     const card = strip(page).getByRole('article')
@@ -768,6 +782,7 @@ test('an engine that goes on doesn’t take back what somebody has read', async 
   const bench = await create({ talk: [[change(40), ...goesOn.flat(), 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Run it')
   await asked(bench)
   const card = strip(page).getByRole('article')

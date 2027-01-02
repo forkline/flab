@@ -3,7 +3,18 @@ import type { Locator, Page } from '@playwright/test'
 import { resize, untilItCounts } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { Bench } from './bench.ts'
-import { asked, asks, choose, ended, field, openTalk, press, talk, write } from './talking.ts'
+import {
+  asked,
+  asks,
+  choose,
+  ended,
+  field,
+  letItAsk,
+  openTalk,
+  press,
+  talk,
+  write,
+} from './talking.ts'
 import { few, heard, many, plans, tasksButton, tasksList } from './tasks.ts'
 
 const sizes = [
@@ -41,6 +52,7 @@ for (const [width, height] of sizes)
     })
     await bench.serve()
     await openTalk(page, bench)
+    await letItAsk(page)
     await resize(page, { width, height })
     await write(page, 'Plan the work')
     await expect(press(page, 'Stop')).toBeVisible()

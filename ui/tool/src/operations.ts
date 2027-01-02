@@ -37,6 +37,10 @@ const operations: Record<string, Words> = {
         ? [`${works ? 'Reads' : 'Read'} the note`, title]
         : [`${works ? 'Reads' : 'Read'} which notes there are`],
   },
+  look_at_page: {
+    kind: 'read',
+    says: (path, works) => [works ? 'Looks at' : 'Looked at', path ?? 'the page'],
+  },
   read_workspace: reads('the workspace'),
   read_notes: reads('the notes on the goal'),
   read_along: reads('all of what you added'),
@@ -60,7 +64,9 @@ export function sayOperation(
   const words = Object.hasOwn(operations, operation) ? operations[operation] : undefined
   if (!words) return { kind: 'other', verb: 'Used Flab:', title: operation.replaceAll('_', ' ') }
   const made = operation === 'show_tool' && tools?.find(({ name }) => name === about)
-  const title = made ? made.title : about?.replaceAll(/[-_]/g, ' ')
+  // The path of a page stays as it is.
+  const given = operation === 'look_at_page' ? about : about?.replaceAll(/[-_]/g, ' ')
+  const title = made ? made.title : given
   const [verb, name] = words.says(
     title && visibly(title),
     state === 'pending' || state === 'in_progress',

@@ -53,6 +53,10 @@ Accepted on 26 December 2026. **A conversation can show the person a tool that i
 - OpenCode as it comes doesn't ask either. A person who set it to ask before everything is asked for these too. Flab leaves that setting alone.
 - An agent in a run has neither.
 
+### One to look at a page
+
+`look_at_page` gives the agent of a conversation a picture of the page that its person opened beside it ([0111](0111-the-page-of-a-server-on-this-computer.md#the-agent-looks-at-it-too)). It is the only operation that answers with more than text. Its first line names the picture, so that the step in the conversation can show it, whatever an engine passes on.
+
 ### Two operations for a workspace, and what a preview says
 
 **Accepted on 28 December 2026.** Every conversation has the first two. What a preview says is not built.

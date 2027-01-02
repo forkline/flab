@@ -24,7 +24,7 @@ import {
   wish,
 } from './making.ts'
 import { cost, writePanel } from './panels.ts'
-import { asks, portIsLate, rowOf, wordIsLate } from './talking.ts'
+import { asks, letItAsk, portIsLate, rowOf, wordIsLate } from './talking.ts'
 
 const read = (bench: Bench, file: string) => readFileSync(bench.path(`flab/tools/${file}`), 'utf8')
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 760
@@ -431,6 +431,7 @@ test('at 320, “Talk” says that somebody waits for an answer', async ({ page,
   await bench.serve(undefined, [])
   await bench.open(page)
   await openMaking(page)
+  await letItAsk(page, page.getByRole('region', { name: 'Write to the engine' }))
   await send(page, 'Count something for me')
   await side(page, 'Look').click()
   await expect(side(page, 'Talk')).toHaveText('Talk asks you')
@@ -443,6 +444,34 @@ test('at 320, “Talk” says that somebody waits for an answer', async ({ page,
   await no.click()
   await side(page, 'Look').click()
   await expect(side(page, 'Talk')).toHaveText('Talk')
+})
+
+test('an agent that makes a tool begins with full access, and keeping the tool is still yours', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    maker: [
+      [shows('counter', counter), asks('cargo test'), 'answered'],
+      [asks('cargo test'), 'answered'],
+    ],
+  })
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await openMaking(page)
+  const beside = page.getByRole('region', { name: 'Write to the engine' })
+  const how = beside.getByRole('button', { name: /^Mode: / }).locator('.how')
+  await expect(how).toHaveText('Full access')
+  await send(page, 'Count something for me')
+  const id = await idOfMaking(page)
+  await endedTurns(bench, id, 1)
+  await expect(talked(page).getByText('q1 allow_once')).toBeVisible()
+  await expect(how).toHaveText('Full access')
+  await expect(stage(page).getByText('Not kept yet', { exact: true })).toBeVisible()
+  expect(existsSync(bench.path('flab/tools/counter'))).toBe(false)
+  await letItAsk(page, beside)
+  await send(page, 'Test it again')
+  await expect(page.getByRole('button', { name: 'Allow once' })).toBeVisible()
 })
 
 test('what was put away says so', async ({ page, create }) => {
