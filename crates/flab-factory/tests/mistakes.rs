@@ -808,3 +808,48 @@ fn automations_elsewhere() {
         "branches",
     );
 }
+
+#[test]
+fn what_prepares_a_copy() {
+    let with = |prepare: &str| format!("repositories: [github.com/acme/billing]\n{prepare}\n");
+    let plain = "repositories: [github.com/acme/billing]\n";
+    for (prepare, message, fix) in [
+        (
+            "prepare: [pnpm install]",
+            "3: Expected the fields of `prepare` here.",
+            "commands",
+        ),
+        (
+            "prepare: {}",
+            "3: `commands` is missing from `prepare`.",
+            "pnpm install",
+        ),
+        (
+            "prepare: { commands: [] }",
+            "3: `commands` is empty.",
+            "one",
+        ),
+        (
+            "prepare: { commands: [a, a] }",
+            "3: `commands` lists `a` twice.",
+            "",
+        ),
+        (
+            "prepare: { commands: [a], timeout: soon }",
+            "3: `soon` isn't a time limit.",
+            "15m",
+        ),
+        (
+            "prepare: { commands: [a], timeout: 0s }",
+            "3: `0s` isn't a time limit.",
+            "15m",
+        ),
+        (
+            "prepare: { commands: [\"echo \\u202e\"] }",
+            "3: A command of `prepare` is too long, or has characters that can't be seen.",
+            "script",
+        ),
+    ] {
+        mistake(BILLING, plain, &with(prepare), message, fix);
+    }
+}

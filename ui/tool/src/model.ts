@@ -1226,6 +1226,12 @@ export interface ConversationDetails {
   }
   /** The changes that the copy had, as a patch. */
   kept_diff?: Ref<'flab/evidence'>
+  /**
+   * The private copy isn't prepared, and no agent begins in it before a person says how to go on.
+   * `command` is the one that failed, with the end of what it printed, and `commands` what another
+   * try would run.
+   */
+  unprepared?: { command?: string; reason: string; output?: string; commands?: string[] }
   /** Made out of the copy, when somebody asked for it. */
   branches: { id: string; name?: string; commit?: string; failed?: string }[]
   /** Messages that may have arrived. Nobody knows. */
@@ -1400,6 +1406,13 @@ export type Entry = {
       said?: string
       by?: Asker
       text: string
+      /**
+       * How long its turn took. Not there while the turn goes on, and never elsewhere or in one that
+       * was added to a turn.
+       */
+      seconds?: number
+      /** Somebody added it to a turn that worked, and this is what became of it. */
+      added?: 'added' | 'read' | 'next' | 'taken_back' | 'kept' | 'unsure'
       along?: {
         title: string
         about: Ref | null
@@ -1468,6 +1481,7 @@ export type Entry = {
       type: 'form'
       id: string
       title: string
+      questions?: FormQuestion[]
       state: 'open' | 'answered' | 'skipped' | 'cancelled' | 'lost'
       by?: Asker
       values?: Record<string, unknown> | null
@@ -1486,12 +1500,24 @@ export type Entry = {
         | 'model'
         | 'branch'
         | 'branch_failed'
+        /** A person chose to go on without the commands that prepare the private copy. */
+        | 'unprepared'
         /** Only elsewhere: what it was given to do. */
         | 'task'
       text?: string
       by?: Asker
     }
 )
+
+/** What a form asked. Its answer is in the `values` of the form, under `name`. */
+export interface FormQuestion {
+  name: string
+  question: string
+  /** The value with the answer in the person’s own words, for a question with choices. */
+  own?: string
+  /** What a choice was called, if that isn’t its value. */
+  choices?: { value: string; title: string }[]
+}
 
 export interface FileChange {
   path: string

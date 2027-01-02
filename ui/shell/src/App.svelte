@@ -1783,6 +1783,13 @@ const commands = $derived<Command[]>([
           group: 'Conversation',
           run: () => workOnFor(talkInFront),
         },
+        {
+          label: 'Show or hide the terminal',
+          keys: chosenKeys.of('terminal'),
+          group: 'Conversation',
+          words: 'shell console',
+          run: toggleTerminal,
+        },
       ]
     : []),
   { label: 'Start a run', group: 'Run', run: startRun },
@@ -2757,6 +2764,7 @@ const services: Services = {
   },
   onCommands: openCommandsFromTool,
   onNewWork: newWorkFromTool,
+  onTerminal: () => void toggleTerminal(),
   isBusy: () => isBusy(),
   async onShow(ref, by) {
     if (isBusy()) return false
@@ -2912,8 +2920,26 @@ $effect(() => {
   untrack(() => chosenKeys.use(written))
 })
 
+/** Shows or hides the one of the conversation in front. False if there is none. */
+function toggleTerminal() {
+  if (document.querySelector('dialog[open]')) return false
+  const buttons = [...document.querySelectorAll<HTMLElement>('[data-terminal]')].filter((button) =>
+    button.checkVisibility(),
+  )
+  // Of several conversations, the one in which the person is.
+  const at = document.activeElement?.closest('section[id^="slot-"]')
+  const button = buttons.find((one) => at?.contains(one)) ?? buttons[0]
+  button?.click()
+  return button !== undefined
+}
+
 function onkeydown(event: KeyboardEvent) {
   const action = chosenKeys.actionFor(event)
+  if (action === 'terminal') {
+    // Who holds the keys pressed them once.
+    if (event.repeat || toggleTerminal()) event.preventDefault()
+    return
+  }
   if (action !== 'commands' && action !== 'new_work') return
   event.preventDefault()
   // What somebody writes there must not go away. A form that has closed says so a moment later,

@@ -155,6 +155,8 @@ impl Start {
             allowed_commands: Vec::new(),
             continue_counts_all_stages: true,
             is_fetched: false,
+            // The yes of a person is kept by the server, so a run from here prepares nothing.
+            prepare: None,
         })
     }
 }

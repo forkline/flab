@@ -47,7 +47,7 @@ test('what writes, goes somewhere or can’t be taken back never just happens in
       .map(([type]) => type)
       .toSorted()
   expect(by('inside')).toEqual(['change', 'create', 'publish', 'remove', 'save'])
-  expect(by('press')).toEqual(['choose', 'commands', 'new-work', 'select', 'show'])
+  expect(by('press')).toEqual(['choose', 'commands', 'new-work', 'select', 'show', 'terminal'])
   expect(by('line')).toEqual(['act', 'open'])
   // A command asks as in any tool: once for the conversation, which the core holds.
   expect(inPreview.run).toBe('happens')
@@ -258,6 +258,7 @@ async function preview(
     onChoose: () => did.push('choose') > 0,
     onCommands: () => did.push('commands'),
     onNewWork: () => did.push('new-work'),
+    onTerminal: () => did.push('terminal'),
     onShow: says('show', true),
     // As Flab's page does it.
     async onConfirm(action, _target, _values, hold) {
@@ -637,6 +638,7 @@ for (const [name, person] of Object.entries({
       expect(await ask(request), JSON.stringify(request)).toMatchObject({ type: 'reply' })
     say({ type: 'commands' })
     say({ type: 'new-work' })
+    say({ type: 'terminal' })
     await new Promise((resolve) => setTimeout(resolve, 300))
     // Whether it may, the core says.
     expect(did).toEqual(['run'])

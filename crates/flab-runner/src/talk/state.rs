@@ -22,13 +22,14 @@ use super::started::{Started, Starts};
 use super::tasks::Tasks;
 use super::title::{name_of, of_message, short};
 use super::wide::Wide;
+use crate::Preparation;
 use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
 use crate::asker::{Asker, Who};
 use crate::engine;
 use crate::harness::opencode::is_placeholder_title;
 use crate::harness::{self, Description, ListCalls};
 use crate::models::{self, LONGEST_DESCRIPTION, fits, shown};
-use crate::record::{self, Cost, Event, Mode, Moment, Opened, Tokens, TreeMoment};
+use crate::record::{self, Cost, Event, Joined, Mode, Moment, Opened, Tokens, TreeMoment};
 use crate::run::Branch;
 use crate::{Error, Result};
 
@@ -122,6 +123,10 @@ pub struct Report {
     /// The commit in the private copy that has the files that were taken along.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+    /// The private copy isn't prepared, and no engine begins in it before a person says how to go
+    /// on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unprepared: Option<Unprepared>,
     /// The branches that somebody asked for, in order.
     pub branches: Vec<Asks>,
     /// Messages that may have arrived. Nobody knows, and Flab doesn't send them again.
@@ -336,6 +341,26 @@ struct Turn {
     stopped: bool,
 }
 
+/// A message that the runner tried to add to a turn.
+#[derive(Debug, Clone)]
+struct Added {
+    message: String,
+    /// The number of the turn.
+    turn: u32,
+    /// The main agent did something in this turn before.
+    heard: bool,
+    /// Nothing while it is under way.
+    became: Option<Joined>,
+    why: Option<String>,
+}
+
+impl Added {
+    /// Whether the engine has it, or may have it.
+    fn is_out(&self) -> bool {
+        self.became.is_none_or(Joined::is_out)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum TurnEnd {
     Open,
@@ -387,6 +412,21 @@ const CAME: usize = 1_000;
 /// What the main agent does by itself within this time of the last thing is one burst.
 const BURST: SignedDuration = SignedDuration::from_secs(60);
 
+/// Why a private copy waits for a person before it is prepared.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unprepared {
+    /// The command that failed. Missing if none was started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    pub reason: String,
+    /// The end of what that command printed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub output: String,
+    /// What would run on another try.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Talk {
     pub about: Conversation,
@@ -402,6 +442,8 @@ pub struct Talk {
     tries_again: usize,
 
     turns: Vec<Turn>,
+    /// In the order in which the runner tried it. One that the turn didn't take can be here again.
+    added: Vec<Added>,
     agents: Agents,
     asked: Vec<Asked>,
     /// The engine said how full the context is since the latest message went out.
@@ -465,6 +507,16 @@ pub struct Talk {
     /// The private copy or the empty folder is there.
     pub has_place: bool,
     base: Option<String>,
+    /// The private copy is there, and what the product names to prepare it hasn't gone through.
+    pub unprepared: bool,
+    /// A runner runs what prepares it.
+    preparing: bool,
+    /// Why it waits for a person.
+    prepare_failed: Option<Unprepared>,
+    /// The end of what the latest command that prepares it printed.
+    prepare_printed: String,
+    /// The choices of a person about it that the runner acted on.
+    prepare_answered: HashSet<String>,
     /// What came of the branches, in the order in which somebody asked for them.
     branches: Vec<std::result::Result<Branch, String>>,
     /// The one that is about to be created.
@@ -583,6 +635,12 @@ pub struct Look {
     pub key: Option<String>,
     /// The messages that weren't sent yet.
     pub waiting: Vec<Said>,
+    /// Why some of these wait, which were to be added to the turn that works. By their ids.
+    pub why_they_wait: BTreeMap<String, String>,
+    /// The messages that are on their way into the turn that works. It may still not take them.
+    pub adding: Vec<Said>,
+    /// The ids of all that went out, or are on their way.
+    pub sent: HashSet<String>,
     pub report: Report,
     /// The first line of the first message, and the title that this message would give.
     pub beginning: Option<String>,
@@ -621,6 +679,10 @@ impl Watch {
         }
         let key = talk.said().next().and_then(|said| said.key.clone());
         let waiting = talk.waiting().cloned().collect();
+        let why_they_wait = talk.why_they_wait();
+        let adding = talk.adding().cloned().collect();
+        let sent = talk.sent().map(|(message, _)| message.to_owned());
+        let sent = sent.collect();
         let report = talk.report(alive);
         let beginning = talk.beginning();
         let named = talk.named_by_person();
@@ -628,6 +690,9 @@ impl Watch {
             about: talk.about,
             key,
             waiting,
+            why_they_wait,
+            adding,
+            sent,
             report,
             beginning,
             named,
@@ -654,6 +719,7 @@ impl Talk {
             recorded: 0,
             tries_again: 0,
             turns: Vec::new(),
+            added: Vec::new(),
             agents: Agents::default(),
             asked: Vec::new(),
             context_is_new: false,
@@ -686,6 +752,11 @@ impl Talk {
             engines: 0,
             has_place: false,
             base: None,
+            unprepared: false,
+            preparing: false,
+            prepare_failed: None,
+            prepare_printed: String::new(),
+            prepare_answered: HashSet::new(),
             branches: Vec::new(),
             planned: None,
             starts: Starts::default(),
@@ -787,10 +858,37 @@ impl Talk {
             Event::RunnerStarted { .. } => {
                 self.lose_at("the runner went away", Some(at));
                 self.held = None;
+                self.preparing = false;
             }
             Event::WorktreeCreated { base, .. } => {
                 self.has_place = true;
                 self.base = base;
+                self.unprepared = self.about.prepare.is_some();
+            }
+            Event::PrepareStarting { .. } => {
+                self.preparing = true;
+                self.prepare_failed = None;
+                self.prepare_printed.clear();
+            }
+            Event::PrepareFinished { end, .. } => self.prepare_printed = end,
+            Event::PrepareFailed { command, reason } => {
+                self.preparing = false;
+                let output = command.as_ref().map(|_| self.prepare_printed.clone());
+                self.prepare_failed = Some(Unprepared {
+                    command,
+                    reason,
+                    output: output.unwrap_or_default(),
+                    commands: Vec::new(),
+                });
+            }
+            Event::PrepareAnswered { said } => {
+                self.prepare_answered.insert(said);
+                self.prepare_failed = None;
+            }
+            Event::PrepareDone { .. } => {
+                self.preparing = false;
+                self.unprepared = false;
+                self.prepare_failed = None;
             }
             Event::BranchCreating(branch) => self.planned = Some(branch),
             Event::BranchCreated(branch) => {
@@ -877,6 +975,22 @@ impl Talk {
                     stopped: false,
                 });
             }
+            Event::MessageAdding { message, turn } => {
+                let heard = self.turns.last().is_some_and(|turn| turn.heard);
+                self.added.push(Added {
+                    message,
+                    turn,
+                    heard,
+                    became: None,
+                    why: None,
+                });
+            }
+            Event::MessageAdded {
+                message,
+                turn,
+                became,
+                why,
+            } => self.now_is(&message, turn, became, why),
             Event::EngineNotified {
                 method,
                 params,
@@ -900,6 +1014,12 @@ impl Talk {
                     if now.model.is_some() {
                         self.now_uses(now.model);
                     }
+                }
+                if speaker == Speaker::Main
+                    && let Some((message, became)) = Joined::said_in(&params["update"])
+                    && let Some(turn) = self.added_to(message)
+                {
+                    self.now_is(message, turn, became, None);
                 }
                 let meta = &params["update"]["_meta"];
                 if let Ok(mut runs_on) =
@@ -1270,6 +1390,127 @@ impl Talk {
         open.filter(|one| self.answer(&one.id).is_none())
     }
 
+    /// The turn that this message was last tried to be added to, if the engine has it or may.
+    fn added_to(&self, message: &str) -> Option<u32> {
+        let mut all = self.added.iter().rev();
+        let one = all.find(|one| one.message == message)?;
+        one.is_out().then_some(one.turn)
+    }
+
+    fn now_is(&mut self, message: &str, turn: u32, became: Joined, why: Option<String>) {
+        let mut all = self.added.iter_mut().rev();
+        match all.find(|one| one.message == message && one.turn == turn) {
+            Some(one) => {
+                one.became = Some(became.after(one.became));
+                one.why = why;
+            }
+            // The runner saw by itself that it can't go out.
+            None => self.added.push(Added {
+                message: message.to_owned(),
+                turn,
+                heard: true,
+                became: Some(became),
+                why,
+            }),
+        }
+    }
+
+    /// The messages that went out, each with the number of its turn: those that began one, and those
+    /// that were added to one.
+    fn sent(&self) -> impl Iterator<Item = (&str, usize)> {
+        let began = self.turns.iter().enumerate();
+        let began = began.map(|(before, turn)| (turn.message.as_str(), before + 1));
+        let added = self.added.iter().filter(|one| one.is_out());
+        began.chain(added.map(|one| (one.message.as_str(), one.turn as usize)))
+    }
+
+    /// The messages that are on their way into a turn. Nobody knows yet whether it takes them.
+    pub fn adding(&self) -> impl Iterator<Item = &Said> {
+        let on_its_way = |said: &&Said| {
+            let mut all = self.added.iter();
+            all.any(|one| one.became.is_none() && one.message == said.id)
+        };
+        self.said().filter(on_its_way)
+    }
+
+    pub fn is_taken_back(&self, message: &str) -> bool {
+        self.said()
+            .any(|said| matches!(&said.what, What::TakeBack { message: one } if one == message))
+    }
+
+    /// The ids of those that an engine which takes none back had at a "Stop", with their turns.
+    pub fn left_in_the_engine(&self) -> Vec<(String, u32)> {
+        let takes_back = self.harness.as_ref();
+        if takes_back.is_none_or(|one| one.cannot(harness::TAKE_BACK_ADDED).is_none()) {
+            return Vec::new();
+        }
+        let all = self.added.iter().filter(|one| {
+            let turn = self.turns.get((one.turn as usize).wrapping_sub(1));
+            let was_stopped =
+                turn.is_some_and(|turn| turn.stopped && matches!(turn.end, TurnEnd::Ended(_)));
+            one.became == Some(Joined::Added) && was_stopped
+        });
+        all.map(|one| (one.message.clone(), one.turn)).collect()
+    }
+
+    /// The message to add to the turn that works now. Those that are to be added keep their order,
+    /// and overtake the ones that are to wait.
+    pub fn next_to_add(&self) -> Option<&Said> {
+        let can = self.closing().is_none()
+            && self.held().is_none()
+            && self.adding().next().is_none()
+            && self.open_stops().next().is_none()
+            // The engine hasn't begun with the message that the turn is for.
+            && self.turns.last().is_some_and(|turn| turn.end == TurnEnd::Open && !turn.queued);
+        let mut waiting = self.waiting();
+        let next = waiting.find(|said| matches!(said.what, What::Message { add: true, .. }))?;
+        (can && self.why_not_added(next).is_none()).then_some(next)
+    }
+
+    /// Why this message, which is to be added, can't be added to the turn that works.
+    fn why_not_added(&self, said: &Said) -> Option<String> {
+        let harness = self.harness.as_ref()?;
+        if let Err(why) = harness.require(harness::ADD_TO_TURN) {
+            return Some(why.to_owned());
+        }
+        if matches!(&said.what, What::Message { text, .. } if text.trim_start().starts_with('/')) {
+            return Some("a command begins a turn of its own".to_owned());
+        }
+        let model = self.wanted_model();
+        if self.wanted_mode().is_some() || (model.is_some() && model != self.model.as_deref()) {
+            return Some(
+                "the mode or model that you chose counts from the next turn on".to_owned(),
+            );
+        }
+        let (now, last) = (self.turn(), self.turns.last()?);
+        // An engine can refuse in the first moment of a turn, so it is tried again once it works.
+        let refused = self
+            .added
+            .iter()
+            .find(|one| one.turn == now && one.message == said.id && (one.heard || !last.heard))?;
+        Some(refused.why.clone().unwrap_or_default())
+    }
+
+    /// Why messages wait that were to be added to the turn that works, by their ids.
+    fn why_they_wait(&self) -> BTreeMap<String, String> {
+        if !self.has_open_turn() {
+            return BTreeMap::new();
+        }
+        let waiting = self.waiting();
+        let to_add = waiting.filter(|said| matches!(said.what, What::Message { add: true, .. }));
+        let mut before: Option<String> = None;
+        let whys = to_add.filter_map(|said| {
+            let why = match (self.why_not_added(said), &before) {
+                (Some(why), _) => why,
+                (None, Some(_)) => "it comes after another one that waits".to_owned(),
+                (None, None) => return None,
+            };
+            before = Some(why.clone());
+            Some((said.id.clone(), why))
+        });
+        whys.collect()
+    }
+
     /// Whoever held the engine is gone, or the engine is.
     pub fn lose(&mut self, reason: &str) {
         self.lose_at(reason, None);
@@ -1278,6 +1519,13 @@ impl Talk {
     /// The same as a line of the record says it, with its time.
     fn lose_at(&mut self, reason: &str, until: Option<Timestamp>) {
         let stopping = self.is_stopping(until);
+        let (now, is_open) = (self.turn(), self.has_open_turn());
+        for one in &mut self.added {
+            let has_it = one.became == Some(Joined::Added) && is_open && one.turn == now;
+            if one.became.is_none() || has_it {
+                one.became = Some(Joined::Unsure);
+            }
+        }
         if self.is_busy() {
             self.interrupted = Some(reason.to_owned());
             self.over = Some(self.heard);
@@ -1365,13 +1613,24 @@ impl Talk {
         self.base.as_deref()
     }
 
+    /// Those of [`Talk::sent`] that the engine got, as far as Flab knows.
+    fn arrived(&self) -> impl Iterator<Item = (&str, usize)> {
+        let unsent = |message: &str| {
+            let mut turns = self.turns.iter();
+            turns.any(|turn| turn.unsent && turn.message == message)
+        };
+        self.sent().filter(move |(message, _)| !unsent(message))
+    }
+
     /// Whether the turn that ends now may have failed because of a picture: one went into the
     /// session that the engine works in, which it sends again with every message, and nobody
     /// stopped the turn.
     pub fn a_picture_may_be_why(&self) -> bool {
-        let turns = &self.turns[self.turns_before_session..];
-        let arrived = turns.iter().filter(|turn| !turn.unsent);
-        let messages: HashSet<&str> = arrived.map(|turn| turn.message.as_str()).collect();
+        let messages: HashSet<&str> = self
+            .arrived()
+            .filter(|(_, turn)| *turn > self.turns_before_session)
+            .map(|(message, _)| message)
+            .collect();
         let pictured = self.said().any(|one| {
             matches!(&one.what, What::Message { pictures, .. } if !pictures.is_empty())
                 && messages.contains(one.id.as_str())
@@ -1480,7 +1739,7 @@ impl Talk {
 
     /// See [`card`](super::card).
     pub(super) fn sent_card(&self, message: &str, number: usize) -> Option<&Card> {
-        self.turns.iter().find(|turn| turn.message == message)?;
+        self.sent().find(|(sent, _)| *sent == message)?;
         self.said().find_map(|said| match &said.what {
             What::Message { along, .. } if said.id == message => along.get(number),
             _ => None,
@@ -1488,11 +1747,7 @@ impl Talk {
     }
 
     fn on(&self) -> Vec<String> {
-        let sent: HashSet<&str> = self
-            .turns
-            .iter()
-            .map(|turn| turn.message.as_str())
-            .collect();
+        let sent: HashSet<&str> = self.sent().map(|(message, _)| message).collect();
         let cards = self.said().filter_map(|said| match &said.what {
             What::Message { along, .. } if sent.contains(said.id.as_str()) => Some(along),
             _ => None,
@@ -1506,13 +1761,16 @@ impl Talk {
 
     /// The messages that weren't sent, in order. If a message went out, taking it back came too late.
     fn waiting(&self) -> impl Iterator<Item = &Said> {
+        let taken_back = self.added.iter();
+        let taken_back = taken_back.filter(|one| one.became == Some(Joined::TakenBack));
         let gone: HashSet<&str> = self
             .said()
             .filter_map(|said| match &said.what {
                 What::TakeBack { message } => Some(message.as_str()),
                 _ => None,
             })
-            .chain(self.turns.iter().map(|turn| turn.message.as_str()))
+            .chain(self.sent().map(|(message, _)| message))
+            .chain(taken_back.map(|one| one.message.as_str()))
             .collect();
         self.said().filter(move |said| {
             matches!(said.what, What::Message { .. }) && !gone.contains(said.id.as_str())
@@ -1520,7 +1778,14 @@ impl Talk {
     }
 
     pub fn became(&self, message: &str) -> Became {
-        let turn = self.turns.iter().rfind(|turn| turn.message == message);
+        let mut added = self.added.iter().rev();
+        let added = added.find(|one| one.message == message && one.is_out());
+        let turn = match added {
+            Some(one) if one.became.is_none() => return Became::Works,
+            Some(one) if one.became == Some(Joined::Unsure) => return Became::Interrupted,
+            Some(one) => self.turns.get((one.turn as usize).wrapping_sub(1)),
+            None => self.turns.iter().rfind(|turn| turn.message == message),
+        };
         match turn.map(|turn| &turn.end) {
             Some(TurnEnd::Open) => Became::Works,
             Some(TurnEnd::Ended(reason)) => Became::Ended(reason.clone()),
@@ -1536,6 +1801,33 @@ impl Talk {
     pub fn next_message(&self) -> Option<&Said> {
         let open = self.closing().is_none() && self.held().is_none();
         self.waiting().next().filter(|_| open)
+    }
+
+    /// What runs to prepare the private copy: what a person chose last, or else what it began with.
+    pub fn preparation(&self) -> Option<&Preparation> {
+        let mut chosen = self.said().filter_map(|said| match &said.what {
+            What::Prepare { run } => run.as_ref(),
+            _ => None,
+        });
+        chosen.next_back().or(self.about.prepare.as_ref())
+    }
+
+    /// A choice of a person that the runner didn't act on yet: its id, and whether it is to go on
+    /// without the commands.
+    pub fn prepare_choice(&self) -> Option<(&str, bool)> {
+        self.said().find_map(|said| match &said.what {
+            What::Prepare { run } if !self.prepare_answered.contains(&said.id) => {
+                Some((said.id.as_str(), run.is_none()))
+            }
+            _ => None,
+        })
+    }
+
+    /// Why the copy waits for a person before it is prepared.
+    pub fn prepare_failed(&self) -> Option<&Unprepared> {
+        let failed = self.prepare_failed.as_ref();
+        let waits = self.unprepared && self.closing().is_none();
+        failed.filter(|_| waits && self.prepare_choice().is_none())
     }
 
     /// What somebody asked to remove.
@@ -1624,7 +1916,12 @@ impl Talk {
     pub fn state(&self, alive: bool) -> State {
         if alive && self.open().next().is_some() {
             State::Asking
-        } else if alive && (self.is_busy() || self.next_message().is_some()) {
+        } else if alive
+            && (self.is_busy()
+                || self.preparing
+                || self.adding().next().is_some()
+                || self.next_message().is_some())
+        {
             State::Working
         } else if self.interrupted.is_some() {
             State::Interrupted
@@ -1649,10 +1946,18 @@ impl Talk {
             }
         }
         match what {
+            What::Prepare { .. } => {
+                if self.prepare_failed().is_none() {
+                    refuse("nothing waits to be prepared")
+                } else {
+                    Ok(())
+                }
+            }
             What::Message {
                 text,
                 along,
                 pictures,
+                ..
             } if text.trim().is_empty() && along.is_empty() && pictures.is_empty() => {
                 invalid("the message is empty")
             }
@@ -1660,7 +1965,10 @@ impl Talk {
             What::Mode { mode } if mode.trim().is_empty() => invalid("the mode is empty"),
             What::Title { .. } | What::Model { .. } | What::Mode { .. } => Ok(()),
             What::TakeBack { message } => {
-                if self.waiting().any(|said| said.id == *message) {
+                let waits = self.waiting().any(|said| said.id == *message);
+                // With a "Stop", also one that is on its way, in case the turn doesn't take it.
+                let on_its_way = || self.adding().any(|said| said.id == *message);
+                if waits || (self.open_stops().next().is_some() && on_its_way()) {
                     Ok(())
                 } else if self.said().any(|said| said.id == *message) {
                     refuse("this message doesn't wait any more")
@@ -1759,9 +2067,9 @@ impl Talk {
         }
         // Those of the messages that the engine got or is still to get. One that was taken back, or
         // that didn't arrive, costs no later turn anything.
-        let arrived = self.turns.iter().filter(|turn| !turn.unsent);
+        let arrived = self.arrived();
         let counted: HashSet<&str> = arrived
-            .map(|turn| turn.message.as_str())
+            .map(|(message, _)| message)
             .chain(self.waiting().map(|said| said.id.as_str()))
             .collect();
         let said = self.said().filter_map(|said| match &said.what {
@@ -1971,7 +2279,7 @@ impl Talk {
     /// The person's last message that wasn't taken back.
     fn wanted(&self) -> Option<String> {
         let waiting = self.waiting().map(|said| said.id.as_str());
-        let sent = self.turns.iter().map(|turn| turn.message.as_str());
+        let sent = self.sent().map(|(message, _)| message);
         let stands: HashSet<&str> = sent.chain(waiting).collect();
         let text = self.said().rev().find_map(|said| match &said.what {
             What::Message { text, .. } if stands.contains(said.id.as_str()) => Some(text),
@@ -2059,7 +2367,13 @@ impl Talk {
             .turns
             .iter()
             .filter(|turn| turn.end == TurnEnd::Interrupted && !turn.unsent)
-            .filter(|turn| turn.crowded || !turn.heard);
+            .filter(|turn| turn.crowded || !turn.heard)
+            .map(|turn| turn.message.clone());
+        let lost = self
+            .added
+            .iter()
+            .filter(|one| one.became == Some(Joined::Unsure));
+        let unsure = unsure.chain(lost.map(|one| one.message.clone()));
         let branches = self
             .asked_branches()
             .enumerate()
@@ -2104,8 +2418,15 @@ impl Talk {
             allowed: allowed.collect(),
             place: self.about.place.clone(),
             base: self.base.clone(),
+            unprepared: self.prepare_failed().map(|failed| {
+                let commands = self.preparation().map(|one| one.commands.clone());
+                Unprepared {
+                    commands: commands.unwrap_or_default(),
+                    ..failed.clone()
+                }
+            }),
             branches: branches.collect(),
-            unsure: unsure.map(|turn| turn.message.clone()).collect(),
+            unsure: unsure.collect(),
             agents,
             model: self.model.clone(),
             chosen_model: self.wanted_model().map(str::to_owned),

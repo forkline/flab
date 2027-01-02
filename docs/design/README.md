@@ -177,7 +177,7 @@ Where the navigation sits is a setting of its own: as it fits, side, top, narrow
 - One main action on a screen.
 - Text and controls keep a contrast of at least 4.5 to 1.
 - Controls are at least 44 px high on a phone.
-- You can reach every control with the keyboard, and always see where you are. Ctrl+K opens the commands and Ctrl+I a new work item, also from inside a tool. These are the usual keys, and Settings changes them ([0014](../decisions/0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change)). Hints show the keys that count.
+- You can reach every control with the keyboard, and always see where you are. Ctrl+K opens the commands and Ctrl+I a new work item, also from inside a tool. ``Ctrl+` `` shows and hides the terminal of a conversation, also from inside a tool of Flab's own. These are the usual keys, and Settings changes them ([0014](../decisions/0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change)). Hints show the keys that count.
 - Colour never carries a meaning alone. A state always has a word too.
 - No sideways scrolling at 390 px. Code and tables scroll inside their own panel.
 - A bar for a limit shows its share of the limit.

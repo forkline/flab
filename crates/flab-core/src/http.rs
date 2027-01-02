@@ -25,6 +25,8 @@
 //! | `POST /api/tools/{name}/commands/{command}/run` | Runs a command that the tool names, with `{"values": {}}`, and with `preview` from an unsaved version. Closing the connection ends it. With `"follow": true`, the output comes as it is printed, in lines of JSON. The result can be `asks`: then a person has to allow it first |
 //! | `POST /api/tools/{name}/commands/{command}/allow` | Allows the `content` of such a question. Only for Flab's page |
 //! | `POST /api/tools/{name}/commands/{command}/withdraw` | Takes that back |
+//! | `POST /api/products/{name}/prepare/allow` | Allows the commands that prepare a private copy, as `{"repository", "content"}` names them. Only for Flab's page |
+//! | `POST /api/products/{name}/prepare/withdraw` | Takes that back |
 //! | `GET /api/connections` | The connections and what can be connected, for the form. Not for tools |
 //! | `POST /api/connections/look` | What each connection has, with `{"seen": stamp, "again": false}`. This is what makes Flab ask them. Not for tools |
 //! | `GET /api/repositories` | The repositories that products, work items and connections have shown. Asks no connection. Not for tools |

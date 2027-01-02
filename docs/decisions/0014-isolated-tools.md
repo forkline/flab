@@ -29,12 +29,12 @@ The parts are in [Flab UI](../../ui/README.md#how-isolation-works).
 
 ### The keys of Flab are a list that you can change
 
-**Changed on 2 January 2027.** Before, Ctrl+K and Ctrl+I were fixed, and the library in each tool watched for them.
+**Changed on 2 January 2027.** Before, Ctrl+K, Ctrl+I and ``Ctrl+` `` were fixed, and the library in each tool watched for them.
 
-- **Flab's page has the one list of its actions and their usual keys** (`ui/shell/src/keys.ts`): the commands (Ctrl+K), a new work item (Ctrl+I), and undo and redo while arranging (Ctrl+Z and Ctrl+Shift+Z). Where keys are written, `Ctrl` is ⌘ too on a Mac. An extension's actions would join this list; none has keys today.
+- **Flab's page has the one list of its actions and their usual keys** (`ui/shell/src/keys.ts`): the commands (Ctrl+K), a new work item (Ctrl+I), the terminal of a conversation (``Ctrl+` ``, which counts only from Flab's own tools), and undo and redo while arranging (Ctrl+Z and Ctrl+Shift+Z). Where keys are written, `Ctrl` is ⌘ too on a Mac. An extension's actions would join this list; none has keys today.
 - **You change them in Settings, under "Keys",** where a press records the new ones. They are `keys` in `settings.json`, such as `{"commands": "Ctrl+Shift+P"}`. What can't be used there is ignored and named: an unknown action, what Flab can't read, what another action has, and what typing or the browser needs, such as a letter alone, Tab, Enter, Escape or Ctrl+W. The usual keys of an action can always be used.
 - **Flab's script in a tool's page takes the keys,** the one that runs first there. Flab's page tells it, over the script's own port, the keys of the actions that count in a tool. The tool never sees the port, so it neither learns nor changes them. When one is pressed, the tool's code doesn't hear of it, and the script says only which action was meant. A press that a script of the tool makes up counts for nothing.
-- **The shell opens the palette or the field only if that tool's frame has the focus.**
+- **The shell opens the palette, the field or the terminal only if that tool's frame has the focus.**
 - **A tool can open the palette at most twice in three seconds,** unless you ran a command in between. A tool built with an earlier library still asks for it by itself when Ctrl+K reaches it, which it only does once Flab has other keys.
 - When the palette closes, the keyboard goes back to the same place in the tool.
 
@@ -132,7 +132,7 @@ What the agent gets exactly is in [Extending Flab](../extensions.md#ask-an-agent
 - **In WebKit all tools share the process of the page,** in Safari and in Flab's window. A tool that loops freezes Flab, and one that also sends messages takes gigabytes within seconds. Flab's window ends such a page at a limit ([0108](0108-the-desktop-app.md#a-tool-that-takes-too-much-memory)). Because of that limit a tool in the window has no WebGL, and in a browser it does. In Safari nothing of ours can.
 - **The conversation stays an isolated tool like any other.** On a computer that is four times slower it doesn't keep the limit for late frames reliably (experiments [24](../experiments/0024-a-long-conversation-in-its-frame.md) and [40](../experiments/0040-the-conversation-tool-on-a-slow-computer.md)). [Measured again](../experiments/0077-the-real-conversation-tool-with-a-long-conversation.md), 500 messages keep it, and longer ones don't reliably.
 - Menus and pop-ups inside a tool are limited to its panel.
-- Flab keeps the keys of its actions for itself, and a tool can't use them. Another action takes one line in the list, and what it does in the shell.
+- Flab keeps the keys of its actions for itself, and a tool can't use them. Another action takes one line in the list, and what it does in the shell. The one for the terminal counts only from Flab's own tools ([0110](0110-a-terminal-is-a-part-of-flab.md#on-the-page)).
 - A tool without the library passes the keys on too, since Flab's script does that. It can't be pointed at. You can still describe the part in words.
 - An action that a tool adds says itself whether Flab asks before it ([0017](0017-tools-communicate-through-flab.md)).
 - Flab records which tool answered a question ([0027](0027-signing-in-a-page.md)).

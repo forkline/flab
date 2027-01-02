@@ -23,6 +23,10 @@ export class Wish {
   #type = $state.raw<{ product: string; type: PlaceType }>()
   /** The files to take along. None is ticked at first. */
   readonly taken = new SvelteSet<string>()
+  /** The branch that a private copy starts from, if not the one of the person’s folder. */
+  #from = $state.raw<{ product: string; repository: string; name: string; commit: string }>()
+  /** The commands that prepare a copy which the person didn’t allow, as `content` names them. */
+  #refused = $state<string>()
   /** What Flab found where it looked last, which can be at another product: see `at`. */
   where = $state.raw<Where>()
   /** The repository that the page was about, which its product doesn't have any more. */
@@ -160,6 +164,8 @@ export class Wish {
       this.gone = undefined
       // A file of the same name in another repository is another file.
       this.taken.clear()
+      // And a branch of the same name another branch.
+      this.#from = undefined
     }
     if (product !== this.#product) this.#repositories = []
     this.#product = product
@@ -169,7 +175,7 @@ export class Wish {
       const where =
         product === FLAB
           ? await this.#talks.flabPlace()
-          : await this.#find(product, this.#repository)
+          : await this.#find(product, this.#repository, this.from(product)?.commit)
       if (mine !== this.#turn) return
       if (product !== FLAB) {
         if (this.#repository && this.#repository !== where.repository) {
@@ -179,6 +185,10 @@ export class Wish {
         }
         this.#repository = where.repository
         this.#repositories = where.repositories
+        // It can have new commits since it was chosen.
+        const from = this.#from
+        const now = where.branches?.find(({ name }) => name === from?.name)
+        if (from && now) this.#from = { ...from, commit: now.commit }
       }
       this.where = where
       const known = new Set(where.changed.filter(({ stays }) => !stays).map(({ path }) => path))
@@ -189,9 +199,9 @@ export class Wish {
   }
 
   /** The first repository of the product only if it has this one no more. */
-  async #find(product: string, repository: string | undefined): Promise<Where> {
+  async #find(product: string, repository: string | undefined, from?: string): Promise<Where> {
     try {
-      return await this.#talks.where(product, repository)
+      return await this.#talks.where(product, repository, from)
     } catch (error) {
       const first = repository && (await this.#talks.where(product).catch(() => undefined))
       if (!first || first.repositories.includes(repository)) throw error
@@ -214,6 +224,57 @@ export class Wish {
     this.gone = undefined
   }
 
+  /** The branch that was chosen for a private copy of it. Nothing for the usual one. */
+  from(product: string) {
+    const from = this.#from
+    return from?.product === product && from.repository === this.#repository ? from : undefined
+  }
+
+  /** Without a `branch` it is the usual one again. */
+  startFrom(product: string, branch: { name: string; commit: string } | undefined) {
+    const repository = this.#repository
+    this.#from =
+      branch && repository
+        ? { product, repository, name: branch.name, commit: branch.commit }
+        : undefined
+    // Files that aren’t committed belong to the branch of the folder.
+    if (branch) this.taken.clear()
+    void this.look(product)
+  }
+
+  /** What would prepare the copy, where the message goes into one. */
+  preparing(product: string) {
+    return this.type(product) === 'copy' ? this.at(product)?.prepare : undefined
+  }
+
+  /** The person didn’t allow these, so this conversation goes on without them. */
+  refusesPreparing(product: string) {
+    const prepare = this.preparing(product)
+    return prepare !== undefined && !prepare.allowed && prepare.content === this.#refused
+  }
+
+  refusePreparing(content: string | undefined) {
+    this.#refused = content
+  }
+
+  /** Says what went wrong, if something did. */
+  async allowPreparing(product: string): Promise<string | undefined> {
+    const prepare = this.preparing(product)
+    if (!prepare) return
+    const { repository, content } = prepare
+    const done = await this.#talks.allowPreparing(product, repository, content)
+    // Also where it changed meanwhile, so that the new one is asked.
+    await this.look(product)
+    if (done.result !== 'done') return done.reason ?? 'Flab didn’t answer. Press it again.'
+  }
+
+  async withdrawPreparing(product: string) {
+    const prepare = this.preparing(product)
+    if (!prepare) return
+    await this.#talks.withdrawPreparing(product, prepare.repository)
+    await this.look(product)
+  }
+
   place(product: string): NewPlace | undefined {
     const type = this.type(product)
     if (type === 'empty') return { type }
@@ -224,14 +285,16 @@ export class Wish {
     if (!where || !type) return
     const { repository, commit, included, folder: seen } = where
     if (type === 'folder') return { type, repository, seen }
+    const from = this.from(product)
     return {
       type,
       repository,
-      commit,
-      taken: [...this.taken],
+      commit: from?.commit ?? commit,
+      taken: from ? [] : [...this.taken],
       // Those that the person saw, and no others.
       included: included.map(({ path }) => path),
       seen,
+      ...(this.refusesPreparing(product) && { unprepared: true }),
     }
   }
 
@@ -259,5 +322,7 @@ export class Wish {
     this.taken.clear()
     this.where = undefined
     this.#repository = undefined
+    this.#from = undefined
+    this.#refused = undefined
   }
 }

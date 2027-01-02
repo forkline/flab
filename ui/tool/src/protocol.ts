@@ -207,13 +207,17 @@ export type Request =
 
 /**
  * `commands` asks for the command palette, and `new-work` for the field that makes a work item. Only
- * the tool that has the keyboard gets them. The keys for these are taken by Flab's first script in
- * the tool's page, so the library asks for the palette no more. An earlier one did.
+ * `commands` asks for the command palette, `new-work` for the field that makes a work item, and
+ * `terminal` to show or hide the terminal, which only one of Flab's own tools gets. Only the tool that
+ * has the keyboard gets any of them. The keys for these are taken by Flab's first script in the
+ * tool's page, so the library sends no message for a key. An earlier one did, for the palette and the
+ * new work item.
  */
 export type FromTool =
   | { type: 'alive' }
   | { type: 'commands' }
   | { type: 'new-work'; below?: Ref }
+  | { type: 'terminal' }
   /** How high the page is, in pixels. Only if the panel `flows`. */
   | { type: 'height'; height: number }
   /** An error in the tool's code that nothing caught. */

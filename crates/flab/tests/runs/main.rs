@@ -23,6 +23,7 @@ mod first_mode;
 mod flab_place;
 mod goals;
 mod history;
+mod into_the_turn;
 mod leaving;
 mod limits;
 mod listed;
@@ -36,6 +37,7 @@ mod opencode;
 mod page;
 mod panels;
 mod pictures;
+mod prepare;
 mod product_notes;
 #[path = "../program/mod.rs"]
 mod program;

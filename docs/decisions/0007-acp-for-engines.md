@@ -53,6 +53,8 @@ The description of a session says:
 
 **Whether it takes pictures** is `take_pictures`, from `promptCapabilities.image` in the answer to `initialize` ([0061](0061-a-conversation.md#pictures-in-a-message)). Without it, a message with pictures isn't sent.
 
+**Whether it takes a message into a running turn** is `add_to_turn`, and whether "Stop" takes that back is `take_back_added` ([0061](0061-a-conversation.md#a-message-for-the-turn-that-works)). Without the first, the message waits. The engine's own method for it takes what a prompt takes, and its answer has `outcome`: `injected`, or `promptRequired` if no turn works.
+
 **Flab asks an engine to continue a session, to delete one, or whether it works only if the description says that it can.** Otherwise it is refused with the reason, also if that isn't known.
 
 It comes from the command, the answer to `initialize` and the answer that opens a session. A new event, `session.described`, keeps it in the record right after `session.opened`. Older records don't have it. The API gives it for the latest session of a conversation, and for each engine: from the latest conversation that had the command which the engine has now, and otherwise as far as that command says.
