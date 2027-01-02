@@ -57,6 +57,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{Json, Query, Reply as Answer, reading, reply};
+use crate::terminals::Terminals;
 use crate::tools::{InTalk, Tools};
 use crate::{
     ChangeConversation, ConversationFilter, Core, EntryFilter, Error, Fact, NewAlong, NewBranch,
@@ -250,19 +251,25 @@ async fn open_in_editor(
 async fn remove_copy(
     State(core): State<Core>,
     Extension(by): Extension<Asker>,
+    Extension(terminals): Extension<Terminals>,
     Path(id): Path<String>,
     Json(sure): Json<Sure>,
 ) -> Answer {
-    reply(core.remove_copy(&id, sure, &by).await?)
+    let removal = core.remove_copy(&id, sure, &by).await;
+    terminals.close_without_a_folder(&id).await;
+    reply(removal?)
 }
 
 async fn delete(
     State(core): State<Core>,
     Extension(by): Extension<Asker>,
+    Extension(terminals): Extension<Terminals>,
     Path(id): Path<String>,
     Json(sure): Json<Sure>,
 ) -> Answer {
-    reply(core.delete_conversation(&id, sure, &by).await?)
+    let removal = core.delete_conversation(&id, sure, &by).await;
+    terminals.close_without_a_folder(&id).await;
+    reply(removal?)
 }
 
 async fn read(State(core): State<Core>, Path(id): Path<String>) -> Answer {

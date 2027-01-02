@@ -389,6 +389,60 @@ export interface EditorsHere {
   problem: string | null
 }
 
+/**
+ * A terminal in the folder of a conversation, which is a part of Flab and never a tool. The requests
+ * are in `crates/flab-core/src/http/terminals.rs`, and only this page may send them.
+ */
+export interface Terminal {
+  id: string
+  conversation: string
+  /** The folder in which the shell started. */
+  folder: string
+  shell: string
+  /** What the program in it calls it, or else the name of the shell. */
+  title: string
+  columns: number
+  rows: number
+  /** Only once the shell has ended by itself. It stays until it is closed. */
+  ended?: ShellEnded
+}
+
+export interface TerminalsHere {
+  /** The oldest first. */
+  terminals: Terminal[]
+  /** How many one conversation can have. */
+  most: number
+}
+
+export interface ShellEnded {
+  code?: number
+  signal?: number
+}
+
+/** What still runs from a terminal that was closed. Flab left it alone. */
+export interface StillRunning {
+  pid: number
+  command: string
+}
+
+/** One event of the stream of a terminal’s output. */
+export interface TerminalPiece {
+  /** The bytes that were printed, in base64. It can be empty, and can end within a character. */
+  data: string
+  /** `from` for the next stream. */
+  next: number
+  /** So many bytes before these are lost, because more was printed than Flab keeps. */
+  skipped?: number
+  /** Printed before this stream began, so what the screen would answer to it isn’t typed. */
+  replay?: boolean
+  title: string
+  columns: number
+  rows: number
+  ended?: ShellEnded
+  /** The last piece: the terminal was closed. */
+  closed?: { running: StillRunning[] }
+}
+
 export interface Talks {
   /** All of them, the newest first, with what each takes on the disk. */
   all(): Promise<{ conversations: ConversationSummary[]; more: boolean; left?: LeftOver[] }>

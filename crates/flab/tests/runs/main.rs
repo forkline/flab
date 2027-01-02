@@ -48,6 +48,7 @@ mod shared;
 mod sign_in;
 mod talk;
 mod talk_tools;
+mod terminals;
 mod tool_requests;
 mod tools;
 mod turns;
