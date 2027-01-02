@@ -4,7 +4,7 @@ import { make, setChildren, setText } from './dom.ts'
 import { type Diff, parseDiff, type Row } from './parse-diff.ts'
 import { virtualRows } from './virtual.ts'
 
-export { patchOf } from './patch.ts'
+export { hunksOf, patchOf } from './patch.ts'
 
 export interface DiffOptions extends BlockOptions {
   /** Without the list of files, such as for a change to one file. */

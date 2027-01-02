@@ -32,11 +32,11 @@ const {
   onLook,
 }: Props = $props()
 
-const where = $derived(wish.where)
+const where = $derived(wish.at(wish.chosen === FLAB ? FLAB : product))
 const type = $derived(wish.type(product))
 const inFlab = $derived(wish.chosen === FLAB)
-/** What is known of the Flab repository, and not of the product before. */
-const flab = $derived(inFlab && wish.looksAtFlab ? where : undefined)
+const repositories = $derived(wish.repositories(product))
+const flab = $derived(inFlab ? where : undefined)
 const about = $derived(wish.about[wish.engine])
 const count = $derived(where?.changed.length ?? 0)
 const left = $derived(count - wish.taken.size)
@@ -123,16 +123,16 @@ const subject = $derived(subjects.find(({ value }) => value === chosen))
           </label>
         {/each}
       </fieldset>
-      {#if (where?.repositories.length ?? 0) > 1 && !inFlab}
+      {#if repositories.length > 1 && !inFlab}
         <fieldset>
           <legend>Repository</legend>
-          {#each where?.repositories ?? [] as name (name)}
+          {#each repositories as name (name)}
             <label class="pop-row">
               <span>{visibly(name)}</span>
               <input
                 type="radio"
                 name="{id}-repository"
-                checked={where?.repository === name}
+                checked={wish.isRepository(name)}
                 onchange={() => void wish.look(product, name)}
               >
             </label>

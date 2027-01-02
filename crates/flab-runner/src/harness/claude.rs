@@ -12,6 +12,7 @@ use serde_json::Value;
 use super::{
     BuiltIn, CANT_DELETE, CONTINUE_SESSION, Check, Checking, DELETE_SESSION, Description, Harness,
     Holder, Installed, LONGEST_NAME, LONGEST_VERSION, RepositoryFiles, SAY_IF_WORKING, SHOW_AGENTS,
+    TAKE_PICTURES,
 };
 use crate::models::shown;
 use crate::talk::ContextUse;
@@ -79,6 +80,7 @@ impl Harness for Claude {
         let why = "Claude Code can't be asked, but Flab's adapter says when nothing works any more";
         known.set(SAY_IF_WORKING, Err(why));
         known.set(SHOW_AGENTS, Ok(()));
+        known.set(TAKE_PICTURES, Ok(()));
         known
     }
 
@@ -136,6 +138,14 @@ impl Harness for Claude {
 
     fn tool_names(&self) -> Option<(&'static str, &'static str)> {
         Some(("mcp__", "__"))
+    }
+
+    fn number(&self, tool: &str, field: &str, value: u64) -> Option<String> {
+        match (tool, field) {
+            ("Bash", "timeout") => super::waits(value),
+            ("Read", _) => super::reads(field, value),
+            _ => None,
+        }
     }
 
     /// The `claude` that the adapter runs, and not the adapter.

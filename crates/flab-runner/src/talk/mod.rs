@@ -6,10 +6,12 @@
 //! ```text
 //! conversation.json   what doesn't change: when, who, product, place, commit, engine
 //! said.jsonl          what people did, one line each. See [`say`].
+//! pictures/           those that messages name. See [`Picture`].
 //! events.jsonl        what happened. Only the runner writes it.
 //! lock                held while a runner is alive
 //! engine/<n>.log      what the engine wrote to stderr after its nth start
 //! repo.git/, worktree/  the private copy, or files/ if it works in an empty folder
+//! trees.git/          what that folder held before and after each turn
 //! ```
 //!
 //! Both `.jsonl` files only grow. Whoever has something to say calls [`say`], and starts a runner
@@ -21,33 +23,49 @@ mod compare;
 mod copy;
 mod entries;
 mod form;
+mod picture_file;
+mod pictures;
 mod runner;
 mod said;
 mod same;
+mod shows;
 mod started;
 mod state;
 mod title;
+mod turns;
 mod wide;
 
 pub use crate::access::is_note;
 pub use crate::git::Unkept;
+pub use crate::git::trees::{LeftOut, TREES};
 pub use choices::Choices;
 pub use copy::{
     CopyFile, CopyLook, Elsewhere, Held, KEPT_DIFF, elsewhere, held as copy_held,
     keep as keep_copy_diff, look as copy_look, look_in as copy_look_in, unkept,
 };
 pub use entries::{Entries, Long, Step, Steps, Text, change, evidence};
+pub use picture_file::Kind as PictureKind;
+#[cfg(test)]
+pub(crate) use pictures::tests::gif as tests_gif;
+pub use pictures::{
+    LARGEST_PICTURE, LONGEST_SIDE, MOST_BYTES_IN_A_CONVERSATION, MOST_IN_A_CONVERSATION,
+    MOST_IN_A_MESSAGE, PICTURES, Picture, WithBytes, accept as accept_picture, get as get_picture,
+    megabytes, put as put_picture, remove as remove_picture,
+};
 pub use runner::{Context, LOOK, work};
 pub use said::{
     Automation, Card, Choice, Conversation, ELSEWHERE, Engine, Makes, NOTES, Place, Prompt,
     READ_NOTES, Said, What, create, load as said, mark, prompt, say, say_unchanged,
+    say_with_pictures,
 };
 pub use same::Covers;
+pub use shows::{Named, Shows};
 pub use started::Started;
 pub use state::{
     Allowed, Allows, Asks, Became, Closing, ContextUse, Kind, Look, MAIN, Open, Report, RunsOn,
     State, Usage, Watch, has_runner,
 };
+pub use turns::{ChangedFile, Changes, changes, repository_of};
 pub use wide::Wide;
 
 use std::path::Path;

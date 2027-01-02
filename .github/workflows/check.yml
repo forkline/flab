@@ -9,24 +9,29 @@ on:
 
 permissions: {}
 
+# A newer run takes the place of one of the same pull request. On main the running one finishes, as
+# some of it is checked only there, and of those that wait only the newest is kept.
 concurrency:
   group: check-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # renovate: datasource=rust-version depName=rust
   RUST_VERSION: 1.100.0
 
 jobs:
-  # Whether a pull request changes nothing but documents, which leaves out the slow jobs. A push to
-  # main and a merge queue get no answer, and run everything.
+  # Which of the slow jobs a pull request needs: needed-checks.sh says it. A push to main and a merge
+  # queue get no answer, and run everything.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
     outputs:
-      only_documents: ${{ steps.sort.outputs.only_documents }}
+      rust: ${{ steps.sort.outputs.rust }}
+      window: ${{ steps.sort.outputs.window }}
+      ui: ${{ steps.sort.outputs.ui }}
+      webkit: ${{ steps.sort.outputs.webkit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
@@ -43,9 +48,7 @@ jobs:
         run: |
           git rev-parse --verify --quiet 'HEAD^2' >/dev/null
           git diff --name-only --no-renames --ignore-submodules=none -z 'HEAD^1' HEAD >"$RUNNER_TEMP/changed"
-          only=$(bash .github/only-documents.sh <"$RUNNER_TEMP/changed")
-          echo "only documents: $only"
-          echo "only_documents=$only" >>"$GITHUB_OUTPUT"
+          bash .github/needed-checks.sh <"$RUNNER_TEMP/changed" | tee -a "$GITHUB_OUTPUT"
 
   lint:
     runs-on: ubuntu-24.04
@@ -72,10 +75,12 @@ jobs:
           pnpm --dir ui install --frozen-lockfile
           pnpm --dir ui lint
           pnpm --dir ui typecheck
-      # `just test` has them too, but is left out for a pull request that changes only documents.
-      # They read all of them and check where their links lead.
+      # `just test` has them too, but doesn't run for every pull request. They read all documents and
+      # all of ui/, and check where the links lead.
       - name: Check the links of the documents
         run: cargo test --locked --package flab-factory --test links
+      - name: Test which checks a change needs
+        run: bash .github/needed-checks-test.sh
       # A release stops at a licence that nobody has looked at, so an update that brings one has to
       # fail here. For both processors that are released. It needs the packages of `ui` and nothing
       # built. The two can run at once: cargo takes a lock, and Vite writes no page.
@@ -90,7 +95,7 @@ jobs:
 
   rust:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.only_documents != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'not-needed' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -133,7 +138,7 @@ jobs:
   # sees. The other jobs leave it out.
   window:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.only_documents != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.window != 'not-needed' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -181,7 +186,7 @@ jobs:
   # programs itself: passing them on would save no time, since the parts would have to wait for them.
   ui:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.only_documents != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.ui != 'not-needed' }}
     strategy:
       fail-fast: false
       matrix:
@@ -209,11 +214,13 @@ jobs:
         run: |
           bash .github/fetch-packages.sh --browser chromium
           pnpm --dir ui exec playwright install --with-deps chromium
-      - run: pnpm --dir ui test --shard=${{ matrix.part }}/${{ strategy.job-total }}
-      # What a failed test saw. All of it is from the tests, with the fake model and temporary homes.
-      # The browser profile that one of them keeps there helps nobody.
+      - id: tests
+        run: pnpm --dir ui test --shard=${{ matrix.part }}/${{ strategy.job-total }}
+      # What a failed test saw, also if it passed at the second try (tests/passed-again.ts). All of
+      # it is from the tests, with the fake model and temporary homes. The browser profile that one of
+      # them keeps there helps nobody.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: failure() || steps.tests.outputs.passed_again == 'true'
         with:
           name: ui-test-results-${{ matrix.part }}-${{ github.run_attempt }}
           path: |
@@ -226,7 +233,7 @@ jobs:
   # builds it: it isn't the WebKitGTK of a system. In parts, as the tests in Chromium.
   webkit:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.only_documents != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.webkit != 'not-needed' }}
     strategy:
       fail-fast: false
       matrix:
@@ -254,9 +261,10 @@ jobs:
         run: |
           bash .github/fetch-packages.sh --browser webkit
           pnpm --dir ui exec playwright install --with-deps webkit
-      - run: pnpm --dir ui test:webkit --shard=${{ matrix.part }}/${{ strategy.job-total }}
+      - id: tests
+        run: pnpm --dir ui test:webkit --shard=${{ matrix.part }}/${{ strategy.job-total }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: failure() || steps.tests.outputs.passed_again == 'true'
         with:
           name: webkit-test-results-${{ matrix.part }}-${{ github.run_attempt }}
           path: |
@@ -266,8 +274,8 @@ jobs:
           retention-days: 7
 
   # The one check that the ruleset of main requires. A job that failed, was skipped or was cancelled
-  # fails it, so a new job belongs in `needs`. Only the four that a pull request with nothing but
-  # documents leaves out may be skipped, and only if `changes` succeeded and said so.
+  # fails it, so a new job belongs in `needs`. One of the four may be skipped only if `changes`
+  # succeeded and said that this job isn't needed. needed-checks-test.sh tries the condition.
   all:
     name: All checks
     needs: [changes, lint, rust, window, ui, webkit]
@@ -281,8 +289,10 @@ jobs:
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
           jq -e '
-            (.changes.result == "success" and .changes.outputs.only_documents == "true") as $documents
+            .changes as $changes
             | all(to_entries[];
                 .value.result == "success"
-                or ($documents and .value.result == "skipped" and (.key | IN("rust", "window", "ui", "webkit"))))
+                or (.value.result == "skipped" and $changes.result == "success"
+                  and (.key | IN("rust", "window", "ui", "webkit"))
+                  and $changes.outputs[.key] == "not-needed"))
           ' <<<"$NEEDS" >/dev/null

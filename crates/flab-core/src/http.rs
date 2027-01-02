@@ -488,12 +488,18 @@ impl IntoResponse for Error {
             let body = json!({"error": message, "revision": revision});
             return (StatusCode::CONFLICT, axum::Json(body)).into_response();
         }
+        if let Self::UsedBefore { conversation } = &self {
+            let body = json!({"error": self.to_string(), "conversation": conversation});
+            return (StatusCode::CONFLICT, axum::Json(body)).into_response();
+        }
         let status = match self {
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::Invalid(_) => StatusCode::BAD_REQUEST,
             Self::NotAllowed(_) => StatusCode::FORBIDDEN,
             Self::NotSignedIn(_) => StatusCode::UNAUTHORIZED,
-            Self::Conflict(_) | Self::Outdated { .. } => StatusCode::CONFLICT,
+            Self::Conflict(_) | Self::Outdated { .. } | Self::UsedBefore { .. } => {
+                StatusCode::CONFLICT
+            }
             Self::Failed(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         refuse(status, &self.to_string())

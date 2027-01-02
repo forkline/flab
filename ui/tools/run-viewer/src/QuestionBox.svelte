@@ -1,5 +1,13 @@
 <script lang="ts">
-import type { ActionResult, ContextEntry, FileWarning, Question, RunStage, Visit } from '@forkline/flab-tool'
+import {
+  type ActionResult,
+  type ContextEntry,
+  type FileWarning,
+  type Question,
+  type RunStage,
+  setPrinted,
+  type Visit,
+} from '@forkline/flab-tool'
 import { whereTo, word } from './format.ts'
 
 interface Props {
@@ -13,9 +21,11 @@ interface Props {
   /** What is typed for the next worker. It is kept outside, because this goes with its question. */
   message: string
   onMessage(text: string): void
+  /** Where a press on an address in the output of a check leads. */
+  onOpen(address: string): void
 }
 
-const { question, stage, visits, warning, context, answer, message, onMessage }: Props = $props()
+const { question, stage, visits, warning, context, answer, message, onMessage, onOpen }: Props = $props()
 
 let sending = $state<string>()
 let result = $state<string>()
@@ -89,7 +99,11 @@ async function send(option: string) {
         <p>
           Check `{check.name}` failed{check.output.shortened ? ' (shortened)' : ''}
         </p>
-        <pre class="context-text">{check.output.text}</pre>
+        <!-- A shortened one is the end of it, so an address at its start may be a part of one. -->
+        <pre
+          class="context-text"
+          {@attach (pre) => setPrinted(pre, check.output.text, onOpen, { start: check.output.shortened })}
+        ></pre>
         {#if check.output.shortened && check.output.full_at}
           <p class="small quiet">The whole output is at {check.output.full_at}</p>
         {/if}

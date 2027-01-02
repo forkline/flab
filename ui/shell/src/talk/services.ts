@@ -4,12 +4,14 @@ import type { Connection, LocalTool } from '../api.ts'
 import type { Services } from '../Slot.svelte'
 import type { Adds } from '../shared.ts'
 import type { Drafts } from './drafts.svelte.ts'
+import type { Pictures } from './pictures.svelte.ts'
 import type { Card, Talks } from './source.ts'
 
 /** What the page around the strips knows, for all of them. */
 export interface TalkServices {
   readonly talks: Talks
   readonly drafts: Drafts
+  readonly pictures: Pictures
   readonly products: Product[]
   /** The name of the one that the page is about. */
   readonly product: string | undefined

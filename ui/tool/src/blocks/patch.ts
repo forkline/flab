@@ -45,6 +45,12 @@ function compare(before: string[], after: string[]): Line[] {
       } else if (at(i + 1, j) >= at(i, j + 1)) middle.push(['-', a[i++] as string])
       else middle.push(['+', b[j++] as string])
     }
+  } else if (a.length === b.length) {
+    // Such as one word that changes everywhere in a long file.
+    for (; i < a.length; i++, j++) {
+      if (a[i] === b[j]) middle.push([' ', a[i] as string])
+      else middle.push(['-', a[i] as string], ['+', b[j] as string])
+    }
   }
   for (; i < a.length; i++) middle.push(['-', a[i] as string])
   for (; j < b.length; j++) middle.push(['+', b[j] as string])
@@ -53,7 +59,13 @@ function compare(before: string[], after: string[]): Line[] {
 
 /** Empty if the lines are the same. `name` stands where `git diff` has the path. */
 export function patchOf(before: string, after: string, name = 'text') {
-  const lines = compare(linesOf(before), linesOf(after))
+  const hunks = hunksOf(linesOf(before), linesOf(after))
+  return hunks.length === 0 ? '' : [`diff --git a/${name} b/${name}`, ...hunks].join('\n')
+}
+
+/** Each place that differs, as `git diff` shows it below the name of a file. `write` is for a line. */
+export function hunksOf(before: string[], after: string[], write = (line: string) => line) {
+  const lines = compare(before, after)
   const hunks: string[] = []
   let at = 0
   // How many lines of each side are before `at`.
@@ -75,11 +87,11 @@ export function patchOf(before: string, after: string, name = 'text') {
     const news = hunk.filter(([sign]) => sign !== '-').length
     hunks.push(
       `@@ -${olds ? old + 1 : old},${olds} +${news ? now + 1 : now},${news} @@`,
-      ...hunk.map(([sign, text]) => sign + text),
+      ...hunk.map(([sign, text]) => sign + write(text)),
     )
     at = from + hunk.length
     old += olds
     now += news
   }
-  return hunks.length === 0 ? '' : [`diff --git a/${name} b/${name}`, ...hunks].join('\n')
+  return hunks
 }

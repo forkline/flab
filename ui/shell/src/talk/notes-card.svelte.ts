@@ -20,7 +20,7 @@ export function createNotesCard(api: FlabApi, drafts: Drafts, failed: (why: stri
       const at = drafts
         .of(newOne)
         ?.along?.findIndex(({ about }) => about?.kind === 'flab/note' && about.id === id)
-      if (at !== undefined && at >= 0) drafts.detach(newOne, at)
+      if (at !== undefined && at >= 0) drafts.detach(newOne, at, true)
     }
     added = []
   }
@@ -47,7 +47,7 @@ export function createNotesCard(api: FlabApi, drafts: Drafts, failed: (why: stri
           return
         }
         // A product without notes has no card.
-        const left = drafts.attach(newOne, result.cards)
+        const left = drafts.attach(newOne, result.cards, true)
         added = result.cards
           .filter((card) => !left.includes(card))
           .map((card) => (card.about as unknown as Ref).id)

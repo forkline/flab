@@ -17,18 +17,24 @@ use tokio_util::sync::CancellationToken;
 
 use super::choices::Choices;
 use super::form;
+use super::pictures::{PICTURES, Picture, WithBytes, get as get_picture};
 use super::said::{self, Pen, Place, Prompt, What, prompt};
 use super::same;
+use super::shows::Shows;
 use super::state::{Answer, Closing, Talk};
+use super::turns;
 use super::wide::Wide;
 use crate::access::{self, Access, Server};
 use crate::engine::{
     self, Asked, Connected, Deletion, End, Engine, NoSession, Session, TurnEnd, Wanted, internal,
 };
 use crate::git::checkout::{self, Copied};
-use crate::harness::ENGINE_ENDED;
+use crate::git::trees::{Pace, Taken};
+use crate::harness::{ENGINE_ENDED, by_command};
 use crate::models;
-use crate::record::{self, Event, Mode, Recorder, Settled, Stopped};
+use crate::record::{
+    self, Event, Mode, Moment, Recorder, Settled, Stopped, TREE_FORMAT, TreeMoment,
+};
 use crate::rest::Live;
 use crate::run::{Branch, Content, Leave, leave_branch, short_name};
 use crate::{Error, Result, at, git};
@@ -45,6 +51,12 @@ const STOP: Duration = Duration::from_secs(5);
 const UNREADABLE: Duration = Duration::from_secs(10);
 /// How long the engine may take to delete its sessions, with its start.
 const FORGET: Duration = Duration::from_secs(30);
+/// For how long a message waits for trees of the folder before it goes out, at most.
+const BEFORE: Duration = Duration::from_secs(5);
+/// How much of that the first tree of a private copy may take. The engine hasn't started yet.
+const BEGIN: Duration = Duration::from_secs(3);
+/// How long reading for a tree may take when nobody waits for it.
+const AFTER: Duration = Duration::from_secs(60);
 
 /// A runner whose folder was removed, or replaced by another one, ends after this at the latest.
 pub const LOOK: Duration = Duration::from_secs(10);
@@ -100,6 +112,14 @@ struct Runner<'a> {
     context: &'a Context,
     /// Ends the engine, and then the runner.
     shutdown: CancellationToken,
+    /// For how long the next message has waited for trees already.
+    waited: Duration,
+}
+
+/// Until when to read for a tree that somebody waits for: a little less, so that what was read can
+/// be remembered.
+fn reading(left: Duration) -> Duration {
+    left.saturating_sub(Duration::from_secs(1)).max(left / 2)
 }
 
 /// Whether the person chose that agents are told about `flab` blocks. A file that can't be read says
@@ -152,6 +172,8 @@ enum Why {
 /// The parts of the work with an engine that take a while. None of them needs the runner itself, so
 /// it can go on listening.
 type Pending<'a, T> = Option<Pin<Box<dyn Future<Output = T> + 'a>>>;
+/// A tree that is being taken, and until when.
+type Taking = (Pin<Box<dyn Future<Output = Result<Taken>>>>, Arc<Pace>);
 
 /// Makes a folder inside the conversation's own, and never that one again.
 fn make_dir(path: &Path) -> std::io::Result<()> {
@@ -185,6 +207,7 @@ impl<'a> Runner<'a> {
             talk,
             context,
             shutdown: context.shutdown.child_token(),
+            waited: Duration::ZERO,
         };
         runner.record(Event::RunnerStarted {
             runner_pid: std::process::id(),
@@ -438,10 +461,106 @@ impl<'a> Runner<'a> {
                     base,
                     included,
                 })?;
-                Ok(None)
+                self.begin_trees().await
             }
             Err(error) => Ok(Some(error.to_string())),
         }
+    }
+
+    /// Keeps the first tree of the private copy that was just made. Says why if the message doesn't
+    /// go out any more.
+    async fn begin_trees(&mut self) -> Result<Option<String>> {
+        let (since, pace) = (Instant::now(), Pace::new(BEGIN));
+        let base = self.talk.base().map(str::to_owned);
+        let place = self.talk.about.place.clone();
+        let begun = turns::begin(self.dir.clone(), place, base, pace);
+        let shutdown = self.shutdown.clone();
+        let begun = tokio::select! {
+            begun = begun => begun,
+            stopped = self.stop_before_sending() => return stopped.map(Some),
+            () = shutdown.cancelled() => return Ok(Some("the runner was told to stop".into())),
+        };
+        self.waited += since.elapsed();
+        match begun {
+            Some(Ok(taken)) => {
+                let moment = Moment::After;
+                self.kept(Ok(taken), vec![TreeMoment { turn: 0, moment }], false)?;
+            }
+            Some(Err(error)) => eprintln!("flab: the new copy has no tree of its own: {error}"),
+            None => {}
+        }
+        Ok(None)
+    }
+
+    /// A tree of the folder as it is now, which reads for `limit` at most.
+    fn taking(&self, limit: Duration) -> Taking {
+        let base = self.talk.base().map(str::to_owned);
+        let place = self.talk.about.place.clone();
+        let pace = Pace::new(limit);
+        if self.recorder.is_gone() {
+            let gone = Error::Invalid("the conversation's folder isn't there any more".into());
+            return (Box::pin(std::future::ready(Err(gone))), pace);
+        }
+        let taking = turns::take(self.dir.clone(), place, base, pace.clone());
+        (Box::pin(taking), pace)
+    }
+
+    /// Writes down the tree that was taken, or why there is none, for all that asked for it. `busy`
+    /// says whether something worked while it was taken.
+    fn kept(&mut self, taken: Result<Taken>, moments: Vec<TreeMoment>, busy: bool) -> Result<()> {
+        // Then the tree went with the folder, and the runner ends by itself.
+        if self.recorder.is_gone() {
+            return Ok(());
+        }
+        self.record(match taken {
+            Ok(taken) => Event::TreeKept {
+                version: TREE_FORMAT,
+                moments,
+                tree: taken.tree,
+                commit: taken.commit,
+                top: taken.top.to_str().map(str::to_owned),
+                busy,
+                left_out: taken.left_out,
+            },
+            Err(error) => Event::TreeFailed {
+                moments,
+                reason: error.to_string(),
+            },
+        })
+    }
+
+    /// Keeps the tree after a turn whose engine has ended, and listens meanwhile. Whoever waits
+    /// for something else waits as long as before a message, and no longer.
+    async fn take_after(&mut self) -> Result<()> {
+        let (mut taking, pace) = self.taking(AFTER);
+        let shutdown = self.shutdown.clone();
+        let busy = self.talk.is_busy();
+        let mut waits: Option<Instant> = None;
+        let ended = |why: &str| Err(Error::Invalid(why.to_owned()));
+        let taken = loop {
+            tokio::select! {
+                taken = &mut taking => break taken,
+                () = shutdown.cancelled() => break ended("the runner was told to stop"),
+                () = sleep(POLL) => {}
+            }
+            self.read()?;
+            if self.talk.closing().is_some() {
+                break ended("the conversation was closed");
+            }
+            // Nothing works any more, so this is what they wanted.
+            self.finish_stops()?;
+            let is_waiting =
+                self.talk.next_message().is_some() || self.talk.next_branch().is_some();
+            if is_waiting && waits.is_none() {
+                waits = Some(Instant::now());
+                pace.shorten(reading(BEFORE.saturating_sub(self.waited)));
+            }
+        };
+        if let Some(since) = waits {
+            self.waited += since.elapsed();
+        }
+        let (turn, moment) = (self.talk.turn(), Moment::After);
+        self.kept(taken, vec![TreeMoment { turn, moment }], busy)
     }
 
     /// Leaves the private copy as a branch in the person's repository.
@@ -563,6 +682,7 @@ impl<'a> Runner<'a> {
         let (open, busy) = (self.talk.has_open_turn(), self.talk.is_busy());
         let said = self.talk.lines();
         self.read()?;
+        let ending = self.talk.closing().is_some() || self.shutdown.is_cancelled();
         match end {
             End::Done(Why::Idle | Why::Closed) => {}
             End::Done(Why::Stop) => {
@@ -594,6 +714,11 @@ impl<'a> Runner<'a> {
                 }
                 // An engine that worked and ended between two turns is just started again.
             }
+        }
+        // A turn that was cut short, also by "Stop", has no tree of its end yet. Nothing that
+        // was sent before this engine gets one now, because much may have happened since.
+        if !ending && self.talk.turn() > turn && self.talk.lacks_tree {
+            self.take_after().await?;
         }
         Ok(())
     }
@@ -832,6 +957,16 @@ impl<'a> Runner<'a> {
         let mut seen = live.sign();
         let mut ask_at = Instant::now();
         let mut used = Instant::now();
+        // The tree that is being taken, what it is for, and whether something worked meanwhile.
+        let mut keeping: Pending<'_, Result<Taken>> = None;
+        let mut pace = Pace::new(Duration::ZERO);
+        let mut wanted: Vec<TreeMoment> = Vec::new();
+        let mut worked = false;
+        // The turn about to begin that has its tree, or goes without one.
+        let mut ready = None;
+        // Until when the next message waits for it.
+        let mut waits: Option<Instant> = None;
+        let (mut ended, mut was_busy) = (false, self.talk.is_busy());
         loop {
             self.read().map_err(internal)?;
             // Only when nothing works, so there is nothing to end but the engine.
@@ -880,16 +1015,65 @@ impl<'a> Runner<'a> {
                 self.make_branch().await.map_err(internal)?;
                 used = Instant::now();
             }
+            // What worked is over, so this is what it left.
+            let busy = turn.is_some() || self.talk.is_busy();
+            if std::mem::take(&mut ended) || (was_busy && !busy) {
+                wanted.retain(|one| one.moment == Moment::Before);
+                let (turn, moment) = (self.talk.turn(), Moment::After);
+                let (taking, its_pace) = self.taking(AFTER);
+                if let Some(until) = waits.filter(|_| !wanted.is_empty()) {
+                    its_pace.shorten(reading(until.saturating_duration_since(Instant::now())));
+                }
+                wanted.push(TreeMoment { turn, moment });
+                (keeping, pace, worked) = (Some(taking), its_pace, false);
+                ready = None;
+            }
+            was_busy = busy;
+            worked |= busy;
+            // A tree for a message that is no longer about to go out is out of date.
+            if self.talk.next_message().is_none() {
+                ready = None;
+            }
             let can_send = turn.is_none() && !self.talk.goes_on();
-            if can_send && self.talk.next_message().is_some() && ask_at <= Instant::now() {
+            let due = can_send && self.talk.next_message().is_some() && ask_at <= Instant::now();
+            let next = self.talk.turn() + 1;
+            if due && ready != Some(next) {
+                let before = TreeMoment {
+                    turn: next,
+                    moment: Moment::Before,
+                };
+                if !wanted.contains(&before) {
+                    wanted.push(before);
+                    let left = BEFORE.saturating_sub(self.waited);
+                    if keeping.is_some() {
+                        pace.shorten(reading(left));
+                    } else {
+                        let (taking, its_pace) = self.taking(reading(left));
+                        (keeping, pace, worked) = (Some(taking), its_pace, busy);
+                    }
+                    waits = Some(Instant::now() + left);
+                } else if waits.is_some_and(|until| until <= Instant::now()) {
+                    keeping = None;
+                    let slow = format!("it took more than {} seconds", BEFORE.as_secs());
+                    let slow = Err(Error::Invalid(slow));
+                    self.kept(slow, std::mem::take(&mut wanted), worked)
+                        .map_err(internal)?;
+                    ready = Some(next);
+                }
+            } else if due {
                 used = Instant::now();
                 match self.send_next(session, live).await? {
-                    Next::Sent(Prompt { text, typed }) => {
-                        turn = Some(Box::pin(async move { session.prompt(&text, typed).await }));
+                    Next::Sent(Prompt { text, typed }, pictures) => {
+                        turn = Some(Box::pin(async move {
+                            session.prompt(&text, typed, &pictures).await
+                        }));
                         rest = None;
+                        self.waited = Duration::ZERO;
                     }
                     Next::Nothing => {}
                     Next::MainWorks => {
+                        // What it does until the message goes out isn't part of that turn.
+                        ready = None;
                         ask_at = Instant::now() + ASK;
                         if rest.is_none() {
                             let unasked = !session.can_ask();
@@ -908,6 +1092,7 @@ impl<'a> Runner<'a> {
                     }
                     seen = live.sign();
                     used = Instant::now();
+                    ended = true;
                     let settled = end.as_ref().is_ok_and(|end| end.settled);
                     self.end_turn(end, session, live)?;
                     if stopping.take().is_some() {
@@ -939,6 +1124,11 @@ impl<'a> Runner<'a> {
                     rest = Some(Box::pin(session.settle()));
                 }
                 Some(request) = asked.recv() => self.take(request, &mut open)?,
+                taken = done(&mut keeping) => {
+                    let before = wanted.iter().find(|one| one.moment == Moment::Before);
+                    ready = before.map(|one| one.turn).or(ready);
+                    self.kept(taken, std::mem::take(&mut wanted), worked).map_err(internal)?;
+                }
                 () = sleep(POLL) => {}
             }
             if stopping.is_some_and(|until| until <= Instant::now()) {
@@ -948,6 +1138,7 @@ impl<'a> Runner<'a> {
             if let Some(idle) = self.context.idle
                 && turn.is_none()
                 && rest.is_none()
+                && keeping.is_none()
                 && open.is_empty()
                 && !self.talk.runs_on()
                 && self.talk.next_message().is_none()
@@ -985,11 +1176,13 @@ impl<'a> Runner<'a> {
         self.record(match what {
             Wanted::Permission => {
                 let folder = self.folder();
+                let command = self.talk.about.engine.command.clone();
                 let leads_away = same::leads_away(&params, &folder);
                 Event::PermissionWaiting {
                     id,
                     leads_away,
                     wide: Wide::of(&params, &folder).filter(|_| !leads_away),
+                    shows: Some(Shows::of(&params, &folder, by_command(&command))),
                     request: params,
                 }
             }
@@ -1106,16 +1299,48 @@ impl<'a> Runner<'a> {
         self.read().map_err(internal)?;
         let next = self.talk.next_message();
         let next = next.filter(|_| self.talk.open_stops().next().is_none() && !self.talk.goes_on());
-        let Some(What::Message { text, along }) = next.map(|said| said.what.clone()) else {
+        let Some(What::Message {
+            text,
+            along,
+            pictures,
+        }) = next.map(|said| said.what.clone())
+        else {
             return Ok(Next::Nothing);
         };
         let message = next.map(|said| said.id.clone()).unwrap_or_default();
+        let pictures = match self.load_pictures(session, &pictures) {
+            Ok(pictures) => pictures,
+            // Without them it would be another message, so it waits for the person.
+            Err(why) => {
+                let lines = self.talk.lines();
+                self.hold(&why, lines).map_err(internal)?;
+                return Ok(Next::Nothing);
+            }
+        };
         let turn = self.talk.turn() + 1;
         let mark = said::mark().map_err(internal)?;
         let prompt = prompt(&message, &text, &along, &mark);
         self.record(Event::MessageSending { message, turn })
             .map_err(internal)?;
-        Ok(Next::Sent(prompt))
+        Ok(Next::Sent(prompt, pictures))
+    }
+
+    /// The bytes of the pictures of a message, or why it can't be sent with them.
+    fn load_pictures(
+        &self,
+        session: &Session<'_>,
+        pictures: &[Picture],
+    ) -> std::result::Result<Vec<WithBytes>, String> {
+        if pictures.is_empty() {
+            return Ok(Vec::new());
+        }
+        session.takes_pictures().map_err(str::to_owned)?;
+        let folder = self.dir.join(PICTURES);
+        let load = |picture: &Picture| {
+            let found = get_picture(&folder, &picture.id).map_err(|error| error.to_string())?;
+            found.ok_or_else(|| format!("the picture {} of your message is gone", picture.id))
+        };
+        pictures.iter().map(load).collect()
     }
 
     fn end_turn(
@@ -1135,11 +1360,13 @@ impl<'a> Runner<'a> {
             Err(error) if session.is_closed() || acp::is_incoming_transport_closed(&error) => {
                 return Err(error);
             }
-            Err(error) => (
-                "error".to_owned(),
-                Some(engine::report(&self.recorder, &error)),
-                None,
-            ),
+            Err(error) => {
+                let mut words = engine::report(&self.recorder, &error);
+                if self.talk.a_picture_may_be_why() && !has_another_reason(&error) {
+                    say_of_the_picture(&mut words);
+                }
+                ("error".to_owned(), Some(words), None)
+            }
         };
         self.record(Event::TurnEnded {
             stop_reason,
@@ -1153,10 +1380,37 @@ impl<'a> Runner<'a> {
     }
 }
 
+/// ACP's code for a sign-in that is missing or no longer works.
+const AUTH_REQUIRED: i32 = -32000;
+
+/// Whether the engine says in the fields of its error that a sign-in or a limit is why, so that no
+/// picture is. Its words are never read for this. Flab's adapter for Claude Code sends words only.
+fn has_another_reason(error: &acp::Error) -> bool {
+    let data = error.data.as_ref();
+    let field = |name: &str| data.and_then(|data| data.get(name));
+    let name = field("errorName").and_then(|name| name.as_str());
+    i32::from(error.code) == AUTH_REQUIRED
+        || field("status").and_then(|status| status.as_u64()) == Some(429)
+        || field("retryAfterMs").is_some()
+        || name.is_some_and(|name| name == "provider.quota" || name.ends_with("-limit"))
+}
+
+/// Adds to the engine's words what a person can do if a picture is why the turn failed. Flab can't
+/// know whether it is.
+fn say_of_the_picture(words: &mut String) {
+    if !words.ends_with(['.', '!', '?']) {
+        words.push('.');
+    }
+    words.push_str(
+        " A picture in this conversation may be the reason: it's sent again with each message, and \
+         a new conversation goes on without it.",
+    );
+}
+
 /// What came of the look for something to send.
 enum Next {
-    /// This text has to go out now.
-    Sent(Prompt),
+    /// This text has to go out now, with these pictures.
+    Sent(Prompt, Vec<WithBytes>),
     Nothing,
     /// It has to wait for the main agent.
     MainWorks,
@@ -1202,6 +1456,7 @@ mod tests {
             place: Place::Empty,
             automation: None,
             makes: None,
+            asked: None,
             engine: said::Engine {
                 name: "x".into(),
                 command: vec!["x".into()],
@@ -1227,6 +1482,7 @@ mod tests {
         let message = What::Message {
             text: "Just in time".into(),
             along: Vec::new(),
+            pictures: Vec::new(),
         };
         say(&dir, &Asker::command(), None, vec![message]).unwrap();
         // So nobody else starts a runner.

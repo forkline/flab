@@ -1,6 +1,6 @@
 # 0055. A conversation works in a private copy unless you choose your own folder, and a yes there counts for what the engine itself would remember
 
-**Accepted** on 24 December 2026. **Accepted** on 28 December 2026, and not built: [Only Flab](#only-flab). **Changed** on 29 December 2026: [what "Allow here" is for](#what-allow-here-is-for).
+**Accepted** on 24 December 2026. **Accepted** on 28 December 2026, and not built: [Only Flab](#only-flab). **Changed** on 29 December 2026: [what "Allow here" is for](#what-allow-here-is-for). **Changed** on 31 December 2026: [how it reads](#what-you-see-before-you-answer).
 
 ## Context
 
@@ -42,7 +42,7 @@ The place is always on the screen, in a quiet line below the field, and "In your
 
 So that you can ask an agent to write a factory, a product's checks or an automation, a conversation without a product can work in your Flab repository itself. It is "my folder" for that one folder, and everything that holds there holds here: who may start it, what you see before and in it, that two can work there and say so, resuming, listing and removing, which takes nothing of the folder.
 
-- **Flab names the folder, never a request.** It is the one in the settings. A request with a path is refused. Without a Flab repository, or if its folder is gone, nothing starts, and the form leads to "Setup".
+- **Flab names the folder, never a request.** It is the one in the settings. A request with a path is refused. It can only say which folder the person saw, and that one is [just compared](#what-you-chose-stays-chosen). Without a Flab repository, or if its folder is gone, nothing starts, and the form leads to "Setup".
 - **It isn't a copy,** because a product is read as it is now, without a commit, and a tool or a factory draft is shown from the folder. What you would change in a copy, Flab wouldn't see.
 - **The formats come from Flab.** The agent there has one more operation, `definition_guide`, with the format of a factory, of a product's checks and of an automation, good practice and examples that pass `flab check` ([0031](0031-operations-for-agents.md#the-formats-of-definitions)). No other conversation has it.
 - **Flab's words are a start, not an order.** "Make a factory with an agent" on the Factories page and three commands put a prompt into the field, which you read and send ([0102](0102-first-start-without-a-tour.md#decision)). It asks once, makes one small thing, runs `flab check`, and commits, installs and pushes nothing.
@@ -71,13 +71,32 @@ Flab makes no copy, no commit and no branch, and can't take anything back. It no
 
 Two conversations in "my folder" are allowed. Where you choose the place, and in "About this conversation", stands which other one works there. Flab can't keep them apart, just as it can't keep an engine apart from your editor.
 
+### What you chose stays chosen
+
+What you choose is for the product that it was chosen for, also before Flab has looked there. A file that you ticked is one of that repository, and never the one of the same name in another.
+
+If nobody answers for a first message, the page sends it again by itself only while everything that it was chosen with is what it was: the place with its repository, folder, commit and files, the engine, the model and the mode. Otherwise it says what changed, keeps the message, and waits until you press "Send", which sends it with what the page shows then. If you change the words, the cards or the pictures after that, it is another message, which can begin a second conversation. The page says so, and tells you to look above first.
+
+The page also sends the folder that it shows. The core never works there because of that: the folder is always the one that your settings name. If that is another one than the page showed, the core says both and begins nothing, and the page looks again.
+
+It keeps its key, also after the page was opened again, so the core knows a message that had arrived. The core keeps what each conversation was asked for with: the place with its repository, folder, commit and files, the engine, the model, the mode and the workspace, as they came. It compares that, and not what became of it, because a default or the checkout can have moved on since.
+
+| The same key comes with | What the core does |
+| --- | --- |
+| The same message, with its cards and [pictures](0061-a-conversation.md#pictures-in-a-message), and the same choices | Goes on with the conversation that is there. It starts its runner if none works on it, but not while a message is held. |
+| Anything else, or the conversation is from a version of Flab that didn't keep this | Starts nothing and makes nothing. It answers with the id of the conversation that is there. |
+
+On the second answer, the page says in which conversation the message had arrived and where that one works, and offers to open it. It opens nothing by itself, and the words stay in the field. Who presses "Send" after that wants a new conversation, so it begins one with what is chosen then.
+
+"Send" waits for half a second when the choices or the files that would go along have changed, so nothing goes along that appeared only as you pressed.
+
 ### When there is no copy
 
 | Case | What Flab does |
 | --- | --- |
 | The product isn't a Git repository, or has no commit yet | Says why, and offers "my folder" or an empty one |
 | Its `.git` belongs to another folder, or the settings there name another one | Says why, and takes no other repository in its place ([0008](0008-one-runner-per-run.md#the-settings-of-a-folder-start-nothing)) |
-| The product has several repositories | You choose one. The first is the default. |
+| The product has several repositories | You choose one. The first is the default. Yours stays chosen as long as the product has it. If it hasn't any more, the page says so, and you choose again where it works. If Flab can't look at yours, the others stay there to choose from. |
 | Making the copy fails, for example in a partial clone | Shows what Git said. Your message stays in the field. |
 | A large repository | Works. 50,000 files with 440 MB took 3.5 s, and as much space for each conversation ([experiment 25](../experiments/0025-what-a-conversation-needs.md)). The screen says that it's copying. |
 
@@ -132,7 +151,11 @@ It is also only "exactly this" if the request names a folder that isn't known to
 All of it: the whole command or path, with hidden characters made visible, and the change to the file. The words of the engine are marked as such.
 
 - No line is cut, however long, and every line of a change is there, wrapped.
-- A part of the input is left out only if its text is in the lines that are drawn. Everything else that the engine sends is shown: input that is one text or a list, a change without a path, texts and links that come with the request.
+- **A path stands there once, from the folder of the conversation on.** Only a file that surely is in there is named so. One that is outside, or that a link or `..` leads out, keeps its whole path, and the card says that it's outside and where it leads. If nobody can tell, such as for `~` or a link to nothing, it says that, also for the folder of a command. A name that could pass for another place gets `./` before it. Every file that a request names is there, also a folder and a file in it, or a link and what it leads to.
+- **What the settings of a tool mean is said in words,** such as "Every place in the file with this text changes, and not only one." Names that only the engine uses aren't there. A setting that changes nothing isn't mentioned. What a number means, such as the unit of a time limit, is said by the engine's own description in the runner. For an engine that Flab doesn't know, the number stands there as it came.
+- **What Flab doesn't know is in sight,** under "With", with its name and its value as the engine sent them. Nothing is behind a press: nobody could tell from the outside whether it matters. A request to read or change a file by its whole path doesn't depend on the engine's folder (`cwd`), so the card leaves that out. Any other request can work in it, so there it stands.
+- **The numbers of the lines are those of the file.** For that, the change has the whole file before and after, and each place that differs is drawn with three lines around it. A change that is only a part of a file has no numbers, and the card says that Flab doesn't know where it is. "No line break at the end" is there only if the last line is on the card and has none.
+- **It takes at most half of the window,** and the rest scrolls. For as long as there is more, the text fades out above the answers.
 - What can't be drawn, such as a picture, a sound or binary data, takes the "Allow" answers away, and the question says why. "No" stays.
 - "Allow" counts only once all that is asked has gone through view, from its start to its end, in the card as it is laid out now. After any change of its size, its text or the room around it, such as with a phone's keyboard, this begins at the start again, and a text that changed is shown from there. Until then the buttons are pale, and one line says "Scroll to its end to allow it", or "Scroll back to what you passed to allow it" to somebody who is below what wasn't in view, such as after `Tab`.
 - "Allow … here" also waits for its rule, which is beside the answers, in the same way.
@@ -140,6 +163,10 @@ All of it: the whole command or path, with hidden characters made visible, and t
 - That line lies over the text and takes no room, so the answers have the same height with and without it. A command that fits says nothing of this ([experiment 0107](../experiments/0107-the-line-that-kept-its-place.md), [experiment 0137](../experiments/0137-answers-that-keep-their-height.md)).
 - **The same rule holds for the other questions about commands,** the one of a [tool's command](0016-named-commands.md#the-question-belongs-to-flab), the one of a connection, whose script is there in full, and the plan of "Keep it": what they are a yes to is there in full, and the yes waits for its end.
 - The answers stay in sight while the text goes by, with "No" first. One question is shown at a time, each from its start. Where they are drawn is in [the architecture](../architecture.md#conversations).
+
+**What is shown and what is decided are two things.** The runner looks where the files are once, as the request comes, and writes it down beside the request (`shows`). The request stays as the engine sent it, and what a yes counts for goes by that alone, with whole paths. A record from before has no `shows`: its paths are shown whole, and no setting is said in words. The rules are in the runner and in the adapters, so the page needs none for one engine ([experiment 132](../experiments/0132-an-approval-that-was-hard-to-read.md)).
+
+**Known limit:** in a window that is both narrower than 760 px and lower than 480 px, such as a phone with its keyboard open, the question can take more than half. Half would be less than the answers and the first lines of a command.
 
 **Known limit:** somebody who jumps to the end, for example with `End` or the browser's search, has not read the middle. The same is true of anybody who scrolls fast, and of a scroll by a script or a screen reader: Flab takes what goes by as read. The card checks the height that is in view, and not the width. While somebody has zoomed in on the page with two fingers, the sides of a line can be out of view, and they move sideways themselves. If the width had to be in view too, somebody who stays zoomed in might never get to "Allow".
 
@@ -201,7 +228,7 @@ All of it: the whole command or path, with hidden characters made visible, and t
 - **What you risk with "Allow here":** a command that you allowed can do something else the next time. `cargo test` and `npm run lint` run what the files say, and the agent can change these files. In the terminal of both engines it is the same. A path inside of a command can also have become a link.
 - Flab looks when the request comes, and the engine acts later. A link that is made in between is followed.
 - If a folder above your home is itself a link, files outside the conversation's folder are asked for every time.
-- "Allow once" for a path that is a link doesn't say where it leads.
+- Where a path leads is said as it was when the request came. The same is true of the file in a change.
 - A command with a pipe, a second command or a redirect asks each time that it differs. Both engines are wider there.
 - An engine that waits keeps its memory, about as much as we measured in [experiment 25](../experiments/0025-what-a-conversation-needs.md).
 

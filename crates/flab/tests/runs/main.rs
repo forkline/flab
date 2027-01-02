@@ -33,6 +33,7 @@ mod notes;
 mod opencode;
 mod page;
 mod panels;
+mod pictures;
 mod product_notes;
 #[path = "../program/mod.rs"]
 mod program;
@@ -47,6 +48,7 @@ mod talk;
 mod talk_tools;
 mod tool_requests;
 mod tools;
+mod turns;
 mod window;
 mod work;
 mod workspace_talk;

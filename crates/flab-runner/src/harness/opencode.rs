@@ -179,6 +179,14 @@ impl Harness for OpenCode {
         Some((SCRIPT, "."))
     }
 
+    fn number(&self, tool: &str, field: &str, value: u64) -> Option<String> {
+        match (tool, field) {
+            ("shell", "timeout") => super::waits(value),
+            ("read", _) => super::reads(field, value),
+            _ => None,
+        }
+    }
+
     fn may_do(&self) -> &'static str {
         "Runs with your user account. Its shell can read and write what you can, also outside the \
          folder of the work. What it asks you first is set in OpenCode’s configuration."

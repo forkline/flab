@@ -130,6 +130,7 @@ export type SettingName =
   | 'tool_maker.model'
   | 'idle_minutes'
   | 'daily_file'
+  | 'editor'
 
 /**
  * The usual model of an engine. Its `usual` is what an older `conversation.model` says for that

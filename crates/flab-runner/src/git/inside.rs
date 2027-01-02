@@ -303,7 +303,7 @@ async fn only_here(run_dir: &Path, folder: &Path, commit: &str) -> Result<bool> 
 }
 
 /// The Git folder of the working copy in `folder`, and the one of its repository.
-fn git_dirs(folder: &Path) -> Option<(PathBuf, PathBuf)> {
+pub(super) fn git_dirs(folder: &Path) -> Option<(PathBuf, PathBuf)> {
     let dot = folder.join(".git");
     let git_dir = if fs::metadata(&dot).ok()?.is_dir() {
         dot

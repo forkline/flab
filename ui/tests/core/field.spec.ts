@@ -279,6 +279,8 @@ test('the choice works with the keyboard, and says what it is', async ({ page, c
   await ask(page)
   await field(page).focus()
   await page.keyboard.press('Tab')
+  await expect(press(page, 'Add a picture')).toBeFocused()
+  await page.keyboard.press('Tab')
   await expect(choice(page)).toBeFocused()
   await expect(choice(page)).toHaveAccessibleName('Engine and model: OpenCode · OpenAI Middle')
   await expect(choice(page)).toHaveAttribute('aria-expanded', 'false')

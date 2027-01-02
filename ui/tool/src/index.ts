@@ -25,6 +25,7 @@ import {
   noInput,
   opensCommands,
   opensNewWork,
+  type PictureData,
   pressed,
   type Request,
   type Settings,
@@ -71,6 +72,7 @@ export * from './made.ts'
 export { madeBy } from './made-by.ts'
 export type * from './model.ts'
 export { sayOperation } from './operations.ts'
+export { setPrinted } from './printed.ts'
 export type { Measure, Query, QueryAnswer, QueryRow } from './query.ts'
 export * from './repository.ts'
 export * from './since.ts'
@@ -127,6 +129,11 @@ export interface View {
     options: { after: string; agent?: string; signal?: AbortSignal },
     show: (parts: EntryPart[]) => void | Promise<void>,
   ): Promise<void>
+  /**
+   * A picture of a message in a conversation, by its `id` there. Only Flab's own tool gets it, and
+   * for any other it fails: a picture can show more than somebody meant to say.
+   */
+  picture(conversation: Ref<'flab/conversation'>, id: string): Promise<Blob>
   /** Everything of one kind, or what belongs to `of`, such as the runs of a product. */
   list<K extends string>(kind: K, of?: Ref): Promise<Listed<K>[]>
   /** Every change of a work item with the values before it, the oldest first. */
@@ -309,6 +316,19 @@ addEventListener('error', ({ error, message }) => {
   else if (!/^(ResizeObserver|Script error)/.test(message)) report(message)
 })
 addEventListener('unhandledrejection', ({ reason }) => report(reason))
+
+// A file that somebody drops here by mistake, such as beside Flab's field, would be opened by the
+// browser in the place of Flab. A field for files of the tool takes them by itself, so it is left
+// alone. Whatever else takes them says so with `preventDefault` before the event gets to the window.
+const isForFiles = (part: EventTarget) =>
+  part instanceof HTMLInputElement && part.type === 'file' && !part.disabled
+for (const type of ['dragover', 'drop'] as const)
+  addEventListener(type, (event) => {
+    if (event.defaultPrevented || !event.dataTransfer?.types.includes('Files')) return
+    if (event.composedPath().some(isForFiles)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'none'
+  })
 
 // WebKit says only "Script error." about what a timer or an event threw here, because this page has
 // no origin. Promises and the module itself keep their file and line. Its vendor is WebKit's own.
@@ -588,6 +608,16 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
           entries: (ref, options) =>
             ask({ type: 'entries', input: name, binding, ref, ...options }),
           follow: (ref, options, show) => follow(name, binding, ref, options, show),
+          async picture(ref, picture) {
+            const read: PictureData = await ask({
+              type: 'picture',
+              input: name,
+              binding,
+              ref,
+              picture,
+            })
+            return new Blob([read.data], { type: read.mime })
+          },
           history: (ref) => ask({ type: 'history', binding, ref }),
           notes: (ref, before) => ask({ type: 'notes', binding, ref, before }),
           list: (kind, of) => ask({ type: 'list', binding, kind, of: of ?? null }),

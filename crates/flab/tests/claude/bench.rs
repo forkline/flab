@@ -79,6 +79,7 @@ impl Chat {
             place: Place::Empty,
             automation: None,
             makes: None,
+            asked: None,
             engine: Engine {
                 name: "claude".into(),
                 command: command.map(str::to_owned).to_vec(),
@@ -106,7 +107,11 @@ impl Chat {
     pub fn say(&self, text: &str) {
         let along = Vec::new();
         let text = text.to_owned();
-        self.say_it(What::Message { text, along });
+        self.say_it(What::Message {
+            text,
+            along,
+            pictures: Vec::new(),
+        });
     }
 
     pub fn choose_mode(&self, mode: &str) {
@@ -133,6 +138,7 @@ impl Chat {
         self.say_it(What::Message {
             text,
             along: vec![card],
+            pictures: Vec::new(),
         });
     }
 

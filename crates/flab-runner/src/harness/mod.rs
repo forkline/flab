@@ -43,9 +43,12 @@ pub const SAY_IF_WORKING: &str = "say_if_working";
 pub const SHOW_AGENTS: &str = "show_agents";
 pub const CHOOSE_MODEL: &str = "choose_model";
 pub const CHOOSE_MODE: &str = "choose_mode";
+/// Take pictures with a message.
+pub const TAKE_PICTURES: &str = "take_pictures";
 
 const CANT_CONTINUE: &str = "this engine can't continue a session";
 const CANT_DELETE: &str = "this engine doesn't offer to delete a session";
+const CANT_SEE: &str = "this engine doesn't say that it takes pictures";
 const NOT_KNOWN: &str = "Flab doesn't know whether this engine can do that";
 const CANNOT: &str = "this engine can't do that";
 
@@ -170,6 +173,12 @@ impl Description {
             }) => Err(reason.as_deref().unwrap_or(CANNOT)),
             _ => Err(NOT_KNOWN),
         }
+    }
+
+    /// Why the engine can't do this, only if it said that it can't.
+    pub fn cannot(&self, operation: &str) -> Option<&str> {
+        let one = self.operations.get(operation)?;
+        (one.state == Can::Cannot).then(|| one.reason.as_deref().unwrap_or(CANNOT))
     }
 
     fn set(&mut self, operation: &str, can: Result<(), &str>) {
@@ -418,6 +427,12 @@ pub(crate) trait Harness: Sync {
         None
     }
 
+    /// What a number in the input of one of its own tools means, as a sentence for whoever has to
+    /// allow the call. Nothing for one whose unit Flab doesn't know, so that it is shown as it came.
+    fn number(&self, _tool: &str, _field: &str, _value: u64) -> Option<String> {
+        None
+    }
+
     /// The program that has to be there for this command to start.
     fn program(&self, command: &[String]) -> Option<String> {
         command.first().cloned()
@@ -516,6 +531,33 @@ fn is_there(program: &str) -> bool {
         .is_some_and(|all| std::env::split_paths(&all).any(|folder| folder.join(path).is_file()))
 }
 
+/// The time limit of a shell, in words. At its end the command goes on, and only the agent stops
+/// waiting. See `docs/experiments/0132-an-approval-that-was-hard-to-read.md`.
+fn waits(milliseconds: u64) -> Option<String> {
+    let (number, unit) = match milliseconds {
+        // An engine can take it for no limit, or for its own.
+        0 => return None,
+        all if all % 60_000 == 0 => (all / 60_000, "minute"),
+        all if all % 1_000 == 0 => (all / 1_000, "second"),
+        all => (all, "millisecond"),
+    };
+    let more = if number == 1 { "" } else { "s" };
+    Some(format!(
+        "The agent waits at most {number} {unit}{more} for it. It can go on after that."
+    ))
+}
+
+/// Which lines of a file a tool reads, in words.
+fn reads(field: &str, value: u64) -> Option<String> {
+    match (field, value) {
+        (_, 0) => None,
+        ("offset", line) => Some(format!("It reads from line {line} on.")),
+        ("limit", 1) => Some("It reads one line.".to_owned()),
+        ("limit", lines) => Some(format!("It reads at most {lines} lines.")),
+        _ => None,
+    }
+}
+
 struct Unknown;
 
 impl Harness for Unknown {}
@@ -533,6 +575,8 @@ pub(crate) fn describe(about: &InitializeResponse) -> (&'static dyn Harness, Des
     description.set(CONTINUE_SESSION, load);
     let delete = capabilities.session_capabilities.delete.is_some();
     description.set(DELETE_SESSION, can(delete, CANT_DELETE));
+    let pictures = capabilities.prompt_capabilities.image;
+    description.set(TAKE_PICTURES, can(pictures, CANT_SEE));
     harness.initialized(about, &mut description);
     (harness, description)
 }
@@ -596,6 +640,11 @@ impl ByCommand<'_> {
     /// See [`Harness::missing`].
     pub fn missing(&self) -> Option<String> {
         self.harness.missing(self.command)
+    }
+
+    /// See [`Harness::number`].
+    pub(crate) fn number(&self, tool: &str, field: &str, value: u64) -> Option<String> {
+        self.harness.number(tool, field, value)
     }
 
     /// See [`Harness::may_do`].

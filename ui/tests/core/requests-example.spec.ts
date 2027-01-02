@@ -262,7 +262,7 @@ test('the example, copied, set up and filled', async ({ page, create }) => {
   const send = async (title: string) => {
     await board.getByRole('button', { name: new RegExp(`^${title}`) }).click()
     await command(page, 'New conversation')
-    await click(page, /^Add /)
+    await click(page, /^Add (?!a picture)/)
     await write(page, 'Look at this.')
     await page.evaluate(() => {
       location.hash = 'requests'

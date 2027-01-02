@@ -75,7 +75,7 @@ const MOST_STEPS: usize = 50;
 const GUIDE: &str = include_str!("draft/workspacer.md");
 
 /// Which workspace a person says that a conversation is about.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct WorkspaceWish {
     /// One that there is: a file, Flab's own, or one that was made in the page.
@@ -86,7 +86,7 @@ pub struct WorkspaceWish {
     pub drop: bool,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct WishNew {
     pub title: Option<String>,

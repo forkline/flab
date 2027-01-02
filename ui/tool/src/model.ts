@@ -1066,6 +1066,17 @@ export interface Card {
   lost?: number
 }
 
+/** A picture that a person sent with a message. `view.picture` gives it to Flab's own tool. */
+export interface Picture {
+  id: string
+  mime: string
+  bytes: number
+  width: number
+  height: number
+  /** Of the file. Whoever made the file chose it. Missing if it had none that can be shown. */
+  name?: string
+}
+
 export interface ConversationDetails {
   /** The work that its agents started at a service, as far as its record has it. */
   started_elsewhere?: { agent: string; server: string; task?: string }[]
@@ -1095,6 +1106,7 @@ export interface ConversationDetails {
     by?: Asker
     text?: string
     along?: Pick<Card, 'about' | 'title'>[]
+    pictures?: Picture[]
   }[]
   /**
    * What an agent asks for. Only the person can answer, in Flab's own part of the page. A tool that
@@ -1245,6 +1257,31 @@ export interface Allows {
   rule: string
 }
 
+/** A file or a folder that a request names. The runner looked where it is when the request came. */
+export interface Named {
+  /** As the engine wrote it. */
+  path: string
+  /** From the folder of the conversation on, and empty for that folder. Only if it surely is there. */
+  short?: string
+  /** It is outside of that folder, or leads out of it. */
+  outside?: boolean
+  /** Where it really is, if that isn't what its text says. */
+  leads_to?: string
+  /** Nobody can say where it leads. */
+  unsure?: boolean
+}
+
+/** What there is to know about a request beside its text, only for showing it. */
+export interface Shows {
+  files?: Named[]
+  /** Where a command runs, if the engine says it. */
+  folder?: Named
+  /** What the settings of the tool mean, as sentences. */
+  notes?: string[]
+  /** The fields of the input that say nothing beyond all this. */
+  said?: string[]
+}
+
 export interface OpenRequest {
   id: string
   at: string
@@ -1258,6 +1295,8 @@ export interface OpenRequest {
   covers?: Covers
   /** What it would cover then. */
   allows?: Allows
+  /** Missing from a runner from before that wrote it down. */
+  shows?: Shows
   /** A form with a field that Flab doesn't know. */
   only_skip?: boolean
 }
@@ -1282,6 +1321,7 @@ export type Entry = {
       by?: Asker
       text: string
       along?: { title: string; about: Ref | null; evidence: Ref<'flab/evidence'> }[]
+      pictures?: Picture[]
       /**
        * Only elsewhere: the service lists no turn of it yet, or nobody knows whether it arrived.
        */

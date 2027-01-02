@@ -10,6 +10,7 @@ use jiff::{Timestamp, Unit};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::pictures::{self, PICTURES, Picture, WithBytes};
 use super::state::Talk;
 use crate::asker::{self, Asker};
 use crate::{Error, Result, at, record};
@@ -38,6 +39,11 @@ pub struct Conversation {
     /// The person began it to make something for Flab. It gives no right to anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub makes: Option<Makes>,
+    /// The choices that it was asked for with, as they came. What became of them is in `place` and
+    /// `engine`. Only the core reads this, to know the same request when it comes again. Missing if
+    /// an older version of Flab began it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<Value>,
 }
 
 /// What a conversation is for, as the person began it. It is shown, and allows nothing.
@@ -87,6 +93,12 @@ pub enum Place {
         commit: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         changed: Vec<String>,
+        /// The top folder of that repository and its Git folder, as they were when the conversation
+        /// began. Without them, Flab keeps no trees of the folder.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        top: Option<PathBuf>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        git: Option<PathBuf>,
         /// It is the person's Flab repository, chosen as such, in a conversation without a product.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         flab: bool,
@@ -146,6 +158,9 @@ pub enum What {
         /// What Flab sends along, word for word.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         along: Vec<Card>,
+        /// Their bytes are in the conversation's folder.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pictures: Vec<Picture>,
     },
     /// A message that waits isn't sent.
     TakeBack {
@@ -406,8 +421,20 @@ pub fn create(dir: &Path, about: &Conversation) -> Result<()> {
 /// Fails without changing anything if it isn't possible any more, such as a second answer to a
 /// request. With a `key` that was used before, it returns what was written then.
 pub fn say(dir: &Path, by: &Asker, key: Option<&str>, all: Vec<What>) -> Result<Vec<Said>> {
+    say_with_pictures(dir, by, key, all, &[])
+}
+
+/// The same for messages with pictures: their bytes are kept in the conversation's folder before
+/// the lines are written, and only if they are.
+pub fn say_with_pictures(
+    dir: &Path,
+    by: &Asker,
+    key: Option<&str>,
+    all: Vec<What>,
+    pictures: &[WithBytes],
+) -> Result<Vec<Said>> {
     let pen = Pen::take(dir)?;
-    write(pen, dir, by, key, all)
+    write(pen, dir, by, key, all, pictures)
 }
 
 /// Writes it only if nobody has said anything since `said.jsonl` had this many bytes. Nothing if
@@ -417,7 +444,8 @@ pub fn say_unchanged(dir: &Path, by: &Asker, length: u64, what: What) -> Result<
     if pen.file.metadata().map_err(at(&pen.path))?.len() != length {
         return Ok(None);
     }
-    Ok(write(pen, dir, by, None, vec![what])?.into_iter().next())
+    let written = write(pen, dir, by, None, vec![what], &[])?;
+    Ok(written.into_iter().next())
 }
 
 fn write(
@@ -426,6 +454,7 @@ fn write(
     by: &Asker,
     key: Option<&str>,
     all: Vec<What>,
+    pictures: &[WithBytes],
 ) -> Result<Vec<Said>> {
     // Nothing can come in between, because the runner takes the pen too before it acts on this.
     let (mut talk, alive) = Talk::look(dir)?;
@@ -453,6 +482,10 @@ fn write(
         // The next one has to be possible after this one.
         talk.add_said(said.clone());
         lines.push(said);
+    }
+    // A line never names a picture that isn't there.
+    for picture in pictures {
+        pictures::put(&dir.join(PICTURES), picture)?;
     }
     pen.write(&lines)?;
     Ok(lines)
@@ -667,7 +700,7 @@ mod tests {
         });
         let said: Said = serde_json::from_value(line.clone()).unwrap();
         assert_eq!(serde_json::to_value(&said).unwrap(), line);
-        let What::Message { text, along } = &said.what else {
+        let What::Message { text, along, .. } = &said.what else {
             panic!("{said:?}");
         };
         let alone = prompt("m1", text, &[], "mark");

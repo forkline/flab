@@ -155,9 +155,12 @@ pub async fn talk(core: &Core, args: Talk) -> anyhow::Result<()> {
         bail!("what do you want to say? flab talk {first} \"<your message>\"");
     }
     let place = if args.in_flab_repository {
-        Some(NewPlace::Flab {})
+        Some(NewPlace::Flab { seen: None })
     } else if args.in_my_folder {
-        Some(NewPlace::Folder { repository: None })
+        Some(NewPlace::Folder {
+            repository: None,
+            seen: None,
+        })
     } else if args.take.is_empty() {
         None
     } else {
@@ -166,6 +169,7 @@ pub async fn talk(core: &Core, args: Talk) -> anyhow::Result<()> {
             commit: None,
             taken: args.take.clone(),
             included: None,
+            seen: None,
         })
     };
     let about = match &args.product {
