@@ -102,8 +102,8 @@ fn script(harness: &Harness) -> [Reply; 4] {
     [shell(first), text("Made."), shell(second), text("Changed.")]
 }
 
-/// The files and the history are as before the second message.
-fn is_before_the_second(chat: &Chat) -> Result<(), String> {
+/// The files and the history are as before the second message. `when` says which look this is.
+fn is_before_the_second(chat: &Chat, when: &str) -> Result<(), String> {
     let files = [
         "shared.txt",
         "one.txt",
@@ -120,7 +120,7 @@ fn is_before_the_second(chat: &Chat) -> Result<(), String> {
         None,
         None,
     ];
-    require(found == wanted, format!("the files are {found:?}"))
+    require(found == wanted, format!("{when}, the files are {found:?}"))
 }
 
 pub fn go_back(harness: &Harness, can: Result<(), &str>) -> Result<(), String> {
@@ -146,7 +146,7 @@ pub fn go_back(harness: &Harness, can: Result<(), &str>) -> Result<(), String> {
         before: before.clone(),
     })?;
     let left = gone(&chat, &mut runner, 1)?;
-    is_before_the_second(&chat)?;
+    is_before_the_second(&chat, "after going back")?;
     require(left == [".env", "large.bin"], format!("it left {left:?}"))?;
     let kept = [".env", "large.bin", "output.log"];
     require(
@@ -176,13 +176,13 @@ pub fn go_back(harness: &Harness, can: Result<(), &str>) -> Result<(), String> {
     chat.say(What::Back { before })?;
     runner = chat.runner()?;
     gone(&chat, &mut runner, 3)?;
-    is_before_the_second(&chat)?;
+    is_before_the_second(&chat, "after going back again")?;
     // A stop before the end was noted: another runner does the rest.
     chat.forget_from_last("back.done")?;
     write(&chat, "one.txt", b"mine\n")?;
     runner = chat.runner()?;
     gone(&chat, &mut runner, 3)?;
-    is_before_the_second(&chat)?;
+    is_before_the_second(&chat, "after going back was finished later")?;
 
     // Somebody writes a file before going back has ended: it stays, also when that is undone.
     chat.forget_from_last("back.done")?;
@@ -373,5 +373,5 @@ pub fn go_aside(harness: &Harness, can: Result<(), &str>) -> Result<(), String> 
             && history.contains("MARK-EARLIER"),
         format!("the model of the second one got {history}"),
     )?;
-    is_before_the_second(&chat)
+    is_before_the_second(&chat, "in the one that went on aside")
 }

@@ -6,10 +6,10 @@ use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use flab_runner::talk::{self, Changes, Long, Place};
+use flab_runner::talk::{self, Changes, Long, Place, What};
 use serde_json::json;
 
 use crate::agents::status;
@@ -965,5 +965,97 @@ fn a_private_copy_keeps_and_shows_no_private_file_either() {
         );
         assert!(changes.files[0].not_shown && changes.files[2].not_shown);
         assert!(!patch(&chat, &changes).contains("SECRET"));
+    }
+}
+
+/// Starts a runner whose Git waits with the next tree for as long as `held` is there, once `hold`
+/// was: after it read the files, and before it writes the tree down.
+fn held_runner(chat: &Chat) -> Child {
+    let tools = chat.bench.path("tools");
+    fs::create_dir_all(&tools).unwrap();
+    let path = std::env::var_os("PATH").unwrap();
+    let mut all = std::env::split_paths(&path).map(|folder| folder.join("git"));
+    let git = all.find(|git| git.is_file()).unwrap();
+    let script = format!(
+        "#!/bin/sh\ncase \" $* \" in *\" write-tree \"*)\n  if mv '{hold}' '{held}' 2>/dev/null; \
+         then\n    while [ -e '{held}' ]; do sleep 0.02; done\n  fi;;\nesac\nexec '{git}' \"$@\"\n",
+        hold = chat.bench.path("hold").display(),
+        held = chat.bench.path("held").display(),
+        git = git.display(),
+    );
+    fs::write(tools.join("git"), script).unwrap();
+    fs::set_permissions(tools.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+    let path = [tools].into_iter().chain(std::env::split_paths(&path));
+    let mut command = chat.bench.command(env!("CARGO_BIN_EXE_flab-runner"));
+    command.arg("talk").arg(chat.dir()).args(["--idle", "0.1"]);
+    command.env("PATH", std::env::join_paths(path).unwrap());
+    command.stdout(Stdio::piped()).spawn().unwrap()
+}
+
+/// What `shared.txt` was in the latest tree that was kept for just before a turn.
+fn shared_before(chat: &Chat, turn: u32) -> String {
+    let moment = json!({"turn": turn, "moment": "before"});
+    let kept = chat.bench.events_of("tree.kept");
+    let mut before = kept.iter().rev().filter(|one| {
+        let moments = one["moments"].as_array().unwrap();
+        moments.contains(&moment)
+    });
+    let tree = before.next().unwrap()["tree"].as_str().unwrap();
+    let shown = Command::new("git")
+        .arg("--git-dir")
+        .arg(chat.dir().join("trees.git"))
+        .args(["cat-file", "-p", &format!("{tree}:shared.txt")])
+        .output()
+        .unwrap();
+    String::from_utf8(shown.stdout).unwrap()
+}
+
+#[test]
+fn what_a_person_writes_before_a_message_is_in_the_tree_before_it() {
+    // While the tree of the end of a turn is being taken, and while the one for a message is,
+    // which is then taken back.
+    for taken_back in [false, true] {
+        let first = "printf 'agent\\n' > shared.txt";
+        let second = "echo again >> shared.txt";
+        let bench = Bench::new();
+        // In the first case the agent arms it, so the tree of the end of its turn waits.
+        let arm = match taken_back {
+            true => first.to_owned(),
+            false => format!("{first}; touch '{}'", bench.path("hold").display()),
+        };
+        let script = json!([[{"run": arm}], [{"run": second}]]);
+        let chat = chat(bench, Place::Empty, &script);
+        let (hold, held) = (chat.bench.path("hold"), chat.bench.path("held"));
+        let shared = chat.dir().join("files/shared.txt");
+        chat.say("First");
+        let runner = if taken_back {
+            report(chat.runner("0.1"));
+            // Something new, so that the tree for the message has to be written.
+            fs::write(chat.dir().join("files/other.txt"), "new\n").unwrap();
+            fs::write(&hold, "").unwrap();
+            let message = chat.say("Never sent");
+            let runner = held_runner(&chat);
+            wait_until("the held tree", || held.exists());
+            chat.try_say(What::TakeBack { message }).unwrap();
+            runner
+        } else {
+            let runner = held_runner(&chat);
+            wait_until("the held tree", || held.exists());
+            runner
+        };
+        fs::write(&shared, "agent\nperson\n").unwrap();
+        chat.say("Second");
+        // The runner has seen the message once it has seen this, which was written after it.
+        chat.stop();
+        chat.wait_for_event("stopped", 1);
+        fs::remove_file(&held).unwrap();
+        let report = report(runner);
+        assert_eq!(report["state"], "ready", "{report:#}");
+
+        assert_eq!(shared_before(&chat, 2), "agent\nperson\n", "{taken_back}");
+        let second = changes(&chat, Some(2));
+        let shown = patch(&chat, &second);
+        assert!(!shown.contains("+person"), "{taken_back}: {shown}");
+        assert!(shown.contains("+again"), "{taken_back}: {shown}");
     }
 }

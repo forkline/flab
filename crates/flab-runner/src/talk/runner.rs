@@ -1542,10 +1542,12 @@ impl<'a> Runner<'a> {
         let mut pace = Pace::new(Duration::ZERO);
         let mut wanted: Vec<TreeMoment> = Vec::new();
         let mut worked = false;
-        // The turn about to begin that has its tree, or goes without one.
-        let mut ready = None;
-        // Until when the next message waits for it.
-        let mut waits: Option<Instant> = None;
+        // The message that waited when that tree was begun.
+        let mut sees: Option<String> = None;
+        // The turn about to begin that has its tree, or goes without one, and for which message.
+        let mut ready: Option<(u32, String)> = None;
+        // The message that waits for its tree, and until when.
+        let mut waits: Option<(String, Instant)> = None;
         let (mut ended, mut was_busy) = (false, self.talk.is_busy());
         loop {
             self.read().map_err(internal)?;
@@ -1626,46 +1628,70 @@ impl<'a> Runner<'a> {
                 wanted.retain(|one| one.moment == Moment::Before);
                 let (turn, moment) = (self.talk.turn(), Moment::After);
                 let (taking, its_pace) = self.taking(AFTER);
-                if let Some(until) = waits.filter(|_| !wanted.is_empty()) {
+                if let Some((_, until)) = waits.as_ref().filter(|_| !wanted.is_empty()) {
                     its_pace.shorten(reading(until.saturating_duration_since(Instant::now())));
                 }
                 wanted.push(TreeMoment { turn, moment });
+                sees = self.talk.next_message().map(|said| said.id.clone());
                 (keeping, pace, worked) = (Some(taking), its_pace, false);
                 ready = None;
             }
             was_busy = busy;
             worked |= busy;
+            let waiting = self.talk.next_message().map(|said| said.id.clone());
+            // What a person wrote before a message is in a tree only if that was begun when the
+            // message was there. No other one is the tree from before it.
+            if sees != waiting {
+                wanted.retain(|one| one.moment == Moment::After);
+            }
             // A tree for a message that is no longer about to go out is out of date.
-            if self.talk.next_message().is_none() {
+            if waiting.is_none() {
                 ready = None;
             }
             // One that the turn didn't take goes before those that were written after it.
             let can_send = turn.is_none() && adding.is_none() && !self.talk.goes_on();
-            let due = can_send && self.talk.next_message().is_some() && ask_at <= Instant::now();
+            let due = can_send && waiting.is_some() && ask_at <= Instant::now();
             let next = self.talk.turn() + 1;
-            if due && ready != Some(next) {
+            let for_it = waiting.clone().map(|message| (next, message));
+            if due && ready != for_it {
                 let before = TreeMoment {
                     turn: next,
                     moment: Moment::Before,
                 };
-                if !wanted.contains(&before) {
-                    wanted.push(before);
-                    let left = BEFORE.saturating_sub(self.waited);
-                    if keeping.is_some() {
-                        pace.shorten(reading(left));
-                    } else {
-                        let (taking, its_pace) = self.taking(reading(left));
-                        (keeping, pace, worked) = (Some(taking), its_pace, busy);
+                let until = match &waits {
+                    Some((message, until)) if Some(message) == waiting.as_ref() => *until,
+                    _ => {
+                        let left = BEFORE.saturating_sub(self.waited);
+                        // One that goes on already gets as long.
+                        if keeping.is_some() {
+                            pace.shorten(reading(left));
+                        }
+                        let until = Instant::now() + left;
+                        waits = waiting.clone().map(|message| (message, until));
+                        until
                     }
-                    waits = Some(Instant::now() + left);
-                } else if waits.is_some_and(|until| until <= Instant::now()) {
+                };
+                let left = until.saturating_duration_since(Instant::now());
+                if left.is_zero() {
                     keeping = None;
+                    if !wanted.contains(&before) {
+                        wanted.push(before);
+                    }
                     let slow = format!("it took more than {} seconds", BEFORE.as_secs());
                     let slow = Err(Error::Invalid(slow));
                     self.kept(slow, std::mem::take(&mut wanted), worked)
                         .map_err(internal)?;
-                    ready = Some(next);
+                    ready = for_it;
+                } else if keeping.is_none() {
+                    let (taking, its_pace) = self.taking(reading(left));
+                    (keeping, pace, worked) = (Some(taking), its_pace, busy);
+                    sees.clone_from(&waiting);
+                    wanted.push(before);
+                } else if sees == waiting && !wanted.contains(&before) {
+                    wanted.push(before);
                 }
+                // Else an older one goes on. It is kept for what it was begun for, and then one
+                // for this message is begun.
             } else if due {
                 used = Instant::now();
                 match self.send_next(session, live).await? {
@@ -1679,7 +1705,7 @@ impl<'a> Runner<'a> {
                     Next::Nothing => {}
                     Next::MainWorks => {
                         // What it does until the message goes out isn't part of that turn.
-                        ready = None;
+                        (ready, waits) = (None, None);
                         ask_at = Instant::now() + ASK;
                         if rest.is_none() {
                             let unasked = !session.can_ask();
@@ -1743,7 +1769,9 @@ impl<'a> Runner<'a> {
                 (at, came) = answered(&mut stops) => self.agent_answered(&mut stops, at, came)?,
                 taken = done(&mut keeping) => {
                     let before = wanted.iter().find(|one| one.moment == Moment::Before);
-                    ready = before.map(|one| one.turn).or(ready);
+                    if let Some(before) = before {
+                        ready = sees.clone().map(|message| (before.turn, message));
+                    }
                     self.kept(taken, std::mem::take(&mut wanted), worked).map_err(internal)?;
                 }
                 () = sleep(POLL) => {}
