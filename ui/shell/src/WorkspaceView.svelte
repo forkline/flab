@@ -828,6 +828,7 @@ $effect(() => {
               api={services.api}
               {flows}
               onSettled={() => settle(slot.id)}
+              onGreedy={() => (slot.returns = false)}
               onClose={() => close(slot)}
             />
           {/key}
