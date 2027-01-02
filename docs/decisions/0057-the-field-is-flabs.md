@@ -151,9 +151,9 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 
 ### Staying, or one after the other
 
-**That it comes, after [making by talking](../plans/live-making.md#decided), was decided on 28 December 2026. How it works is proposed. Not built.** A conversation can be looked at in two ways, and there is one kind of it ([0019](0019-today.md#the-queue-one-after-the-other)). The strip is the same in both. What differs is what "Send" does then, and the button says it:
+**That it comes, after [making by talking](../plans/live-making.md#decided), was decided on 28 December 2026. How it works was agreed on 30 December 2026. The queue is built since 2 January 2027, and the way between the two isn't.** A conversation can be looked at in two ways, and there is one kind of it ([0019](0019-today.md#the-queue-one-after-the-other)). The strip is the same in both. What differs is what "Send" does then, and the button says it:
 
-| | Where | `Enter` in the field | `Ctrl+Enter` |
+| | Where | `Enter` in the field | `Ctrl+Shift+Enter` |
 | --- | --- | --- | --- |
 | **Staying** | Work, at the side of a workspace, in Tools | "Send": you stay and see each step | Send and go on: the next one of the queue opens |
 | **One after the other** | Queue | "Send and go on" | Send and stay: it opens in the other way |
@@ -161,7 +161,7 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 - **What you typed goes where the field says.** Its hint names the conversation, "Write to “Rate limits”". After Flab went on, the keyboard is on the heading of the new one, not in its field, so what your fingers still type goes nowhere. `Enter` there goes into the field.
 - **Going on is only ever your press.** An answer that comes, a question or a failure moves nothing in the middle while something is there.
 - **[No button counts right after it appeared](#no-button-counts-right-after-it-appeared)** holds each time Flab goes on. The answers to a question are at the same place in each, so this matters more here than anywhere.
-- **`Ctrl+Enter` is taken [while the agent works](#while-it-works),** so sending and going on needs another key then.
+- **`Ctrl+Enter` is taken [while the agent works](#while-it-works),** so the other way has `Ctrl+Shift+Enter`, which is one of the keys that you can change. It comes with the way between the two. In the queue, `Ctrl+Enter` lets the message wait and goes on too.
 - **Without leaving the keyboard, while staying:** write in between, which [goes into the turn or waits for its end](#while-it-works), `Esc` out of the field, and "Stop", "Model", "Mode" and "Point" first in the commands (`Ctrl+K`) while the keyboard is in the field.
 
 ### While it works

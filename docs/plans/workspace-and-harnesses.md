@@ -178,7 +178,7 @@ W21 left these for later:
 | W17 | A menu at `/` for commands and at `@` for files and then conversations, also in the middle of a text, and a file that you drop or choose | 300 | H5 for the words at `/` | Built. Before the first message the menu has no commands, because an engine says them in a session. Not tried with a real engine. |
 | W13 | An address in what a command printed is a link, such as that of a server that it started. In an answer it is one already, and it opens in your browser, also from the window. | 100 | 0b | Merged |
 | W24 | The page of a server on this computer, beside the conversation, in the place of the change. A press on an address on this computer then opens it here, with a button for your browser. All other addresses open in your browser, as before. It can be loaded again, shown as wide as a phone or a desktop, and is there again after a reload. Record [0111](../decisions/0111-the-page-of-a-server-on-this-computer.md). Not in the window of the app yet: there it opens in your browser. | 400 | W6, W13 | Built, in the browser |
-| W7 | The queue: what W2 leaves of parts 10 to 12 of making by talking | 3 parts, 1,750 | W2. After H9 and W17 | Open |
+| W7 | The queue: what W2 leaves of parts 10 to 12 of making by talking | 3 parts, 1,750 | W2. After H9 and W17 | The first part, [going through it](live-making.md#10-the-queue), is built |
 
 **You can:** read a change, comment on it and send it back, with both engines, show the agent a screenshot, and look at the page that it works on. H9 and W17 moved here from milestone 3 on 31 December 2026, because one misses them often. W13 moved here from milestone 4 on the same day, because W24 needs it.
 

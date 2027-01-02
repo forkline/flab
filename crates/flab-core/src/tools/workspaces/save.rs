@@ -105,6 +105,7 @@ enum Step {
 pub(super) fn flabs_own(name: &str) -> Option<&'static str> {
     Some(match name {
         "today" => include_str!("../../workspaces/today.yaml"),
+        "queue" => include_str!("../../workspaces/queue.yaml"),
         "work" => include_str!("../../workspaces/work.yaml"),
         "runs" => include_str!("../../workspaces/runs.yaml"),
         "factories" => include_str!("../../workspaces/factories.yaml"),

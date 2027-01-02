@@ -18,3 +18,9 @@ settings:
       choices: [here, beside],
       advice: "“beside” is for a workspace that has the list in a panel of its own.",
     }
+  shows:
+    {
+      title: What of it you see first,
+      choices: [all, last],
+      advice: "“last” begins with your last message and its answer, and has a button for the rest.",
+    }

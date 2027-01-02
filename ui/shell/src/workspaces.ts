@@ -3,6 +3,7 @@
  * your repository doesn't say for them.
  */
 import factories from '../../../crates/flab-core/src/workspaces/factories.yaml?workspace'
+import queue from '../../../crates/flab-core/src/workspaces/queue.yaml?workspace'
 import runs from '../../../crates/flab-core/src/workspaces/runs.yaml?workspace'
 import today from '../../../crates/flab-core/src/workspaces/today.yaml?workspace'
 import work from '../../../crates/flab-core/src/workspaces/work.yaml?workspace'
@@ -47,6 +48,15 @@ export const workspaces: Workspace[] = [
     tools: [],
     layout: today,
     base: today,
+  },
+  {
+    id: 'queue',
+    title: 'Queue',
+    note: 'What waits for you, one after the other.',
+    icon: 'M6 4h12a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM6 15h12M8 19h8',
+    tools: [],
+    layout: queue,
+    base: queue,
   },
   {
     id: 'work',

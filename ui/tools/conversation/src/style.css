@@ -1017,3 +1017,33 @@ article.sought {
   background: var(--flab-code);
   box-shadow: inset 3px 0 var(--flab-attention-text);
 }
+
+/* Above the last turn, where only that is shown. */
+#past {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 8px var(--side) 0;
+  font-size: 13px;
+}
+
+#past[hidden] {
+  display: none;
+}
+
+#past button {
+  min-height: 28px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 1px solid var(--flab-line);
+  background: none;
+  font-size: 12.5px;
+}
+
+@media (pointer: coarse) {
+  #past button {
+    min-height: 44px;
+  }
+}

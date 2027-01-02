@@ -49,7 +49,7 @@ The first round, before choosing a layout for each workspace.
 
 ## Making by talking
 
-Making by talking was accepted on 28 December 2026, and how the queue works on 30 December 2026. The queue isn't built. A preview that opens by itself, the engine in the field, and "Ask an agent" with one tool beside it are built ([the plan](../plans/live-making.md#the-parts)). Each plays by itself: press "Play", or go through it with the arrows. They need no network, switch between Paper and Night, and all data in them is made up.
+Making by talking was accepted on 28 December 2026, and how the queue works on 30 December 2026. [The first part of the queue](../plans/live-making.md#10-the-queue), a preview that opens by itself, the engine in the field, and "Ask an agent" with one tool beside it are built ([the plan](../plans/live-making.md#the-parts)). Each plays by itself: press "Play", or go through it with the arrows. They need no network, switch between Paper and Night, and all data in them is made up.
 
 | | What it shows |
 | --- | --- |

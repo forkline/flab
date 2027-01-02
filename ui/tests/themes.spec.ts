@@ -4,7 +4,7 @@ import { expectReadable, frameOf } from './look.ts'
 import { test } from './pressing.ts'
 
 const themes = ['paper', 'night', 'ink', 'blueprint']
-const names = ['Today', 'Work', 'Runs', 'Factories', 'Tools']
+const names = ['Today', 'Queue', 'Work', 'Runs', 'Factories', 'Tools']
 
 const look = (target: Page | Frame) =>
   target.evaluate(() => {
