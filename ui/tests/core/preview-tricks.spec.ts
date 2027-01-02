@@ -4,9 +4,9 @@ import { slot, tool } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { dialog } from './forms.ts'
 import {
+  again,
   begin,
   card,
-  choose,
   done,
   isFirefox,
   large,
@@ -574,8 +574,7 @@ for (const [name, files, busy] of hogs)
       timeout: 60_000,
     })
     await expect(page.getByTitle('Evil')).toHaveCount(0)
-    await page.reload()
-    await choose(page, /Show my runs/)
+    await again(page)
     await expect(card(page, 'Evil')).toContainText('stopped working the last time')
     await expect(page.getByTitle('Evil')).toHaveCount(0)
     await click(page, 'Open it anyway')
@@ -596,8 +595,7 @@ test('a preview in a tab that is hidden is still known to be open', async ({ pag
   expect(await marks()).toContain('local/evil')
   expect(await marks()).toContain('hidden')
   // A page that goes away in good order takes it along, so the preview opens again.
-  await page.reload()
-  await choose(page, /Show my runs/)
+  await again(page)
   await expect(tool(page, 'Evil').getByText('It is here')).toBeVisible()
 })
 

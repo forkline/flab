@@ -358,6 +358,30 @@ const title = $derived(
     visibility: visible;
   }
 
+  /* Buttons such as the one for the terminal are too wide to stand there. They have a line of their
+     own over the messages then, and only the menu stays beside the switch. */
+  .narrow .talk > :global(section > header:has(> :is(.your-changes, .your-editor, .your-terminal))) {
+    position: static;
+    justify-content: flex-end;
+    min-height: 44px;
+    padding: 0 12px;
+  }
+
+  .narrow
+    .talk
+    > :global(section > header:has(> :is(.your-changes, .your-editor, .your-terminal)) > .menu) {
+    position: absolute;
+    top: -60px;
+    right: 12px;
+    height: 52px;
+    margin: 0;
+  }
+
+  /* The tool is over that line. */
+  .narrow.looks .talk > :global(section > header > :not(.menu)) {
+    visibility: hidden;
+  }
+
   .narrow .talk > :global(section > header > h2) {
     position: absolute;
     width: 1px;
