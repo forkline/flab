@@ -587,6 +587,8 @@ fn in_the_own_folder_flab_changes_nothing_itself() {
         path: bench.repository(),
         commit: checkout["commit"].as_str().map(str::to_owned),
         changed: names(&checkout["changed"]),
+        top: None,
+        git: None,
         flab: false,
     };
     let (chat, report) = talk(bench, place, &json!([{"run": "echo x > by-engine"}]));

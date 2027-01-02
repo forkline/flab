@@ -42,7 +42,7 @@ const LEFT: &str = "left.json";
 const FILES: usize = 200;
 /// What Flab itself puts into the folder of a conversation, besides the copy or the folder of its
 /// own, and is known by its name. See [`is_flabs`] for the rest.
-const FLABS: [&str; 17] = [
+const FLABS: [&str; 18] = [
     "runner.log",
     "conversation.json",
     "said.jsonl",
@@ -55,6 +55,7 @@ const FLABS: [&str; 17] = [
     "result.revisions",
     "taken.index",
     talk::KEPT_DIFF,
+    talk::TREES,
     COPY_REMOVED,
     REMOVING,
     DRAFT_FILES[0],
@@ -264,6 +265,7 @@ fn remove_text(all: &Path, name: &str) {
         let _ = remove::file(&dir, file);
     }
     let _ = remove::folder_in(all, name, "engine");
+    let _ = remove::folder_in(all, name, talk::TREES);
     let _ = remove::folder_in(all, name, talk::PICTURES);
     for file in &DRAFT_FILES[..2] {
         let _ = remove::file(&dir, file);
@@ -733,7 +735,7 @@ impl Core {
                 let message = "a message waits to be sent, so take it back first";
                 return Err(Error::Conflict(message.to_owned()));
             }
-            loses.size = ["worktree", "repo.git"]
+            loses.size = ["worktree", "repo.git", talk::TREES]
                 .iter()
                 .map(|name| size_of(&from.join(name)))
                 .sum();
@@ -833,6 +835,8 @@ impl Core {
             // What something writes there from now on isn't part of it.
             let moved = remove::move_into(dir, "worktree", REMOVING)?;
             remove::move_into(dir, "repo.git", REMOVING)?;
+            // They borrow from the copy, and what they keep is in the patch.
+            remove::move_into(dir, talk::TREES, REMOVING)?;
             let mut files = talk::keep_copy_diff(dir, &from, moved).await?;
             if files.is_none() {
                 files = fs::metadata(dir.join(talk::KEPT_DIFF))
@@ -851,7 +855,7 @@ impl Core {
             write_whole(dir, COPY_REMOVED, &json)?;
         }
         let mut left = Vec::new();
-        for name in ["worktree", "repo.git"] {
+        for name in ["worktree", "repo.git", talk::TREES] {
             for mut one in remove::folder_in(dir, REMOVING, name)? {
                 one.path = format!("{REMOVING}/{name}/{}", one.path);
                 left.push(one);
@@ -1295,12 +1299,16 @@ mod tests {
         let folder = dir.path().join("one");
         fs::create_dir_all(folder.join("engine")).unwrap();
         fs::create_dir_all(folder.join("worktree")).unwrap();
+        fs::create_dir_all(folder.join("trees.git/objects")).unwrap();
+        fs::create_dir_all(folder.join("pictures")).unwrap();
         let text = [
             "said.jsonl",
             "events.jsonl",
             "conversation.json",
             "engine/1.log",
             "removed-copy.diff",
+            "trees.git/objects/one",
+            "pictures/one.png",
         ];
         for file in text.iter().chain(&["worktree/theirs"]) {
             fs::write(folder.join(file), "text").unwrap();

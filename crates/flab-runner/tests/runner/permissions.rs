@@ -130,6 +130,8 @@ fn start_in_a_folder(requests: impl Fn(&Path) -> Vec<Value>) -> (Chat, Child) {
         path,
         commit: None,
         changed: Vec::new(),
+        top: None,
+        git: None,
         flab: false,
     };
     let chat = Chat::with(bench, engine, None, place);

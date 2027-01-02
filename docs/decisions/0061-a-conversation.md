@@ -22,6 +22,7 @@ The process that holds an engine must not be the page or the core, or a restart 
 | `said.jsonl` | What people did: messages with what went along, answers to requests, "Stop", titles | The core, a line each |
 | `events.jsonl` | What happened: the engine's messages as they came, starts, ends, the use of remembered answers | The runner |
 | `repo.git`, `worktree` or `files` | The private copy, or the empty folder | |
+| `trees.git` | [What that folder held before and after each turn](#the-change-of-each-turn) | The runner |
 | `pictures/` | [The pictures of its messages](#pictures-in-a-message) | The core |
 | `engine/<n>.log` | What the engine wrote to stderr after its nth start | The engine |
 | `lock`, `runner.log`, `agent.json`, `operations.jsonl` | As in a run | |
@@ -193,6 +194,47 @@ One title, worked out from the two files each time, so that the list, the bar ab
 
 Flab also asks the engine to delete its session, if it offers that, and only the one that this conversation made. If it can't, Flab says that the engine still has a copy. A conversation that works has to be stopped first. Work items and runs that came from it stay, and say that it was deleted. How this is done is in [0088](0088-finding-and-deleting.md).
 
+### The change of each turn
+
+**Built with W5.** You review what a conversation changed, as a whole and turn by turn, also in a folder where you work yourself. So the runner keeps a Git tree of the folder **just before it sends a message**, and **after the turn and the agents that it started are done**.
+
+**They are in a repository of Flab's own,** `trees.git` in the conversation's folder, also for a private copy. Nothing is written into your repository: no index, branch, ref, stash, reflog, hook or object, and not the date of a file.
+
+- Files that are as the commit has them stay where they are, and Flab reads them from there.
+- Where a file differs, both sides are kept, so the change can be shown after you or the agent commit something else. If Git removed one before Flab could copy it, that file is in the list and its content is said to be gone. All other files of the change are shown.
+
+**They are of one folder in one repository.** A conversation in your own folder notes the top folder and the Git folder when it begins. If that folder belongs to another repository later, or the repository reads the objects of others than before, there is no tree, and it says why. Git goes by your settings there and not by those of the folder, [as everywhere](0008-one-runner-per-run.md#the-settings-of-a-folder-start-nothing).
+
+**Nothing that is in the folder runs, and nothing outside of it is read.** The agent wrote there, so there is no `git add` and no index of it. Git lists the files with an empty index, for its ignore rules, with `trees.git` and its own configuration, so no filter, attribute, hook, `core.fsmonitor` or other setting of the folder counts.
+
+Flab copies each file into a folder in `trees.git`, and Git hashes the copies as their bytes are. Each part of a path is opened from the one before it and never through a link, so a folder or a file that is swapped for a link in the meantime counts as gone. A name with `..`, `.git` or an empty part, which only a commit made by hand has, is left out and named.
+
+**What is in a tree:** what the commit has, and the other files that Git doesn't ignore, with their modes. A link is its target, and is never followed. A repository that the commit links is the commit that it is on, if its Git folder is inside this folder or this repository. Otherwise it counts as unchanged. Binary files are in it.
+
+**What isn't in it:**
+
+| Not in a tree | What is said |
+| --- | --- |
+| What Git ignores, such as `.env` and built files | Nothing. What it ignored when the first tree was taken stays out, also if the agent changes the rules, and so do the ignored files that went into a private copy. What is ignored stays out also when it is committed later. Only what the first commit had counts in spite of a rule |
+| A file over 5 MB, and one that can't be read | Its path, and that it was added, changed or removed, as far as its size and time tell. More than 1,000 of them, and there is no tree |
+| A repository inside the folder, and what is in a linked one | The path of one that isn't linked |
+| Flab's own data, if it is inside the repository | Its path |
+| Empty folders, owners, times and other rights than "executable" | Nothing |
+
+The ignore rules are the `.gitignore` files, `.git/info/exclude`, and the list that `core.excludesFile` names: the one of the repository as it was at the first tree, or else yours. A file that wasn't ignored at the first tree and is by a rule from later stays out from then on. If the first try at a tree fails, what it saw of this still counts.
+
+So a tree can be written back whole, with modes and links, for what is in it. [Going back to a message](../plans/workspace-and-harnesses.md) has to leave the rest as it is.
+
+**What it says is what differs, not who did it.** A turn is the change from the tree before its message to the tree after its work. What differs between two turns, such as what you edited yourself, is marked, and isn't counted as the turn's. It is said where something still worked when a tree was taken, and where a tree is missing, so that a change covers more than its turn. A turn that was stopped or interrupted gets its tree when the engine is done, but not after the runner was told to stop or went away. A conversation from before has none, which is said and is no error.
+
+**It is never felt much.** An answer never waits for a tree. A message waits at most 5 seconds for all trees before it, and then goes without one. If one is being taken when you write, it gets that much time and isn't thrown away. After a turn, reading may take 60 seconds. What was read is remembered with each file's size and times, so only what changed is read again. The first tree of your own repository reads all its files, which in a very large one can take more than one try. The trees of one conversation stay under 1 GB, also with the old contents that are copied. [What it costs is measured](../experiments/0161-what-a-tree-after-each-turn-costs.md). Each content is one loose object, so there are no packs that pile up.
+
+**What the record says of one:** `tree.kept` has the version of this format, the moments that it is for, the tree, the commit, the top folder, and what was left out, each path with its exact bytes. One tree can be for two moments, the end of a turn and the start of the next. That something still worked is said as of when it was taken. A private copy has one from before its first turn, with turn 0. `tree.failed` has the moments and the reason.
+
+**They go with the conversation,** and with its private copy, which they borrow from. "Remove the copy" keeps the patch of all changes, and no longer the one of each turn.
+
+**Who reads it:** the patch is `flab/evidence` of the conversation, so a tool needs both `flab/evidence` and `flab/conversation`, as for [other evidence of it](../extensions.md#following-something-that-grows). `GET /api/conversations/{id}/changes`, with `turn` or without, lists the files and names the patch. A file whose content is gone has `gone`, and no numbers of lines. It is refused to a page that names a tool. A patch is at most 4 MB and a list 1,000 files, and both say when there is more.
+
 ### How full the context is
 
 **You see it on a press, in the list of [the engine and the model](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field),** because the room depends on the model:
@@ -266,6 +308,9 @@ The list of the engine and the model has all of the engine's commands behind one
 | A run with a factory of one stage | Every list, count and comparison of runs would have to leave them out. "Finished", "succeeded" and "checks" mean nothing here. |
 | A run that waits after each answer | The engine would start again with each message, 0.8 s each time. A permission in the middle of a turn doesn't fit at all. |
 | One OpenCode server for everything | It ties Flab to one engine, and everything stops together |
+| Trees as commits or refs in your repository | You would see them, and Git would keep them after you delete the conversation |
+| `git add` with an index of Flab's own in the folder's repository | It runs the filters that the folder's configuration names, and writes objects there |
+| Flab reads each file itself and writes a pack | A second reader of what Git already reads, and one pack for each tree |
 | A picture inside the message, as base64 | It would cross again with every try, and a held message would keep it in a line of `said.jsonl` |
 | A path of a file on the disk | A page has no paths, and a program could have Flab send any file |
 | Read old conversations from the engine | Each engine keeps something else, and requests for permission aren't in there |

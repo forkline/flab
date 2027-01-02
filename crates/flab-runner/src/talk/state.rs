@@ -26,7 +26,7 @@ use crate::engine;
 use crate::harness::opencode::is_placeholder_title;
 use crate::harness::{self, Description};
 use crate::models::{self, LONGEST_DESCRIPTION, fits, shown};
-use crate::record::{self, Cost, Event, Mode, Opened, Tokens};
+use crate::record::{self, Cost, Event, Mode, Moment, Opened, Tokens, TreeMoment};
 use crate::run::Branch;
 use crate::{Error, Result};
 
@@ -396,6 +396,8 @@ pub struct Talk {
     context_is_new: bool,
     /// The turn is over, and something may still work.
     settling: bool,
+    /// Something was sent since a tree was last taken after what it began.
+    pub(super) lacks_tree: bool,
     /// The engine couldn't be asked when Flab last waited for agents of the latest turn.
     unasked: bool,
     /// When the main agent waited for others, and each burst of what it did by itself meanwhile.
@@ -636,6 +638,7 @@ impl Talk {
             asked: Vec::new(),
             context_is_new: false,
             settling: false,
+            lacks_tree: false,
             unasked: false,
             waits: Vec::new(),
             interrupted: None,
@@ -744,6 +747,12 @@ impl Talk {
     }
 
     fn add_event(&mut self, at: Timestamp, event: Event) {
+        // A tree is Flab's own note. Nothing happened in the conversation with it.
+        if let Event::TreeKept { moments, .. } | Event::TreeFailed { moments, .. } = event {
+            let is_after = |one: &TreeMoment| one.turn > 0 && one.moment == Moment::After;
+            self.lacks_tree &= !moments.iter().any(is_after);
+            return;
+        }
         if !matches!(event, Event::EngineNotified { .. }) {
             self.last = self.last.max(at);
         }
@@ -820,6 +829,7 @@ impl Talk {
                 self.mode = mode;
             }
             Event::MessageSending { message, .. } => {
+                self.lacks_tree = true;
                 let crowded = self.settling;
                 self.unasked = false;
                 self.settling = false;
@@ -1318,6 +1328,11 @@ impl Talk {
             || self.runs_on()
             || self.agents.work()
             || asked.any(|one| one.end == AskedEnd::Open)
+    }
+
+    /// The commit of the private copy with the files that were taken along.
+    pub(super) fn base(&self) -> Option<&str> {
+        self.base.as_deref()
     }
 
     /// Whether the turn that ends now may have failed because of a picture: one went into the
