@@ -559,11 +559,14 @@ pub struct Going {
     pub keep: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keep_left_out: Vec<LeftOut>,
-    /// The tree that the files go to.
     /// What the folder is expected to hold, if not `keep`. Only what still is so is changed. An
-    /// undo expects what going back left, so that what was written since stays.
+    /// undo expects what going back was to make of the files, so that it takes back nothing else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<(String, Vec<LeftOut>)>,
+    /// What an undo doesn't touch: what going back didn't change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skip: Vec<String>,
+    /// The tree that the files go to.
     pub to: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub to_left_out: Vec<LeftOut>,

@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 use super::choices::Choices;
 use super::form;
 use super::pictures::{PICTURES, Picture, WithBytes, get as get_picture};
-use super::said::{self, Fork, Pen, Place, Prompt, What, prompt};
+use super::said::{self, Fork, Pen, Place, Prompt, What, keep_steps_out, prompt};
 use super::same;
 use super::shows::Shows;
 use super::state::{Answer, Closing, Talk};
@@ -697,6 +697,14 @@ impl<'a> Runner<'a> {
             return Ok(());
         };
         let (said, what) = (said.id.clone(), said.what.clone());
+        // A step reads these files and this repository, so none begins while they change. One that
+        // began just before ends in a few minutes at the latest.
+        let _no_steps = loop {
+            if let Some(held) = keep_steps_out(&self.dir)? {
+                break held;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        };
         let going = match self.talk.going(&said) {
             Some(going) => going.clone(),
             None => match self.plan_back(&said, &what).await {
@@ -718,7 +726,7 @@ impl<'a> Runner<'a> {
             });
         let trees = (expected.as_str(), going.to.as_str());
         let left_out = (&its_left_out[..], &going.to_left_out[..]);
-        let left = match self.restore(trees, left_out).await {
+        let left = match self.restore(trees, left_out, &going.skip).await {
             Ok(left) => left,
             Err(error) => {
                 let reason = format!(
@@ -747,7 +755,7 @@ impl<'a> Runner<'a> {
     /// kept, and the engine copied its history.
     async fn plan_back(&mut self, said: &str, what: &What) -> Result<Going> {
         let refused = |why: String| Error::Refused(why);
-        let mut from = None;
+        let (mut from, mut skip) = (None, Vec::new());
         let (turn, to, to_left_out, mut session, mut fork, cut) = match what {
             What::Back { before } => {
                 let turn = self.talk.turn_of(before);
@@ -763,7 +771,7 @@ impl<'a> Runner<'a> {
                 let before = self.talk.before_going(back).ok_or_else(|| {
                     refused("Flab didn't keep what it would need to undo this".to_owned())
                 })?;
-                from = Some(before.left);
+                (from, skip) = (Some(before.went), before.left_as_it_was);
                 let (to, to_left_out) = before.keep;
                 (None, to, to_left_out, before.session, before.fork, None)
             }
@@ -789,6 +797,7 @@ impl<'a> Runner<'a> {
             keep: now.tree,
             keep_left_out: now.left_out,
             from,
+            skip,
             to,
             to_left_out,
             session,
@@ -829,6 +838,7 @@ impl<'a> Runner<'a> {
         &self,
         (now, to): (&str, &str),
         left_out: (&[LeftOut], &[LeftOut]),
+        skip: &[String],
     ) -> Result<Vec<Left>> {
         let place = self.talk.about.place.clone();
         if matches!(place, Place::Folder { .. }) {
@@ -841,7 +851,13 @@ impl<'a> Runner<'a> {
         let borrowed = turns::borrowed(&store, &self.dir, &place).await;
         let scratch = self.dir.join("restore");
         store
-            .restore(borrowed.as_deref(), &folder, (now, to), left_out, &scratch)
+            .restore(
+                borrowed.as_deref(),
+                &folder,
+                (now, to),
+                (left_out, skip),
+                &scratch,
+            )
             .await
     }
 
@@ -862,7 +878,7 @@ impl<'a> Runner<'a> {
             let brought = async {
                 let now = self.take_tree().await?;
                 let left_out = (&now.left_out[..], &[][..]);
-                self.restore((&now.tree, &from.tree), left_out).await
+                self.restore((&now.tree, &from.tree), left_out, &[]).await
             };
             // What isn't in the new copy's own trees has nothing to do with what is brought.
             let left = match brought.await {

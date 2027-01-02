@@ -1,7 +1,7 @@
 //! What people did in a conversation, line by line in `said.jsonl`, and what it was started with, in
 //! `conversation.json`. See `docs/decisions/0061-a-conversation.md`.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -559,6 +559,23 @@ pub fn say_with_pictures(
     write(pen, dir, by, key, all, pictures)
 }
 
+/// The file that a step of a commit or a push holds locked while it runs.
+pub const STEP_LOCK: &str = "outward.lock";
+
+/// No step of a commit or a push begins while this is held. Nothing if one runs. Shared, so that
+/// it doesn't look like a step.
+pub(super) fn keep_steps_out(dir: &Path) -> Result<Option<File>> {
+    let path = dir.join(STEP_LOCK);
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(false).write(true);
+    let file = options.open(&path).map_err(at(&path))?;
+    match file.try_lock_shared() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(error)) => Err(at(&path)(error)),
+    }
+}
+
 /// Writes it only if nobody has said anything since `said.jsonl` had this many bytes. Nothing if
 /// somebody has. For what a person decided on after they saw what is there.
 pub fn say_unchanged(dir: &Path, by: &Asker, length: u64, what: What) -> Result<Option<Said>> {
@@ -590,6 +607,10 @@ fn write(
     let mut lines: Vec<Said> = Vec::new();
     for what in all {
         talk.check(&what, alive)?;
+        if matches!(what, What::Back { .. } | What::Undo { .. }) && keep_steps_out(dir)?.is_none() {
+            let why = "a step of a commit or a push runs. Wait for its end";
+            return Err(Error::Refused(why.to_owned()));
+        }
         let letter = what.letter();
         let same = talk.said().filter(|said| said.what.letter() == letter);
         let number = same.count() + 1;

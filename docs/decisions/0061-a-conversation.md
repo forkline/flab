@@ -526,13 +526,14 @@ Flab has one small reader for code, `@forkline/flab-tool/syntax`, and one set of
 
 **Going back** keeps the same conversation (`POST /api/conversations/{id}/back`, and `/back/undo`).
 
-- Only while nothing works and no message waits. The engine is ended first.
+- Only while nothing works, no message waits and no step of a commit or a push runs. None of those begins while the files change. The engine is ended first.
 - Before anything changes, Flab keeps a tree of the folder as it is, copies the history and writes `back.starting` into the record. After a stop in the middle, the next runner does the rest from that line: a file that is done is left alone.
 - Only what differs between the two trees is touched. Right before a file is replaced or removed, Flab compares it with what the tree of now has. What somebody wrote in between stays, and is named. Your agents have ended by then, but a program that one of them left running, your editor or a terminal can still write. A write in the moment between that look and the replacing is lost.
 - Commits, the Git index and branches stay as they are.
-- **It can be undone** until your next message, from the tree that was kept. Only the latest one. Undoing changes only what is still as going back left it, so what you wrote since stays, and is named.
+- **It can be undone** until your next message, from the tree that was kept. Only the latest one, also one that failed on the way. Undoing changes only the files that going back changed, and only while they are as it made them. So what you wrote while it ran or since stays.
 - The record is only added to. The entries that were left stay readable, and a note says from which one.
 - **In your own folder it is refused,** and Flab offers to go on aside instead. Others write there too, and the trees don't have everything that is there.
+- **Open:** the write in the moment between that look and the replacing, which swapping the two files in one step would keep (`RENAME_EXCHANGE`). And after your next message, nothing in Flab reaches the files that going back left behind, although their tree is kept.
 
 **Going on aside** begins a second conversation (`POST /api/conversations/{id}/aside`).
 

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, Weak};
 
 use flab_factory::Product;
-use flab_runner::asker::{self, Asker, Who};
+use flab_runner::asker::{self, Asker, Through, Who};
 use flab_runner::git::{self, StartBranch};
 use flab_runner::harness::{self, Check, InRepository, RepositoryFiles, Starts};
 use flab_runner::talk::{
@@ -53,6 +53,9 @@ pub struct ConversationSummary {
     pub state: Option<State>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub product: Option<String>,
+    /// The conversation that it went on aside from, by which a list puts it below that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aside_of: Option<talk::AsideOf>,
     /// The address of the repository that it works in. See [`crate::places`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repository: Vec<String>,
@@ -240,9 +243,6 @@ pub struct Details {
     /// Each time that the person went back or undid that, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub backs: Vec<talk::Went>,
-    /// The conversation that this one went on from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub aside_of: Option<talk::AsideOf>,
     /// What going back and going on aside didn't do, if one of them happened.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limits: Vec<String>,
@@ -739,7 +739,7 @@ fn given<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
 
 /// For what only a person on Flab's page can ask for.
 fn only_the_person(by: &Asker) -> Result<()> {
-    if by.who == Who::Person {
+    if by.who == Who::Person && by.through == Some(Through::Page) {
         return Ok(());
     }
     let message = "only a person can choose that, on Flab's page";
@@ -2104,6 +2104,7 @@ pub(crate) fn read(
                 title: "Unreadable conversation".to_owned(),
                 state: None,
                 product: None,
+                aside_of: None,
                 folder: None,
                 engine: None,
                 model: None,
@@ -2191,6 +2192,7 @@ pub(crate) fn read(
         title: report.title,
         state: Some(report.state),
         product: about.product,
+        aside_of: report.aside_of.clone(),
         folder,
         engine: Some(about.engine.name),
         model: report.model.or(about.engine.model),
@@ -2257,7 +2259,6 @@ pub(crate) fn read(
         command_descriptions: report.command_descriptions,
         tasks: report.tasks,
         backs: report.backs,
-        aside_of: report.aside_of,
         limits: report.limits.into_iter().map(str::to_owned).collect(),
         elsewhere: flab_runner::talk::elsewhere(dir),
         copy_removed: removal::copy_removed_so_far(dir),
@@ -2289,6 +2290,17 @@ impl Watches {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_person_on_the_page_goes_back_or_aside() {
+        use flab_runner::asker::{Asker, Through, Who};
+        assert!(super::only_the_person(&Asker::page(None)).is_ok());
+        for through in [Some(Through::Api), Some(Through::Command), None] {
+            let who = Who::Person;
+            let other = Asker { who, through };
+            assert!(super::only_the_person(&other).is_err(), "{other:?}");
+        }
+    }
+
     use std::os::unix::fs::DirBuilderExt as _;
 
     use flab_runner::harness::StartKind;

@@ -388,8 +388,6 @@ struct Gone {
     left_turns: Vec<usize>,
     /// How many turns there were then.
     turns_then: usize,
-    /// The tree of the folder as this left it, and what that doesn't have.
-    after: Option<(String, Vec<LeftOut>)>,
     /// What the conversation went on with before.
     session: Option<String>,
     fork: Option<Fork>,
@@ -399,7 +397,10 @@ struct Gone {
 /// What there was before somebody went back, and what that made of the folder.
 pub(super) struct Before {
     pub keep: (String, Vec<LeftOut>),
-    pub left: (String, Vec<LeftOut>),
+    /// What the files were to become.
+    pub went: (String, Vec<LeftOut>),
+    /// The paths that stayed as they were all the same.
+    pub left_as_it_was: Vec<String>,
     pub session: Option<String>,
     pub fork: Option<Fork>,
 }
@@ -1111,7 +1112,6 @@ impl Talk {
                     going: Some(going),
                     end: None,
                     left_turns: Vec::new(),
-                    after: None,
                     turns_then: self.turns.len(),
                     session: self.session.clone(),
                     fork: self.fork.clone(),
@@ -1119,17 +1119,7 @@ impl Talk {
                 };
                 self.gone.push(gone);
             }
-            Event::BackDone {
-                said,
-                left,
-                tree,
-                left_out,
-            } => {
-                if let Some(gone) = self.gone.iter_mut().find(|gone| gone.said == said) {
-                    gone.after = tree.map(|tree| (tree, left_out));
-                }
-                self.went_back(&said, left);
-            }
+            Event::BackDone { said, left, .. } => self.went_back(&said, left),
             Event::BackFailed { said, reason } => {
                 if let Some(gone) = self.gone.iter_mut().find(|gone| gone.said == said) {
                     gone.end = Some(Err(reason));
@@ -1139,7 +1129,6 @@ impl Talk {
                         going: None,
                         end: Some(Err(reason)),
                         left_turns: Vec::new(),
-                        after: None,
                         turns_then: self.turns.len(),
                         session: None,
                         fork: None,
@@ -1543,15 +1532,19 @@ impl Talk {
             .and_then(|gone| gone.going.as_deref())
     }
 
-    /// What was decided when somebody went back as `back` says, what that made of the folder, and
-    /// what the conversation went on with before.
+    /// What was decided when somebody went back as `back` says, and what the conversation went on
+    /// with before.
     pub(super) fn before_going(&self, back: &str) -> Option<Before> {
         let gone = self.gone.iter().find(|gone| gone.said == back)?;
         let going = gone.going.as_deref()?;
-        let left = gone.after.clone();
+        let left = match &gone.end {
+            Some(Ok(left)) => left.iter().map(|one| one.path.clone()).collect(),
+            _ => Vec::new(),
+        };
         Some(Before {
             keep: (going.keep.clone(), going.keep_left_out.clone()),
-            left: left.unwrap_or_else(|| (going.to.clone(), going.to_left_out.clone())),
+            went: (going.to.clone(), going.to_left_out.clone()),
+            left_as_it_was: left,
             session: gone.session.clone(),
             fork: gone.fork.clone(),
         })
@@ -1703,7 +1696,8 @@ impl Talk {
     fn can_undo(&self, gone: &Gone) -> bool {
         let done = |one: &Gone| {
             let undoes = one.going.as_ref().is_some_and(|going| going.turn.is_none());
-            matches!(one.end, Some(Ok(_))) && !one.undone && !undoes
+            // Also one that failed on the way, which may have changed files already.
+            one.going.is_some() && one.end.is_some() && !one.undone && !undoes
         };
         let latest = self.gone.iter().rev().find(|one| done(one));
         done(gone)

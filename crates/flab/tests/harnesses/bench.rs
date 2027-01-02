@@ -561,6 +561,13 @@ impl<'a> Chat<'a> {
         fs::read_to_string(self.run_dir().join("said.jsonl")).unwrap_or_default()
     }
 
+    /// Writes an event into the record, as a runner would have.
+    pub fn note(&self, mut event: Value) -> Result<(), String> {
+        event["at"] = "2026-12-24T10:00:00Z".into();
+        let file = self.run_dir().join("events.jsonl");
+        fs::write(file, format!("{}{event}\n", self.record())).map_err(|error| error.to_string())
+    }
+
     /// Takes the last event of this kind out of the record, with all after it, as a stop before
     /// it was written would have.
     pub fn forget_from_last(&self, kind: &str) -> Result<(), String> {
