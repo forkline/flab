@@ -70,6 +70,27 @@ test('an answer and its pieces are copied, and long lines are broken from then o
   await expect.poll(() => pre.first().evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0)
 })
 
+test('a name leads to the change also if what the turn changed is kept after it ended', async ({
+  page,
+  create,
+}) => {
+  const change = 'mkdir -p src; echo two > src/receipt.ts'
+  const bench = await create({ talk: [[{ run: change }, { say: answer }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  // As on a slow computer: the turn has ended, and there is no tree of its end yet.
+  let isKept = false
+  await page.route('**/api/conversations/*/changes*', (route) =>
+    isKept ? route.fallback() : route.fulfill({ json: { files: [], more_files: 0, behind: true } }),
+  )
+  await write(page, 'Change it')
+  await ended(bench, 1)
+  await expect(talk(page).getByText('The total is rounded in')).toBeVisible()
+  await page.waitForTimeout(500)
+  isKept = true
+  await expect(talk(page).getByRole('link', { name: 'src/receipt.ts' })).toBeVisible()
+})
+
 test('a file that it names leads to the change of it, if it changed it', async ({
   page,
   create,
