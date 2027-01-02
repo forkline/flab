@@ -114,10 +114,13 @@ export function brings(frame: HTMLIFrameElement | undefined) {
 /** For who pressed something of Flab's beside a tool, and goes on in it. No guard takes that back. */
 export function bringTo(frame: HTMLIFrameElement | undefined) {
   brings(frame)
+  const had = withKeyboard()
   frame?.contentWindow?.focus()
-  // In Firefox, that does nothing when what had the keyboard goes in the same moment.
+  // In Firefox, that does nothing when what had the keyboard goes in the same moment, and in WebKit
+  // not from a frame in one shadow tree into a frame in another one.
   setTimeout(() => {
-    if (meant === frame && document.activeElement === document.body) frame?.focus()
+    const isStuck = had !== frame && withKeyboard() === had
+    if (meant === frame && (document.activeElement === document.body || isStuck)) frame?.focus()
   }, 20)
 }
 
