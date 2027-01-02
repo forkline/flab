@@ -1247,9 +1247,11 @@ async function showBeside(by: number, which: string | Tool, without: string[] = 
   // The press was in the panel that wanted it. See `giveBack` for why it goes to the window in there:
   // otherwise, the next press in another tool counts as none.
   bringTo(frame)
-  // A tool that is still loading gets it again, unless the person has gone elsewhere since.
+  // A tool that is still loading gets it again, unless the person has gone elsewhere since. Chromium
+  // leaves it with nothing when the page comes into a frame that has it, and that isn't elsewhere.
   const again = () => {
-    if (withKeyboard() !== frame) return
+    const at = withKeyboard()
+    if (at !== frame && at !== document.body) return
     frame?.blur()
     bringTo(frame)
   }
