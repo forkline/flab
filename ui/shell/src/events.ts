@@ -107,12 +107,17 @@ export function followEvents(
   }
 }
 
-async function readEvents(
+/**
+ * Reads until the stream ends, and no further while `onEvent` is busy with one. `attempt` ends it
+ * when the core is silent for too long.
+ */
+export async function readEvents(
   body: ReadableStream<Uint8Array>,
   attempt: AbortController,
-  onEvent: (event: CoreEvent) => void,
+  onEvent: (event: CoreEvent) => unknown,
 ) {
-  const parse = eventParser(onEvent)
+  const came: CoreEvent[] = []
+  const parse = eventParser((event) => came.push(event))
   const reader = body
     .pipeThrough(new TextDecoderStream() as never)
     .getReader() as ReadableStreamDefaultReader<string>
@@ -121,6 +126,7 @@ async function readEvents(
     const { done, value } = await reader.read().finally(() => clearTimeout(silence))
     if (done) return
     parse(value)
+    for (const event of came.splice(0)) await onEvent(event)
   }
 }
 

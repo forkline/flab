@@ -96,7 +96,7 @@ main {
   flex: 1;
   min-height: 0;
   /* With the room of an entry itself, the first words are 14 px below the top. */
-  padding: 8px var(--side) 4px;
+  padding: calc(8px + var(--room, 0px)) var(--side) 4px;
   overflow-y: auto;
   overflow-wrap: anywhere;
   scrollbar-width: thin;
@@ -129,7 +129,7 @@ article {
   contain-intrinsic-height: auto 32px;
 }
 
-article[hidden] {
+article:is([hidden], .folded) {
   display: none;
 }
 
@@ -139,7 +139,7 @@ article:focus-visible {
 
 .box {
   content-visibility: auto;
-  contain-intrinsic-height: auto 1500px;
+  contain-intrinsic-height: auto var(--height, 1500px);
 }
 
 /*
@@ -148,8 +148,8 @@ article:focus-visible {
  * its real height, and at the end that takes the page far from where one reads.
  */
 .inside article,
-main > div > .box:nth-last-child(-n + 2),
-main > div > .box:nth-last-child(-n + 2) > article,
+main > div > .box:nth-last-child(-n + 2 of .box:not([hidden])),
+main > div > .box:nth-last-child(-n + 2 of .box:not([hidden])) > article,
 .keeps > div:last-child :is(.box, article),
 .keeps > div > .box:nth-last-child(-n + 23),
 .keeps > div > .box:nth-last-child(-n + 23) > article {
@@ -289,6 +289,51 @@ article + .message {
 
 .answer > div:first-child {
   max-width: 62ch;
+}
+
+/* The steps of a turn that has ended. The line under it is where the answer begins. */
+.fold {
+  margin-block: 2px 8px;
+  border-bottom: 1px solid var(--flab-line);
+}
+
+.fold > button {
+  display: inline-flex;
+  /* So that the line is in the middle where a finger needs more room. */
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 28px;
+  margin-left: -6px;
+  padding: 4px 6px;
+  background: none;
+  color: var(--flab-text-quiet);
+  font-size: 13.5px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+.fold > button:hover > span:first-child {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fold > button::after {
+  content: "";
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  margin-left: -1px;
+  border: solid currentcolor;
+  border-width: 1.5px 1.5px 0 0;
+  rotate: 45deg;
+}
+
+.fold > button[aria-expanded="true"]::after {
+  translate: 0 -2px;
+  rotate: 135deg;
 }
 
 :is(.message, .answer) > p:empty {
@@ -471,6 +516,51 @@ pre {
   white-space: pre-wrap;
 }
 
+/* One looks at it, and not past it, so it may be as long as most of the page. */
+pre.code {
+  max-height: max(300px, 75vh);
+}
+
+.code :is(code, .lines) {
+  display: block;
+}
+
+/* A short piece is laid out at once: a guess would be wrong by each line that is broken, and what
+ * comes after it would move. A long one scrolls by itself, so its height is known. */
+.code .lines:not(:only-child) {
+  content-visibility: auto;
+  contain-intrinsic-height: auto calc(var(--lines) * 1.6em);
+}
+
+/* All of them are tested to be readable on code, in every theme. */
+.code .is-c {
+  color: var(--flab-text-quiet);
+}
+
+.code .is-k {
+  color: var(--flab-kinds-factory);
+}
+
+.code .is-s {
+  color: var(--flab-good-text);
+}
+
+.code .is-n {
+  color: var(--flab-kinds-work);
+}
+
+.code .is-f {
+  color: var(--flab-selected-text);
+}
+
+.code .is-add {
+  color: var(--flab-added-text);
+}
+
+.code .is-del {
+  color: var(--flab-removed-text);
+}
+
 .along pre {
   overflow-wrap: anywhere;
 }
@@ -483,13 +573,25 @@ pre {
   display: none;
 }
 
+/* What the person says about some lines, in their own message. */
+.comment {
+  margin-top: 8px;
+  padding-left: 10px;
+  border-left: 2px solid var(--flab-accent-fill);
+}
+
+.comment p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .inside {
   padding-left: 10px;
   border-left: 2px solid var(--flab-line);
 }
 
 /* Something between two parts: what the person decided, another model, a branch. */
-.request > p,
+.request:not(.answered) > p,
 .note:not(.wrong) > p {
   display: flex;
   align-items: center;
@@ -508,13 +610,44 @@ pre {
   white-space: nowrap;
 }
 
-:is(.request, .note:not(.wrong)) > p::before,
-:is(.request, .note:not(.wrong)) > p::after {
+:is(.request:not(.answered), .note:not(.wrong)) > p::before,
+:is(.request:not(.answered), .note:not(.wrong)) > p::after {
   content: "";
   flex: 1 1 12px;
   height: 1px;
   margin-inline: 5px;
   background: var(--flab-line);
+}
+
+/* What an agent asked, and behind it what was answered. */
+.answered > p {
+  position: relative;
+  max-width: 62ch;
+  padding-left: 28px;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.answered > p + p {
+  margin-top: 4px;
+}
+
+.answered > p:first-child::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 1px;
+  width: 15px;
+  height: 15px;
+  background: var(--flab-text-quiet);
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v11H9l-5 4z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.reply {
+  margin-left: 4px;
+  font-weight: 500;
 }
 
 /* It is asked below, where it can be answered. */
@@ -599,6 +732,7 @@ pre {
   }
 
   #to-end,
+  .fold > button,
   .request > .keep {
     min-height: 44px;
   }

@@ -673,7 +673,7 @@ fn product_name(folder: &Path) -> String {
 }
 
 /// A folder of work: one that Git keeps, with at least one commit.
-fn working_folder(typed: &str) -> Result<(PathBuf, View)> {
+fn folder_to_open(typed: &str) -> Result<(PathBuf, View)> {
     let folder = full(typed)?;
     let shown = folder.display();
     if !folder.is_dir() {
@@ -1087,7 +1087,7 @@ impl Core {
     /// What a folder that was chosen for a product is. Nothing from it runs.
     pub fn look_into(&self, folder: &str, by: &Asker) -> Result<FolderLook> {
         only_a_person(by)?;
-        let (folder, view) = working_folder(folder)?;
+        let (folder, view) = folder_to_open(folder)?;
         let name = product_name(&folder);
         let repository = origin(&view).unwrap_or_else(|| format!("local/{name}"));
         let product = self.product_with(&self.settings()?, &repository)?;
@@ -1180,7 +1180,7 @@ impl Core {
                 checks,
             } => self.plan_product(&mut planned, &settings, folder, name, checks)?,
             Wish::Locate { repository, folder } => {
-                let (folder, view) = working_folder(folder)?;
+                let (folder, view) = folder_to_open(folder)?;
                 planned.says.extend(programs_of(&view));
                 let found = origin(&view);
                 if let Some(found) = found.as_ref().filter(|found| *found != repository) {
@@ -1350,7 +1350,7 @@ impl Core {
         name: &str,
         checks: &[NewCheck],
     ) -> Result<()> {
-        let (folder, view) = working_folder(folder)?;
+        let (folder, view) = folder_to_open(folder)?;
         planned.says.extend(programs_of(&view));
         let flab = settings.flab_folder().ok_or_else(|| {
             Error::Conflict("Flab has no Flab repository yet. Make or choose one first".to_owned())

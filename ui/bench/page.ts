@@ -89,6 +89,7 @@ const bench = {
                 api.follow(target, from, signal ?? new AbortController().signal, async (parts) =>
                   show(parts),
                 ),
+              changes: (target, which) => api.changes(target, which?.turn),
               picture: async (target, id) => {
                 const { mime, data } = await api.picture(target, id)
                 return new Blob([data], { type: mime })

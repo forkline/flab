@@ -17,7 +17,7 @@ pub const RUN_DIR: &str = "FLAB_RUN_DIR";
 
 /// Variables that would point git at another repository, for example when Flab runs in a git hook.
 /// From `git rev-parse --local-env-vars`, and two that choose other branches and attributes.
-pub(crate) const GIT_VARIABLES: [&str; 17] = [
+pub const GIT_VARIABLES: [&str; 17] = [
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_CONFIG",
     "GIT_CONFIG_PARAMETERS",

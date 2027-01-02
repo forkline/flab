@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::convert::Infallible;
 
 use axum::body::Body;
+use axum::extract::State;
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
@@ -34,10 +35,51 @@ pub fn routes() -> Router<Core> {
             post(withdraw),
         )
         .route("/api/tools/{name}/links/allow", post(allow_links))
+        .route("/api/products/{name}/prepare/allow", post(allow_preparing))
+        .route(
+            "/api/products/{name}/prepare/withdraw",
+            post(withdraw_preparing),
+        )
         .route("/api/tools/{name}/links/withdraw", post(withdraw_links))
 }
 
 type Named = extract::Path<(String, String)>;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AllowPreparing {
+    /// One of the product's repositories. By default the first.
+    repository: Option<String>,
+    /// The `content` of what the person saw.
+    content: String,
+}
+
+async fn allow_preparing(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    extract::Path(product): extract::Path<String>,
+    Json(new): Json<AllowPreparing>,
+) -> Result<Response> {
+    let repository = new.repository.as_deref();
+    let allowed = core.allow_preparing(&product, repository, &new.content, &by)?;
+    Ok(reply(allowed)?.into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WithdrawPreparing {
+    repository: Option<String>,
+}
+
+async fn withdraw_preparing(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    extract::Path(product): extract::Path<String>,
+    Json(new): Json<WithdrawPreparing>,
+) -> Result<Response> {
+    core.withdraw_preparing(&product, new.repository.as_deref(), &by)?;
+    Ok(reply(json!({}))?.into_response())
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

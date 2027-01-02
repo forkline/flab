@@ -7,7 +7,7 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use flab_local::app::{Claim, Reply, Wish};
+use flab_local::app::{Claim, Reply, Wish, place_of_conversation};
 use flab_local::serving;
 use gtk::gio;
 use gtk::glib::{self, MainContext, Priority};
@@ -81,7 +81,7 @@ impl App {
         server: Server,
         engine: Engine,
         claim: Arc<Claim>,
-        folder: Option<String>,
+        wish: Wish,
     ) {
         let app = Rc::new(Self {
             tauri,
@@ -102,7 +102,9 @@ impl App {
         app.watch_server();
         memory::watch_app(|| engine::pages().unwrap_or_default(), Self::took_too_much);
         spawn(async move {
-            match app.open(folder.map_or(Shows::Plain, Shows::Folder)).await {
+            let place = wish.conversation.as_deref().map(place_of_conversation);
+            let shows = wish.folder.map_or(Shows::Plain, Shows::Folder);
+            match app.open(shows, place).await {
                 Ok(_) => {
                     report(&Reply::Opened { port: app.port() });
                     app.quiet();
@@ -152,8 +154,13 @@ impl App {
         }
     }
 
-    async fn open(self: &Rc<Self>, shows: Shows) -> Result<Rc<Window>, String> {
-        let window = Window::open(self, shows).await?;
+    /// A new window, which goes to `place` if somebody asked for one.
+    async fn open(
+        self: &Rc<Self>,
+        shows: Shows,
+        place: Option<String>,
+    ) -> Result<Rc<Window>, String> {
+        let window = Window::open(self, shows, place).await?;
         self.windows.borrow_mut().push(window.clone());
         Ok(window)
     }
@@ -209,7 +216,7 @@ impl App {
     pub fn open_address(self: &Rc<Self>, place: String) {
         let app = self.clone();
         spawn(async move {
-            if let Err(problem) = app.open(Shows::Address(place)).await {
+            if let Err(problem) = app.open(Shows::Address(place), None).await {
                 app.flab.log.say(&format!("no new window: {problem}"));
             }
         });
@@ -253,19 +260,23 @@ impl App {
     }
 
     async fn show(self: &Rc<Self>, wish: Wish) -> Reply {
+        let place = wish.conversation.as_deref().map(place_of_conversation);
         let shows = wish.folder.map_or(Shows::Plain, Shows::Folder);
         let port = self.port();
-        if let Some(window) = self.window_that(&shows) {
-            window.to_front(wish.token.as_deref());
-            return Reply::Focused { port };
-        }
-        match self.open(shows).await {
-            Ok(window) => {
-                window.to_front(wish.token.as_deref());
-                Reply::Opened { port }
+        let (window, reply) = match self.window_that(&shows) {
+            Some(window) => {
+                if let Some(place) = place {
+                    window.go_to(place);
+                }
+                (window, Reply::Focused { port })
             }
-            Err(problem) => Reply::Problem(problem),
-        }
+            None => match self.open(shows, place).await {
+                Ok(window) => (window, Reply::Opened { port }),
+                Err(problem) => return Reply::Problem(problem),
+            },
+        };
+        window.to_front(wish.token.as_deref());
+        reply
     }
 
     /// Waits for the end of the Flab that is shown, whoever started it. The page may reach its port

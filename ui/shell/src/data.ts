@@ -15,6 +15,7 @@ import { createGate } from './gate.ts'
 import { createOpened } from './opened.ts'
 import { createDelivery } from './shared.ts'
 import { isThere } from './talk/there.ts'
+import { createWatched } from './watched.ts'
 
 /** What was read once and is kept until it changes, however many tools show it. */
 interface Entry {
@@ -268,6 +269,7 @@ export function createData(source: Source): FlabApi {
     }
     attended()
   })
+  const watched = source.looksAt && createWatched(source.looksAt)
 
   /** A conversation also says when the person last had it on the screen. */
   async function queried(query: Query) {
@@ -522,7 +524,10 @@ export function createData(source: Source): FlabApi {
 
   return {
     reader,
-    sawConversation: opened.saw,
+    sawConversation(id, isOn) {
+      opened.saw(id, isOn)
+      watched?.(id, isOn)
+    },
     attention: source.attention && {
       ...source.attention,
       looked: opened.looked,
@@ -584,6 +589,7 @@ export function createData(source: Source): FlabApi {
         : source.entries(ref, which),
     follow: following.follow,
     picture: source.picture,
+    changes: source.changes,
     load: source.load,
     save: source.save,
   }

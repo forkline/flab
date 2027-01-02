@@ -35,7 +35,7 @@ impl Core {
             return Err(Error::Invalid(message));
         }
         let folder = match (&filter.conversation, &filter.product) {
-            (Some(id), None) => self.working_folder(id)?,
+            (Some(id), None) => self.folder_to_open(id)?,
             (None, Some(product)) => {
                 let settings = self.settings()?;
                 let product = settings.product(product)?;

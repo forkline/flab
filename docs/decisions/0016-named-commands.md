@@ -49,6 +49,8 @@ How a command is written, with every field and number, is in [Extending Flab](..
 - **The answer names what was on the screen.** That is the command and the others that the yes is for, and beside "Keep it" all commands of the tool. If one of them is different by then, Flab shows them again, also when the tool already has all that you wanted to keep.
 - **What you allowed is in Flab's data folder and never in Git,** with when and by whom. The Tools workspace shows it, and takes it back. A yes to one command from before 29 December 2026 still counts for that command.
 
+The [commands that prepare a private copy](0055-where-a-conversation-works.md#commands-that-prepare-a-private-copy) are no command of a tool. They are allowed on the same page by the same person, and their yes is kept beside these, but it is to their text, so each change asks again.
+
 **What runs is one version:**
 
 - **The command of the version that you see counts.** Flab keeps a command and its files with the page. While the newest files have a mistake, the last version that worked goes on with its own commands and its own scripts. A tool whose folder is gone runs nothing.

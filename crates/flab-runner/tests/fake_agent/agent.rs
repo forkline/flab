@@ -70,8 +70,24 @@ enum Step {
     Busy(bool),
     /// Takes so many milliseconds to answer the next time the runner asks that.
     SlowToAnswer(u64),
+    /// What it does from now on with a message for the running turn.
+    Adds(Adds),
+    /// Works until it has so many of them, of all turns.
+    UntilAdded(usize),
     Exit(i32),
     Hang,
+}
+
+/// Without any of these, it takes one while a turn works, and answers at once.
+#[derive(Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Adds {
+    /// Whether it takes one, whatever works.
+    takes: Option<bool>,
+    /// It answers only when this file is there.
+    until: Option<String>,
+    /// It ends instead of an answer.
+    exit: Option<i32>,
 }
 
 /// From `session/new` or `session/load`.
@@ -83,6 +99,8 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 static CANCELLED: AtomicBool = AtomicBool::new(false);
 static SLOW: AtomicU64 = AtomicU64::new(0);
 static LISTED: AtomicBool = AtomicBool::new(false);
+static ADDS: Mutex<Option<Adds>> = Mutex::new(None);
+static ADDED: AtomicUsize = AtomicUsize::new(0);
 
 /// What survives a restart. A new session starts without calls, but goes on with the script.
 #[derive(Default, Serialize, Deserialize)]
@@ -96,6 +114,9 @@ struct Session {
     prompts: Vec<String>,
     #[serde(default)]
     loads: usize,
+    /// What the messages said that it took into a turn that was going on.
+    #[serde(default)]
+    added: Vec<String>,
     /// The pictures that the prompts had, as they came.
     #[serde(default)]
     pictures: Vec<Value>,
@@ -245,8 +266,40 @@ fn main() {
                 }
                 reply(id, about);
             }
+            Some("_session/steering") if params["prompt"][0]["data"] != "" => {
+                let adds = ADDS.lock().unwrap().clone().unwrap_or_default();
+                let takes = adds.takes.unwrap_or_else(|| BUSY.load(Ordering::SeqCst));
+                if takes {
+                    let mut session = load(&file);
+                    let parts = params["prompt"].as_array().unwrap();
+                    let text = parts.iter().find_map(|part| part["text"].as_str());
+                    session.added.push(text.unwrap_or_default().to_owned());
+                    let pictures = parts.iter().filter(|part| part["type"] == "image");
+                    session.pictures.extend(pictures.cloned());
+                    save(&file, &session);
+                    ADDED.store(session.added.len(), Ordering::SeqCst);
+                }
+                if let Some(code) = adds.exit {
+                    exit(code);
+                }
+                let id = id.clone();
+                thread::spawn(move || {
+                    if let Some(path) = adds.until {
+                        until_exists(&path);
+                    }
+                    reply(
+                        &id,
+                        match takes {
+                            true => json!({"outcome": "injected"}),
+                            false => {
+                                json!({"outcome": "promptRequired", "reason": "noRunningTurn"})
+                            }
+                        },
+                    );
+                });
+            }
+            // Something that nobody could add, so the answer says only whether it works.
             Some("_session/steering") => {
-                assert_eq!(params["prompt"][0]["data"], "");
                 // It said that it can be asked, and then it can't.
                 if args[2].contains("refuses_to_say") {
                     refuse(id, "nobody knows");
@@ -491,10 +544,11 @@ fn perform(step: Step, file: &str, permission: &Mutex<Receiver<Value>>) {
             send(json!({"jsonrpc": "2.0", "method": method, "params": params}));
         }
         Step::Think(time) => thread::sleep(Duration::from_millis(time)),
-        Step::UntilExists(path) => {
-            // It ends by itself, so nothing is left behind if a test fails.
+        Step::UntilExists(path) => until_exists(&path),
+        Step::Adds(adds) => *ADDS.lock().unwrap() = Some(adds),
+        Step::UntilAdded(count) => {
             for _ in 0..6000 {
-                if fs::exists(&path).unwrap() {
+                if ADDED.load(Ordering::SeqCst) >= count {
                     break;
                 }
                 thread::sleep(Duration::from_millis(10));
@@ -510,6 +564,16 @@ fn perform(step: Step, file: &str, permission: &Mutex<Receiver<Value>>) {
         Step::SlowToAnswer(time) => SLOW.store(time, Ordering::SeqCst),
         Step::Exit(code) => exit(code),
         Step::Hang => thread::sleep(Duration::MAX),
+    }
+}
+
+/// It ends by itself, so nothing is left behind if a test fails.
+fn until_exists(path: &str) {
+    for _ in 0..6000 {
+        if fs::exists(path).unwrap() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
     }
 }
 

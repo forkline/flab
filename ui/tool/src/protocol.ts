@@ -1,4 +1,4 @@
-import type { EntryPart, Published, Ref } from './model.ts'
+import type { EntryPart, Published, Ref, WaitingComment } from './model.ts'
 
 /** What a tool may do, from its `extension.yaml`. Its name and where it's from are Flab's words. */
 export interface Manifest {
@@ -94,6 +94,8 @@ export type FromShell =
   | { type: 'theme'; theme: Theme }
   /** The person or the file changed what is set. */
   | { type: 'settings'; settings: Settings }
+  /** What the person wrote in this tool on the conversation of an input, and didn't send yet. */
+  | { type: 'comments'; name: string; comments: WaitingComment[] }
   /** Something that a tool published. Only what is in `listens`. */
   | { type: 'event'; event: Published }
   | { type: 'ping' }
@@ -162,6 +164,8 @@ export type Request =
     }
   /** The bytes of a picture of a message, as a `PictureData`. Only for Flab's own tool. */
   | { type: 'picture'; id: number; input: string; binding: number; ref: Ref; picture: string }
+  /** What a turn of a conversation changed, or without `turn` all of it. */
+  | { type: 'changes'; id: number; input: string; binding: number; ref: Ref; turn?: number }
   | { type: 'list'; id: number; binding: number; kind: string; of: Ref | null }
   /** Every change of a work item. */
   | { type: 'history'; id: number; binding: number; ref: Ref }
@@ -203,12 +207,14 @@ export type Request =
 
 /**
  * `commands` asks for the command palette, and `new-work` for the field that makes a work item. Only
- * the tool that has the keyboard gets them.
+ * the tool that has the keyboard gets them. `terminal` asks to show or hide the terminal, and only
+ * one of Flab's own tools gets that.
  */
 export type FromTool =
   | { type: 'alive' }
   | { type: 'commands' }
   | { type: 'new-work'; below?: Ref }
+  | { type: 'terminal' }
   /** How high the page is, in pixels. Only if the panel `flows`. */
   | { type: 'height'; height: number }
   /** An error in the tool's code that nothing caught. */
@@ -243,6 +249,17 @@ export const opensCommands = (event: KeyboardEvent) => isWithControl(event, 'k')
 
 /** Ctrl+I, or ⌘I on a Mac. It opens the field for a new work item, also from any tool. */
 export const opensNewWork = (event: KeyboardEvent) => isWithControl(event, 'i')
+
+/**
+ * Ctrl+`, which shows and hides the terminal: the key above Tab, or whatever types that character.
+ * Shells and browsers leave it alone. On a Mac it is Ctrl too, because ⌘` goes to another window.
+ */
+export const opensTerminal = (event: KeyboardEvent) =>
+  event.ctrlKey &&
+  !event.metaKey &&
+  !event.altKey &&
+  !event.shiftKey &&
+  (event.code === 'Backquote' || event.key === '`')
 
 const isWithControl = (event: KeyboardEvent, key: string) =>
   (event.ctrlKey || event.metaKey) &&

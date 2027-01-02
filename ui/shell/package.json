@@ -20,6 +20,8 @@
     "@fontsource-variable/red-hat-text": "catalog:",
     "@fontsource-variable/source-serif-4": "catalog:",
     "@forkline/flab-tool": "workspace:*",
+    "@xterm/addon-fit": "catalog:",
+    "@xterm/xterm": "catalog:",
     "svelte": "catalog:"
   },
   "devDependencies": {

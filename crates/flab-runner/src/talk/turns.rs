@@ -4,6 +4,7 @@
 //! A change between two trees says what is different, and not who made it.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,6 +21,8 @@ use crate::{Error, Result};
 
 /// As many files of a change are named.
 const FILES: usize = 1_000;
+/// As many private files are named.
+const NAMED: usize = 10;
 /// As long as a patch can be.
 const PATCH: usize = 4_000_000;
 /// How long reading a change may take.
@@ -376,6 +379,9 @@ async fn compare(
     let mut files = listed(&differing, from, to);
     let gone = store.gone(borrowed, &differing).await?;
     let hidden = hidden(history, from, to, &differing);
+    if let Some(note) = private_note(from, to, &differing) {
+        changes.notes.push(note);
+    }
     let except = gone.union(&hidden).cloned().collect();
     let shown = store
         .show(borrowed, &from.tree, &to.tree, &except, PATCH)
@@ -543,7 +549,33 @@ fn hidden(
         .flat_map(|point| point.left_out.iter().map(LeftOut::name))
         .collect();
     let paths = differing.iter().map(|one| &one.path);
-    paths.filter(|path| left.contains(*path)).cloned().collect()
+    // A tree from before Flab left private files out can have one, which is still not shown.
+    paths
+        .filter(|path| left.contains(*path) || trees::is_private(path))
+        .cloned()
+        .collect()
+}
+
+/// That files with private names are left out, by their names.
+fn private_note(from: &Point, to: &Point, differing: &[Difference]) -> Option<String> {
+    let left = from.left_out.iter().chain(&to.left_out).map(LeftOut::name);
+    let differing = differing.iter().map(|one| one.path.clone());
+    let all = left.chain(differing).filter(|path| trees::is_private(path));
+    let all: BTreeSet<_> = all.collect();
+    if all.is_empty() {
+        return None;
+    }
+    let named = all
+        .iter()
+        .take(NAMED)
+        .map(|path| String::from_utf8_lossy(path));
+    let mut named = named.collect::<Vec<_>>().join(", ");
+    if all.len() > NAMED {
+        write!(named, " and {} more", all.len() - NAMED).expect("a string takes all");
+    }
+    Some(format!(
+        "Files whose names are usually private are left out: {named}"
+    ))
 }
 
 /// The patch with this name, `<from>-<to>.diff`, between two trees that the record has.

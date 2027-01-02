@@ -22,15 +22,17 @@
 //! | `GET /api/conversations/{id}` | Everything about one but its entries: [`crate::Conversation`] |
 //! | `GET /api/attention` | What you did with each conversation: [`crate::Attention`]. Only for Flab's page |
 //! | `POST /api/conversations/{id}/attention` | Writes one [`crate::Fact`] about one, and returns its [`crate::Attended`]. Only for Flab's page |
+//! | `POST /api/looking` | What the person looks at, from [`crate::NewLooking`], so that no notification tells them of it. Only for Flab's page |
 //! | `GET /api/conversations/{id}/entries?before=&limit=&agent=` | A page of entries: [`crate::Page`] |
 //! | `GET /api/conversations/{id}/entries?since=&agent=` | What is new since the `end` of an earlier answer: [`crate::News`] |
 //! | `GET /api/conversations/{id}/pictures/{picture}` | The bytes of a picture of a message, with its content type, never run as a page |
 //! | `POST /api/along` | A card with the exact text for each thing of [`NewAlong`]. Changes nothing |
-//! | `POST /api/conversations/{id}/messages` | Another message, from [`NewMessage`]. It needs a `key`, as above |
+//! | `POST /api/conversations/{id}/messages` | Another message, from [`NewMessage`]. It needs a `key`, as above. With `add` it goes into the turn that works. If it can't, it waits for the end of that, and `why` in its [`crate::Waiting`] says the reason. What became of one that went in is `added` in its entry |
 //! | `POST /api/conversations/{id}/answer` | Answers an open request with [`Reply`] |
 //! | `GET /api/editors` | The editors that are on this computer, the `usual` one, and in `problem` why none can open: [`crate::Editors`]. Starts none. Only for Flab's page |
 //! | `POST /api/conversations/{id}/open-in-editor` | Opens the folder of the conversation in the person's editor, on the computer that runs Flab, and with `file` this file in it, by its path inside the folder. `editor` is the id of the one that the person pressed for, and without it the one of the settings opens. Answers [`crate::Opened`] once the editor is there, after two seconds at most. Only for a press on Flab's own surface, never for a tool that asks |
-//! | `POST /api/conversations/{id}/stop` | Ends the turn that [`Stop`] names |
+//! | `POST /api/conversations/{id}/stop` | Ends the turn that [`Stop`] names. What was added to it and didn't reach the model is taken back, if the engine can: then `added` in its entry is `taken_back`, otherwise `kept` |
+//! | `POST /api/conversations/{id}/prepare` | Where the private copy isn't prepared: runs the commands that the product names, or with `{"without": true}` goes on without them. The result is [`crate::Chosen`]. `asks` means that a person has to allow the commands first. Only for Flab's page |
 //! | `POST /api/conversations/{id}/change` | Another title or model, taking something back, or the work item that it works on, with [`ChangeConversation`]. Says what was taken back |
 //! | `POST /api/conversations/{id}/put-tool-away` | Says that the person doesn't want a tool that its agent shows, with its `tool` and `revision` |
 //! | `POST /api/conversations/{id}/branch` | Makes a branch out of the private copy, with [`NewBranch`] |
@@ -57,11 +59,12 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{Json, Query, Reply as Answer, reading, reply};
+use crate::terminals::Terminals;
 use crate::tools::{InTalk, Tools};
 use crate::{
-    ChangeConversation, ConversationFilter, Core, EntryFilter, Error, Fact, FileFilter, NewAlong,
-    NewBranch, NewConversation, NewMessage, NewNext, NewSummary, Reply, Result, SearchFilter, Stop,
-    Sure, cards, may_talk,
+    ChangeConversation, ChoosePreparing, ConversationFilter, Core, EntryFilter, Error, Fact,
+    FileFilter, NewAlong, NewBranch, NewConversation, NewLooking, NewMessage, NewNext, NewSummary,
+    Reply, Result, SearchFilter, Stop, Sure, cards, may_talk,
 };
 
 /// A message with all its cards.
@@ -98,6 +101,7 @@ pub fn routes() -> Router<Core> {
         .route("/api/conversations/{id}", get(read))
         .route("/api/attention", get(attention))
         .route("/api/conversations/{id}/attention", post(attend))
+        .route("/api/looking", post(looking))
         .route("/api/conversations/{id}/remove-copy", post(remove_copy))
         .route("/api/conversations/{id}/delete", post(delete))
         .route("/api/conversations/{id}/entries", get(entries))
@@ -112,6 +116,7 @@ pub fn routes() -> Router<Core> {
             post(open_in_editor),
         )
         .route("/api/conversations/{id}/stop", post(stop))
+        .route("/api/conversations/{id}/prepare", post(prepare))
         .route("/api/conversations/{id}/change", post(change))
         .route("/api/conversations/{id}/put-tool-away", post(put_tool_away))
         .route("/api/conversations/{id}/branch", post(branch))
@@ -126,6 +131,8 @@ pub fn routes() -> Router<Core> {
 #[serde(deny_unknown_fields)]
 struct Repository {
     repository: Option<String>,
+    /// The commit that a private copy would start from, if not the one of the checkout.
+    from: Option<String>,
 }
 
 async fn place(
@@ -133,7 +140,11 @@ async fn place(
     Path(name): Path<String>,
     Query(wanted): Query<Repository>,
 ) -> Answer {
-    reply(core.place_of(&name, wanted.repository.as_deref()).await?)
+    let from = wanted.from.as_deref();
+    reply(
+        core.place_from(&name, wanted.repository.as_deref(), from)
+            .await?,
+    )
 }
 
 async fn files(
@@ -258,19 +269,25 @@ async fn open_in_editor(
 async fn remove_copy(
     State(core): State<Core>,
     Extension(by): Extension<Asker>,
+    Extension(terminals): Extension<Terminals>,
     Path(id): Path<String>,
     Json(sure): Json<Sure>,
 ) -> Answer {
-    reply(core.remove_copy(&id, sure, &by).await?)
+    let removal = core.remove_copy(&id, sure, &by).await;
+    terminals.close_without_a_folder(&id).await;
+    reply(removal?)
 }
 
 async fn delete(
     State(core): State<Core>,
     Extension(by): Extension<Asker>,
+    Extension(terminals): Extension<Terminals>,
     Path(id): Path<String>,
     Json(sure): Json<Sure>,
 ) -> Answer {
-    reply(core.delete_conversation(&id, sure, &by).await?)
+    let removal = core.delete_conversation(&id, sure, &by).await;
+    terminals.close_without_a_folder(&id).await;
+    reply(removal?)
 }
 
 async fn read(State(core): State<Core>, Path(id): Path<String>) -> Answer {
@@ -288,6 +305,15 @@ async fn attend(
     Json(fact): Json<Fact>,
 ) -> Answer {
     reply(reading(core, move |core| core.attend(&id, fact, &by)).await?)
+}
+
+async fn looking(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Json(new): Json<NewLooking>,
+) -> Answer {
+    core.looks_at(new, &by)?;
+    reply(json!({}))
 }
 
 async fn entries(
@@ -419,6 +445,15 @@ async fn stop(
     Json(new): Json<Stop>,
 ) -> Answer {
     reply(core.stop(&id, new, &by).await?)
+}
+
+async fn prepare(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(new): Json<ChoosePreparing>,
+) -> Answer {
+    reply(core.prepare_copy(&id, new, &by).await?)
 }
 
 async fn change(

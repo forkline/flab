@@ -30,6 +30,8 @@ On 23 December 2026 a sandbox test ran `kill -9 -1` on a developer's machine, fi
 - A run that fails keeps its diff in Flab. A successful run without changes leaves no branch.
 - Commits that a worker made are kept. Flab adds one for uncommitted work.
 
+**What prepares a copy is part of the run.** The commands that the product names [to prepare a private copy](0055-where-a-conversation-works.md#commands-that-prepare-a-private-copy) run in each new copy of a run, once a person has allowed them, and the run records them with their time limit. Without that yes, no run of the product starts.
+
 ### A branch that somebody else may have written
 
 A run can also begin at a commit that your repository doesn't have: [Check it here](../plans/wave-4-work-everywhere.md#4-check-it-here). You see what it changes before anything of it runs, so getting it may not run anything either.
@@ -69,7 +71,7 @@ It costs about 2 ms for each time that Flab looks at a folder, also in a large r
 
 - Flab stops only its own direct child, through the handle it got when starting it.
 - No `pkill`, `killall`, `kill -1` or process-group signals in code, tests, scripts or commands.
-- Flab doesn't search the system for processes.
+- Flab doesn't search the system for processes to stop them. It reads their list only to name what still runs from a terminal that was closed, and signals nothing that it finds so ([0110](0110-a-terminal-is-a-part-of-flab.md)).
 - Never switch off a protection to see whether a test notices.
 - Crash tests run only in a disposable container with its own process space, and wait until V3.
 

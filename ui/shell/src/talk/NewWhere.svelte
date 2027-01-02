@@ -2,7 +2,8 @@
 /** Below the field of a new conversation: what it is about, and where it works. */
 import type { Product } from '@forkline/flab-tool'
 import Icon from '../Icon.svelte'
-import { visibly } from '../visibly.ts'
+import { exactly, visibly } from '../visibly.ts'
+import FromBranch from './FromBranch.svelte'
 import Popped from './Popped.svelte'
 import Starts from './Starts.svelte'
 import { FLAB } from './set-up.ts'
@@ -61,6 +62,8 @@ const placeIs = $derived.by(() => {
 })
 
 const others = $derived(where?.in_folder ?? [])
+const from = $derived(wish.from(product))
+const preparing = $derived(wish.preparing(product))
 const places = $derived<{ type: PlaceType; title: string; about: string }[]>([
   { type: 'copy', title: 'In a private copy', about: 'Your files stay as they are.' },
   {
@@ -204,7 +207,12 @@ const subject = $derived(subjects.find(({ value }) => value === chosen))
             </label>
           {/each}
         </fieldset>
-        {#if type === 'copy' && where && count > 0}
+        {#if type === 'copy' && from && count > 0}
+          <p>
+            Files that you didn’t commit go along only from
+            {where?.branch ? visibly(where.branch) : 'the commit of your folder'}.
+          </p>
+        {:else if type === 'copy' && where && count > 0}
           <fieldset class="files">
             <legend>
               {count === 1 ? 'A file isn’t' : `${count} files aren’t`} committed. Tick what goes along.
@@ -247,6 +255,17 @@ const subject = $derived(subjects.find(({ value }) => value === chosen))
               .join(', ')}.
           </p>
         {/if}
+        {#if preparing?.allowed}
+          <h4>Before the agent begins, it runs</h4>
+          <ol class="prepares">
+            {#each preparing.commands as command, index (index)}
+              <li><code>{exactly(command)}</code></li>
+            {/each}
+          </ol>
+          <button type="button" class="pop-row" onclick={() => void wish.withdrawPreparing(product)}>
+            <span>Don’t allow this any more</span>
+          </button>
+        {/if}
       {:else}
         <h4>Where it works</h4>
         <p>In an empty folder, because it is about no product.</p>
@@ -256,6 +275,9 @@ const subject = $derived(subjects.find(({ value }) => value === chosen))
       {/if}
     {/snippet}
   </Popped>
+  {#if type === 'copy' && product && !inFlab}
+    <FromBranch {id} {wish} {product} {closeOn} {refuses} />
+  {/if}
 </div>
 
 <style>
@@ -272,6 +294,17 @@ const subject = $derived(subjects.find(({ value }) => value === chosen))
   .path {
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  .prepares {
+    margin: 0;
+    padding: 0 10px 0 30px;
+    overflow-wrap: anywhere;
+  }
+
+  .prepares code {
+    white-space: pre-wrap;
+    font: var(--flab-type-size-code) var(--flab-type-code);
   }
 
   .files ul {

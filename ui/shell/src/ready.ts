@@ -142,6 +142,7 @@ export type SettingName =
   | 'daily_file'
   | 'editor'
   | 'task_lists'
+  | 'notifications'
 
 /**
  * The usual model of an engine. Its `usual` is what an older `conversation.model` says for that

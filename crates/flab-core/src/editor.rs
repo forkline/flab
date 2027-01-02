@@ -199,13 +199,13 @@ impl Core {
 
     /// The full paths of the folder of a conversation and of the file in it, if one is named.
     fn to_open(&self, id: &str, file: Option<&str>) -> Result<Vec<PathBuf>> {
-        let folder = self.working_folder(id)?;
+        let folder = self.folder_to_open(id)?;
         let file = file.map(|file| file_in(&folder, file)).transpose()?;
         Ok(iter::once(folder).chain(file).collect())
     }
 
     /// The full path of the folder in which a conversation works, without links.
-    pub(crate) fn working_folder(&self, id: &str) -> Result<PathBuf> {
+    pub(crate) fn folder_to_open(&self, id: &str) -> Result<PathBuf> {
         let conversation = self.conversation(id)?;
         let more = conversation.more.ok_or_else(|| {
             Error::Failed("the folder of this conversation can't be read".to_owned())
@@ -822,6 +822,7 @@ mod tests {
         // With the folder in which it works, inside its own.
         let conversation = |id: &str, works_in: talk::Place| {
             let about = talk::Conversation {
+                prepare: None,
                 id: id.to_owned(),
                 at: Timestamp::now(),
                 by: Some(Asker::page(None)),
@@ -854,18 +855,18 @@ mod tests {
             ("c2", copy(), "worktree"),
         ] {
             let dir = conversation(id, works_in);
-            let refused = core.working_folder(id);
+            let refused = core.folder_to_open(id);
             assert!(matches!(refused, Err(Error::NotFound(_))), "{refused:?}");
             place.write(format!("elsewhere/{id}/file"));
             symlink(place.path(&format!("elsewhere/{id}")), dir.join(name)).unwrap();
-            let refused = core.working_folder(id).unwrap_err().to_string();
+            let refused = core.folder_to_open(id).unwrap_err().to_string();
             assert!(refused.contains("there is a link"), "{refused}");
             fs::remove_file(dir.join(name)).unwrap();
             fs::create_dir(dir.join(name)).unwrap();
-            assert_eq!(core.working_folder(id).unwrap(), dir.join(name));
+            assert_eq!(core.folder_to_open(id).unwrap(), dir.join(name));
 
             talk::say(&dir, &Asker::page(None), None, vec![What::Delete {}]).unwrap();
-            let refused = core.working_folder(id).unwrap_err().to_string();
+            let refused = core.folder_to_open(id).unwrap_err().to_string();
             assert!(refused.contains("is being removed"), "{refused}");
         }
     }

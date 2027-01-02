@@ -25,6 +25,8 @@ const MOST_TEXT: usize = 1_000_000;
 const MOST_WORDS: usize = 200_000;
 /// The most cards with one message.
 const MOST_CARDS: usize = 10;
+/// The most comments with one message, apart from those.
+const MOST_COMMENTS: usize = 50;
 /// In characters.
 const LONGEST_TITLE: usize = 200;
 
@@ -102,6 +104,7 @@ pub async fn cards(tools: &Tools, core: &Core, wanted: NewAlong) -> Result<Along
                         text: made.text,
                         whole: None,
                         lost: None,
+                        comment: None,
                     });
                 }
                 continue;
@@ -172,8 +175,13 @@ pub(crate) fn check_message(text: &str, along: &[Card]) -> Result<()> {
 /// Whether these can be the cards of a message. Only a person sends one, so this is against mistakes:
 /// what an engine can read with a card has to be what the card says it is a part of.
 pub(crate) fn check(along: &[Card]) -> Result<()> {
-    if along.len() > MOST_CARDS {
+    let comments = along.iter().filter(|card| card.comment.is_some()).count();
+    if along.len() - comments > MOST_CARDS {
         return Err(too_many());
+    }
+    if comments > MOST_COMMENTS {
+        let message = format!("at most {MOST_COMMENTS} comments go with one message");
+        return Err(Error::Invalid(message));
     }
     let mut all = 0;
     for card in along {
@@ -202,7 +210,14 @@ pub(crate) fn check(along: &[Card]) -> Result<()> {
             let message = "the card isn’t as Flab made it. Make it again".to_owned();
             return Err(Error::Invalid(message));
         }
-        all += card.text.len() + card.whole.as_ref().map_or(0, String::len);
+        let comment = card.comment.as_deref();
+        if comment.is_some_and(|one| one.trim().is_empty() || one.len() > CARD) {
+            let message = format!("a comment has 1 to {CARD} bytes");
+            return Err(Error::Invalid(message));
+        }
+        all += card.text.len()
+            + card.whole.as_ref().map_or(0, String::len)
+            + comment.map_or(0, str::len);
     }
     if all > MOST_TEXT {
         let message = "that is too much text for one message. Remove a card".to_owned();
@@ -244,6 +259,7 @@ fn card(about: Ref, title: &str, text: &str, mut lost: u64) -> Card {
             .map_or_else(|| text.to_owned(), |whole| cut(whole, CARD)),
         whole,
         lost: (lost > 0).then_some(lost),
+        comment: None,
     }
 }
 
@@ -574,6 +590,13 @@ mod tests {
         bad(|card| card.title = " ".into());
         bad(|card| card.about = Some(Value::from("not a reference")));
         assert!(check(&vec![good.clone(); MOST_CARDS + 1]).is_err());
+        bad(|card| card.comment = Some(" ".into()));
+        let comment = Card {
+            comment: Some("Round it".into()),
+            ..card(thing(), "cart.js L25", "+  total()", 0)
+        };
+        check(&vec![comment.clone(); MOST_COMMENTS]).unwrap();
+        assert!(check(&vec![comment; MOST_COMMENTS + 1]).is_err());
         let large = card(thing(), "Large", &"y".repeat(WHOLE), 0);
         assert!(check(&vec![large; 6]).is_err());
     }

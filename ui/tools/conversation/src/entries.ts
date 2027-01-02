@@ -1,5 +1,6 @@
 import type { Entry, EntryPart, Ref } from '@forkline/flab-tool'
 import { type Drawn, draw, type Uses } from './entry.ts'
+import type { Folding } from './folding.ts'
 import { button, make } from './make.ts'
 
 /**
@@ -42,6 +43,7 @@ export async function showAll(
   stay: () => void,
   /** Hears of each entry that comes while the conversation is shown. */
   came: (entry: Entry) => void,
+  folding: Folding,
 ) {
   const newestOne = uses.arrivals.list(signal)
   const reply = uses.replies(signal)
@@ -72,10 +74,13 @@ export async function showAll(
     if ('n' in part) {
       if (there) {
         there.show(part)
+        folding.change(part)
         gather(there.element.parentElement)
       } else if (n < oldest && known.size > 0) ahead.set(n, part)
       else {
-        append(add(part))
+        const element = add(part)
+        append(element)
+        folding.add(part, element, 'after')
         came(part)
       }
     } else there?.add(part.add)
@@ -95,10 +100,19 @@ export async function showAll(
   place.setAttribute('aria-busy', 'true')
   const first = await view.entries(ref, { limit: atFirst })
   if (signal.aborted) return
-  for (const entry of first.entries) append(add(entry))
+  for (const entry of first.entries) {
+    const element = add(entry)
+    append(element)
+    folding.add(entry, element, 'after')
+  }
+  folding.settle(true)
   place.replaceChildren(older, newest)
   stay()
-  void follow(uses, ref, { after: first.end, signal }, take, stay).catch(fail)
+  const settle = () => {
+    folding.settle()
+    stay()
+  }
+  void follow(uses, ref, { after: first.end, signal }, take, settle).catch(fail)
 
   let box: HTMLElement | undefined
   let { more } = first
@@ -115,9 +129,13 @@ export async function showAll(
           box = make('div', 'box')
           older.prepend(box)
         }
-        box.prepend(add(waiting.pop() as Entry))
+        const entry = waiting.pop() as Entry
+        const element = add(entry)
+        box.prepend(element)
+        folding.add(entry, element, 'before')
       }
       gather(box)
+      folding.settle(true)
       stay()
     }
   }
@@ -130,21 +148,22 @@ export async function showAll(
   }
 }
 
-/** The entry before or after this one, also in another box. */
+/** The entry before or after this one that is in view, also in another box. */
 export function neighbour(entry: Element, step: 1 | -1): HTMLElement | undefined {
   const next = step > 0 ? 'nextElementSibling' : 'previousElementSibling'
   const end = step > 0 ? 'firstElementChild' : 'lastElementChild'
   let at: Element | null = entry
-  // Up to the messages themselves, and no further.
-  while (at && !at[next]) {
-    const parent: Element | null = at.parentElement
-    if (!parent || parent.matches('main, .inside')) return
-    at = parent
-  }
-  at = at?.[next] ?? null
-  while (at && at.localName !== 'article') at = at[end]
-  // One that is folded into the line before it.
-  return at && (at as HTMLElement).hidden ? neighbour(at, step) : ((at as HTMLElement) ?? undefined)
+  do {
+    // Up to the messages themselves, and no further.
+    while (at && !at[next]) {
+      const parent: Element | null = at.parentElement
+      if (!parent || parent.matches('main, .inside')) return
+      at = parent
+    }
+    at = at?.[next] ?? null
+    while (at && at.localName !== 'article' && !at.matches('[hidden]')) at = at[end]
+  } while (at?.matches('[hidden], .folded'))
+  return (at as HTMLElement | null) ?? undefined
 }
 
 /** The entry in the middle of what is visible. */

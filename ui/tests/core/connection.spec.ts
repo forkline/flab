@@ -3,8 +3,12 @@ import type { Page } from '@playwright/test'
 import { goToRuns, selectRun, title } from '../flab.ts'
 import { expect, list, press, question, runsOf, start, state, test, viewer } from './base.ts'
 import { approve, Bench, write } from './bench.ts'
+import { strip } from './talking.ts'
 
 const signInTitle = (page: Page) => page.getByRole('heading', { name: 'Sign in to Flab' })
+/** The address after a link to the conversation `c-1`, which isn't there. */
+const onlyItsPlace = /^http:\/\/localhost:\d+\/#work\/conversation\/c-1$/
+const notThere = 'This conversation isn’t there any more.'
 const gone = (page: Page) => page.getByText('Flab isn’t answering.')
 
 test('the page says how to sign in, and goes on once somebody did', async ({
@@ -27,6 +31,52 @@ test('the page says how to sign in, and goes on once somebody did', async ({
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Today')
   await page.reload()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Today')
+})
+
+test('a link can lead to a conversation, and only its address stays', async ({ create, page }) => {
+  const bench = await create()
+  await bench.serve()
+  await page.goto(`${await bench.link()}/work/conversation/c-1`)
+  await expect(strip(page)).toContainText(notThere)
+  await expect(page).toHaveURL(onlyItsPlace)
+})
+
+test('whatever else follows the code is dropped', async ({ create, page }) => {
+  const bench = await create()
+  await bench.serve()
+  const another = (await bench.link()).split('#')[1]
+  for (const place of [
+    'settings/day',
+    'work/conversation/c-1/sign-in=x',
+    'work/conversation/..%2Fc',
+    another,
+  ]) {
+    // Without what the time before left in the address.
+    await page.goto('about:blank')
+    await page.goto(`${await bench.link()}/${place}`)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Today')
+    await expect(page).toHaveURL(/^http:\/\/localhost:\d+\/$/)
+  }
+})
+
+test('an expired link to a conversation says so, and the page goes there once somebody signed in', async ({
+  create,
+  page,
+  context,
+}) => {
+  const bench = await create()
+  await bench.serve()
+  const link = await bench.link()
+  bench.database('UPDATE sign_in_link SET expires = 0')
+  await page.goto(`${link}/work/conversation/c-1`)
+  await expect(signInTitle(page)).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('This link has expired')
+  await expect(page).toHaveURL(onlyItsPlace)
+
+  // As `flab` does it, in a tab of its own.
+  await bench.open(await context.newPage())
+  await expect(strip(page)).toContainText(notThere)
+  await expect(page).toHaveURL(onlyItsPlace)
 })
 
 test('an expired link says what to do', async ({ create, page }) => {

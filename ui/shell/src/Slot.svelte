@@ -12,11 +12,15 @@ export interface Services {
   onCommands(): void
   /** The same for a new work item. */
   onNewWork(below?: Ref): void
+  /** The same for the terminal of the conversation in front. */
+  onTerminal(): void
   /** Goes to where Flab shows this. True if it did. */
   /** A question or a form of Flab's is open, and nothing switches below it. */
   isBusy(): boolean
   /** `by` is the panel whose tool asks. */
   onShow(ref: Ref, by?: number): Promise<boolean>
+  /** Shows what the conversation of this panel changed, beside it. */
+  onChange(by: number): Promise<boolean>
   /** Gives back why it doesn't happen, or how it can go on. */
   onConfirm(
     tool: Tool,
@@ -73,8 +77,11 @@ import OpenFolder from './talk/OpenFolder.svelte'
 import Popped from './talk/Popped.svelte'
 import Strip from './talk/Strip.svelte'
 import type { TalkServices } from './talk/services.ts'
+import TerminalButton from './talk/TerminalButton.svelte'
+import TerminalPane from './talk/TerminalPane.svelte'
 import ThereStrip from './talk/ThereStrip.svelte'
 import type { TalkAbout } from './talk/talk-about.ts'
+import { terminalsOf } from './talk/terminals.svelte.ts'
 import { isThere } from './talk/there.ts'
 import { yourEditor } from './talk/your-editor.svelte.ts'
 import { type Asked, CommandRuns } from './tool-commands.svelte.ts'
@@ -108,6 +115,8 @@ interface Props {
   /** The user selected it. A tool can also select something by itself, such as when it opens. */
   onSelectByUser(name: string): void
   onTogglePin(name: string): void
+  /** Shows what the conversation of this panel changed, beside it. */
+  onChange?: () => void
   /** The person wants to talk in this conversation, or in a new one. `isBegun`: they just began it. */
   onTalk?: (conversation: Ref | null, isBegun?: boolean) => void
   /** On a phone: to the list that this panel came from. */
@@ -170,6 +179,7 @@ const {
   onSelectByUser,
   onTogglePin,
   onTalk,
+  onChange,
   onList,
   isBare = false,
   hasList = false,
@@ -281,6 +291,21 @@ const folder = $derived(isTalk && talked && !preview ? about?.folder : undefined
 $effect(() => {
   if (folder) untrack(() => void yours.read())
 })
+
+/** The same there: a shell is for no code that nobody has read. */
+const terminals = $derived(
+  isTalk && talked && !preview ? terminalsOf(services.api.talks, talked) : undefined,
+)
+/** After the terminal, the person goes on with their message. */
+function toMessage() {
+  const field = panel?.querySelector<HTMLElement>('[data-draft]')
+  // On a phone that would open the keyboard, over what they want to see.
+  const isRoomy = !matchMedia('(width < 760px)').matches
+  const target =
+    isRoomy && field?.checkVisibility() ? field : panel?.querySelector<HTMLElement>('[data-terminal]')
+  target?.focus({ preventScroll: true })
+  target?.dispatchEvent(new Event('flab:chosen', { bubbles: true }))
+}
 
 const commands = untrack(() => new CommandRuns(services.api.commands, tool.name))
 const asked = $derived(commands.asked[0])
@@ -489,6 +514,8 @@ function connect(frame: HTMLIFrameElement) {
       onChoose: (input, ref) => !services.isBusy() && (onChoose?.(input, ref) ?? false),
       onCommands: services.onCommands,
       onNewWork: services.onNewWork,
+      // One of somebody else could move what a person types into a shell.
+      onTerminal: tool.from === 'flab' && !preview ? services.onTerminal : undefined,
       onShow: (ref) => services.onShow(ref, id),
       onConfirm: (...what) => services.onConfirm(tool, ...what),
       onAllow: services.onAllow,
@@ -523,6 +550,14 @@ $effect(() => {
 })
 $effect(() => {
   for (const { name, ref } of inputs) host?.setInput(name, ref)
+})
+/** What somebody wrote in this tool, and which waits at the field. A preview gets nobody's words. */
+$effect(() => {
+  if (preview || !tool.requests.includes('flab/conversation.comment')) return
+  for (const { name, ref } of inputs) {
+    if (ref !== null && ref.kind !== 'flab/conversation') continue
+    host?.setComments(name, ref ? services.talk.drafts.commentsOf(ref.id, tool.name) : [])
+  }
 })
 $effect(() => {
   for (const [name, ref] of Object.entries(selections)) {
@@ -593,6 +628,7 @@ function togglePins() {
     {#if folder && talked}
       <OpenFolder id="slot-{id}-editor" conversation={talked} {folder} {yours} />
     {/if}
+    {#if terminals}<TerminalButton {terminals} />{/if}
     <!-- Nothing of what it has is there before a conversation that makes something begins. -->
     {#if isTalk && (conversation || !making)}
       <div class="menu">
@@ -846,8 +882,20 @@ function togglePins() {
       asksBelowTool={idsAsked}
       {making}
       onChoose={onTalk}
+      {onChange}
       bind:about
     />
+  {/if}
+  {#if terminals}
+    {#key terminals}
+      <TerminalPane
+        id="slot-{id}-terminal"
+        {terminals}
+        talks={services.api.talks}
+        {theme}
+        onLeave={toMessage}
+      />
+    {/key}
   {/if}
 </Panel>
 

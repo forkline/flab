@@ -195,6 +195,7 @@ fn a_request_that_is_sent_again_has_what_is_written_worked_on() {
         text: "Next".to_owned(),
         along: Vec::new(),
         pictures: Vec::new(),
+        add: false,
     };
     talk::say(&dir, &Asker::page(None), Some("k2"), vec![message]).unwrap();
     assert_eq!(prompts(&bench), json!(["First"]));

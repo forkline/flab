@@ -1,7 +1,8 @@
 //! Flab without a UI: work items, runs and their history. See `docs/architecture.md`.
 //!
-//! [`Core`] has every operation. [`http`] offers them to other programs. There is no state in memory,
-//! so several processes can use the same data folder at once, such as `flab serve` and `flab run`:
+//! [`Core`] has every operation. [`http`] offers them to other programs. Nothing that has to last is
+//! only in memory, so several processes can use the same data folder at once, such as `flab serve` and
+//! `flab run`:
 //!
 //! ```text
 //! settings.json     where things are on this machine, written by you. The Setup page sets single
@@ -64,6 +65,7 @@ mod index;
 pub mod interface;
 pub mod journal;
 mod lines;
+mod looking;
 mod map;
 pub mod model;
 mod next;
@@ -73,6 +75,7 @@ mod off;
 mod outdated;
 mod pictures;
 pub mod places;
+mod preparing;
 pub mod private;
 mod product_notes;
 #[cfg(test)]
@@ -89,6 +92,8 @@ mod sentence;
 mod serving;
 mod sign_in;
 pub mod stored;
+pub mod telling;
+pub mod terminals;
 mod there;
 pub mod tickets;
 pub mod tools;
@@ -120,10 +125,10 @@ pub use attention::{Attended, Attention, Done, Fact, Later};
 pub use branches::{Look, NewLook, NewOf, TicketOf};
 pub use changes::Change;
 pub use conversations::{
-    BeginsElsewhere, BeginsHere, ChangeConversation, Conversation, ConversationFilter,
-    ConversationSummary, Conversations, Details, EngineAbout, Engines, Named, NewBranch,
-    NewConversation, NewMessage, NewPlace, Reply, RepositoryStarts, Stop, Stopping, Waiting, Where,
-    may_talk, state_name,
+    BeginsElsewhere, BeginsHere, ChangeConversation, ChoosePreparing, Chosen, Conversation,
+    ConversationFilter, ConversationSummary, Conversations, Details, EngineAbout, Engines, Named,
+    NewBranch, NewConversation, NewMessage, NewPlace, Reply, RepositoryStarts, Stop, Stopping,
+    Waiting, Where, may_talk, state_name,
 };
 pub use day::{Day, DayFile};
 pub use definition_guide::DEFINITIONS;
@@ -136,6 +141,7 @@ pub use error::{Error, Result};
 pub use files::FileFilter;
 pub use flab_runner::remove::Left;
 use goal::GoalStart;
+pub use looking::{Looking, NewLooking};
 pub use next::{
     ASK_FOR_NOTE, ASK_FOR_SUMMARY, Asked, From as NextFrom, InCopy, Made, Make, NewNext,
     NewSummary, NextLook, Summary as NextSummary,
@@ -144,6 +150,7 @@ use note_agents::NotesFor;
 pub use note_agents::{NewNotes, NewNotesLook, NoteLine, NotesBefore, NotesThen};
 pub use notes::{ChangeNotes, Notes, NotesFilter, Version, WRITES, may_write};
 pub use off::{Extension, Off};
+pub use preparing::Preparing;
 pub use product_notes::{NoteList, NoteShown, NoteSummary};
 pub use query::{Answer, Moment, Row};
 pub use removal::{CopyChange, CopyRemoved, LeftOver, Loses, LosesCopy, Removal, Sure};
@@ -215,6 +222,8 @@ struct Shared {
     checking: tokio::sync::Mutex<()>,
     /// Held while a folder dialog is open.
     choosing: Arc<tokio::sync::Mutex<()>>,
+    /// What the pages that are open here say that the person looks at.
+    looking: Mutex<Looking>,
 }
 
 /// Which runs to list. Without a filter, all of them.
@@ -365,6 +374,7 @@ impl Core {
                 follows: watch::Sender::new(()),
                 checking: tokio::sync::Mutex::default(),
                 choosing: Arc::default(),
+                looking: Mutex::default(),
             }),
         })
     }
@@ -674,6 +684,7 @@ impl Core {
         };
         let (notes_then, notes) = notes.unzip();
         let request = Request {
+            prepare: self.preparation(&product, &repository)?,
             factory,
             checks: product.checks.clone(),
             repository,
