@@ -183,13 +183,15 @@ export interface Actions {
    * Puts what the person wrote about something at the field of this conversation, such as on some
    * lines of a change. They see it there, and it goes with their next message. Nothing is sent. Call it
    * right after they pressed something for it. Another one with the same `key` takes its place, and an
-   * empty `comment` takes it away. `title` is one line that says what it is about, such as a file and
-   * its line, and `text` has what it is on. `flab.watchComments` says which ones are still there.
+   * empty `comment` takes it away. Without a `comment`, only `text` goes along, such as a passage that
+   * they chose. `title` is one line that says what it is about, such as a file and its line, and `text`
+   * has what it is on. `at` is the number of the entry of the conversation that it is from, and a press
+   * there leads to it. `flab.watchComments` says which comments are still there.
    * Needs `flab/conversation` in `reads`, or an input of that kind.
    */
   'flab/conversation.comment': {
     target: 'flab/conversation'
-    values: { key: string; title: string; text: string; comment: string }
+    values: { key: string; title: string; text: string; comment?: string; at?: number }
   }
   /**
    * Opens Flab's form for a new panel, with this `query` and `show` as JSON. Only runs, work items and
@@ -955,6 +957,8 @@ export interface ConversationSummary {
     /** The engine's own word for it. */
     mode: string
     name?: string
+    /** What the engine says that it does, in one line. */
+    description?: string
     /** How much it asks, if the engine says it in Flab's words. */
     asks?: string
     /** It uses an API key, so the person pays for what is used. */
@@ -1159,6 +1163,10 @@ export interface ConversationDetails {
    * says it uses, which can still be the one before.
    */
   chosen_model?: string
+  /** How much effort that model takes, as the engine calls the level. Nothing if it has no levels. */
+  effort?: string
+  /** The level that was chosen for it, from the next message on. */
+  chosen_effort?: string
   /** The mode that was chosen for it, if its engine only gets it with the next message. */
   chosen_mode?: string
   /** What the person read about its mode before the first message, if they chose none. */
@@ -1170,7 +1178,11 @@ export interface ConversationDetails {
    * The mode that its latest session was opened with, and what it can be changed to. `modes` is only
    * for Flab's own tools.
    */
-  opened?: { at: string; mode: string; modes?: { mode: string; name?: string }[] }
+  opened?: {
+    at: string
+    mode: string
+    modes?: { mode: string; name?: string; description?: string }[]
+  }
   /**
    * The messages that weren't sent yet. They become entries when they are. Their cards by name only:
    * who takes a message back gets all of them. `text` and `along` are only for Flab's own tools.
@@ -1182,6 +1194,10 @@ export interface ConversationDetails {
     text?: string
     along?: Pick<Card, 'about' | 'title' | 'comment'>[]
     pictures?: Picture[]
+    /** It is to go into the turn that works. */
+    add?: boolean
+    /** Why it waits although it is to be added. Without this, it goes in soon. */
+    why?: string
   }[]
   /**
    * What an agent asks for. Only the person can answer, in Flab's own part of the page. A tool that

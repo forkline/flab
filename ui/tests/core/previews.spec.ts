@@ -11,7 +11,6 @@ import { dialog, form } from './forms.ts'
 import {
   begin,
   card,
-  choose,
   crate,
   done,
   isFirefox,
@@ -24,12 +23,22 @@ import {
   shows,
 } from './previewing.ts'
 import { floor, greedy, hangs, noAllowlist, pushy, thief } from './previews.ts'
-import { click, ended, field, more, press, strip, write } from './talking.ts'
+import { click, ended, field, more, press, talk as said, strip, write } from './talking.ts'
 
-/** Loads the page anew, which begins with no conversation, and goes back to the one that was open. */
+/** The address names the conversation, and with that it is shown. Nobody has to choose it. */
+async function isBack(page: Page) {
+  await expect(page).toHaveURL(/#mine\/conversation\/\w+$/)
+  await expect(
+    said(page).getByRole('heading', { name: 'Show my runs as a factory floor', level: 1 }),
+  ).toBeVisible()
+}
+
+/** Loads the page anew, which shows the same conversation again. */
 async function again(page: Page) {
+  const address = page.url()
   await page.reload()
-  await choose(page, /Show my runs/)
+  await isBack(page)
+  expect(page.url()).toBe(address)
 }
 
 /**
@@ -370,7 +379,7 @@ test('a preview that works in one tab opens in a copy of that tab too', async ({
       sessionStorage.setItem('this tab', name ?? '')
   }, name)
   await copy.goto(page.url())
-  await choose(copy, /Show my runs/)
+  await isBack(copy)
   await expect(crate(copy)).toBeVisible()
   expect(await nameOf(copy)).not.toBe(name)
   expect(await nameOf(page)).toBe(name)

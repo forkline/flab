@@ -30,6 +30,7 @@ import type { replies } from './replies.ts'
 import {
   agentStates,
   answersOf,
+  joined,
   marks,
   nameOf,
   noteOf,
@@ -74,6 +75,9 @@ export interface Drawn {
   /** The first message of a person after it, for an answer. */
   replied?(reply: string): void
 }
+
+/** Draws what an entry only has when somebody opens it, for who searches in it. */
+export const fills = new WeakMap<Element, () => void>()
 
 /** Bytes of a long output that are read at once. */
 const mostOutput = 2_000_000
@@ -155,6 +159,7 @@ function said(first: Entry, { open, view, picture, signal, elsewhere, asking, li
         name === 'Flab' &&
           'Flab sent this at the time that you set. You wrote it earlier, for that.',
         entry.type === 'message' && name !== 'You' && name !== 'Flab' && `${name} wrote this.`,
+        entry.type === 'message' && entry.added && joined[entry.added],
         entry.type === 'answer' && entry.cut && 'It was very long, and the rest isn’t here.',
       ]
       setText(below, notes.filter(Boolean).join(' '))
@@ -297,11 +302,13 @@ function thought(_: Entry, { open }: Uses): Drawn {
     const first = source.trim().split('\n', 1)[0]?.replaceAll('**', '').slice(0, 200) ?? ''
     say({ mark: 'thought', state: 'Thought', title: first })
     // While it's folded, nobody needs its drawing with each new word.
-    if (details.open) {
-      block ??= text(details, { heading: 3, onLink: open })
-      block.show(source)
-    }
+    if (details.open || block) fill()
   }
+  function fill() {
+    block ??= text(details, { heading: 3, onLink: open })
+    block.show(source)
+  }
+  fills.set(element, fill)
   details.addEventListener('toggle', write)
   return {
     element,
@@ -582,6 +589,7 @@ function agent(first: Entry, uses: Uses): Drawn {
   const { details, say } = step(element)
   let latest = first
   const inside = make('div', 'inside')
+  if (first.type === 'agent') element.dataset.agent = first.id
   details.append(inside)
   let following: AbortController | undefined
   // Only while somebody looks at it, so that a busy one in the background costs nothing.

@@ -14,10 +14,14 @@ fn switches_to(mode: &str) -> Value {
     json!({"raw": status.to_string()})
 }
 
+/// What Flab says of plan mode, which isn't about how much it asks.
+const PLANS: &str = "Looks around and writes a plan, which you allow before it begins";
+
 fn mode(mode: &str, name: &str, asks: Option<&str>) -> Mode {
     Mode {
         mode: mode.into(),
         name: Some(name.into()),
+        description: (mode == "plan").then(|| PLANS.to_owned()),
         asks: asks.map(str::to_owned),
         paid: false,
     }

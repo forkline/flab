@@ -1,6 +1,6 @@
 # 0061. A conversation is a thing of its own, and a runner holds its engine
 
-**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [Pictures in a message](#pictures-in-a-message) was decided on 31 December 2026. It is built, and [how they get into the field](0057-the-field-is-flabs.md#pictures) is in 0057. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026, and [its address](#its-address) on 1 January 2027. [A message for the turn that works](#a-message-for-the-turn-that-works) was decided on 2 January 2027, and is built up to the API. [When it tells you](#when-it-tells-you) was decided and built on 2 January 2027.
+**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [Pictures in a message](#pictures-in-a-message) was decided on 31 December 2026. It is built, and [how they get into the field](0057-the-field-is-flabs.md#pictures) is in 0057. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026, and [its address](#its-address) on 1 January 2027. [A message for the turn that works](#a-message-for-the-turn-that-works) was decided and built on 2 January 2027. [When it tells you](#when-it-tells-you) was decided and built on 2 January 2027.
 
 ## Context
 
@@ -85,7 +85,7 @@ Decided on 2 January 2027. Until then every message waited, and "Stop and send" 
 **If it can't be added, it waits,** and the conversation says why: the engine can't, or there is another reason:
 
 - It begins with a `/`. A command begins a turn of its own.
-- You chose another mode or model since the turn began. That counts from the next turn on, and you wrote the message for it.
+- You chose another mode, model or level of effort since the turn began. That counts from the next turn on, and you wrote the message for it.
 - One that you wrote before, also to be added, waits. They go in the order in which you wrote them.
 - The engine didn't take it. Flab asks a second time only if the first was before the engine had said anything in this turn, because OpenCode says in that moment that nothing works.
 
@@ -282,7 +282,7 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 - **One or two columns, broken lines and white space** are buttons, and stay as somebody chose them. In two columns, a line stands beside the one that replaced it, which is the one that has most words in common, and the words that differ are marked.
 - **Without white space** the tool itself compares the lines. So it holds for the change that is there, and nothing is read again.
 - **What was added has a solid edge and what was removed a broken one,** so nobody has to tell the two by their colour.
-- **Code has the colours of the theme's groups,** mixed with that of its text, so they can be read in each theme. A small reader in `@forkline/flab-tool/syntax` knows comments, texts, numbers and the words of about twenty languages, and no grammar. It can be wrong in a rare line, such as a regular expression with a quote in it.
+- **Code has the colours of the theme's groups,** the same ones as in an answer. See [Colours for code](#colours-for-code). Each side of a change is read by itself, so a comment that was taken out colours nothing that stays.
 - **Lines that are as before are left out,** with how many. They can't be unfolded: the patch has three of them around each change, and the tool gets no whole files.
 
 **Only the lines near the ones in view are on the page.** The rest has its place and no content, so 10,000 lines can be read 0.15 to 0.18 s after the press, and 100 after 0.10 s ([measured](../experiments/0164-a-change-of-10000-lines.md)).
@@ -295,6 +295,8 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 - **It stays at its lines too, until it is sent.** A press there changes it. Removed at one place, it is gone at the other. If a newer turn changed the lines, the card at the field still has them as you saw them, and the tool shows the comment no more.
 - **The agent gets the lines as well as their numbers,** with `+` and `-`, because the numbers can be others by the time it reads them.
 - **The message in the conversation shows each comment,** under its file and line. The lines open with a press.
+- **One that you didn't add yet stays with its conversation,** as what you write in the field does, also through a reload and in the turn that you wrote it on. If its lines are gone when you come back, your words are above the change until you remove them.
+- **The keyboard stays on its line** when the lines around it are drawn again, such as after a comment was removed at the field.
 - **While you write, the change stays as it is.** One sentence says that there is a newer one, and it comes when the comment is done.
 - **"Seen" folds a file,** and the line above says how many you have seen. It is remembered in this browser for what the file holds: once an agent changes it again, it is unfolded and not seen. So is a file that "All" shows with other changes than "This turn".
 
@@ -402,7 +404,7 @@ While a turn works, after one that was cut off or failed, and after one that end
 
 ### What each command does
 
-The list of the engine and the model has all of the engine's commands behind one press, until there is a menu at `/` ([W17](../plans/workspace-and-harnesses.md#the-parts)). It says that the words are the engine's or the repository's and not Flab's, and shows them as text only. That sentence stays in view, however long the list is. A command without a description says so.
+The [menu at `/`](0057-the-field-is-flabs.md#commands-and-files) has all of the engine's commands with what they do, in the words of the engine or the repository and not in Flab's, as text only. A command without a description has only its name.
 
 ### What it makes
 
@@ -423,7 +425,7 @@ The list of the engine and the model has all of the engine's commands behind one
 
 - One line never takes the place of one line. Words alone aren't steps, so they don't fold.
 - [A message that you added](#a-message-for-the-turn-that-works) is never folded. The turn goes on around it, so its steps stay in view until the turn ends, and then one line stands for those before and after the message.
-- Each step stays an entry of its own at its place, and is only not drawn. Flab's own search opens the line that it finds something in. **The browser's search doesn't look into a closed line.**
+- Each step stays an entry of its own at its place, and is only not drawn. Flab's own search opens the line that it finds something in. The browser's search doesn't look into a closed line, so there is [one of Flab's own](#finding-words-in-it).
 - It works on the entries that the page gets. The steps of another agent and of a run are drawn as before.
 
 **What you read doesn't move.** Before steps fold, the page remembers where the thing is that you look at: the newest one if you follow the end, otherwise the first one in view. It is there afterwards. If nothing above can come down, as in a short conversation, the room above the first message grows by what is missing, and what comes next uses it up. The steps stay open if you are reading them: one of them is in view and you don't follow the end, or one is unfolded or has the focus.
@@ -432,14 +434,36 @@ The list of the engine and the model has all of the engine's commands behind one
 
 **An entry says what the page needs for this:** a message has `seconds` once its turn has ended, but not one that was added to the turn, and a form has its `questions`, each with its words and the names of its choices. So an answer is shown in the words that you chose from, and not as `q0: even`. Each engine names the fields of its form in its own way, and the runner reads both.
 
+### Finding words in it
+
+`Ctrl+F`, `⌘F` on a Mac, or the keys that you [chose for it](0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change), open a small bar at the top of the conversation, from its text and from the field. So does "Find in it" in its menu. The bar lies over the text, so nothing moves when it comes. It says "3 of 12", `Enter` goes to the next one and `Shift+Enter` to the one before.
+
+- **It finds what one could read there,** without regard to capitals and accents, as the search of all conversations does: messages, answers, every step with what it shows of its output, thoughts that nobody opened, and what other agents did. In the parts that the page hasn't read yet it goes on as they arrive, and says so until then.
+- **Going to one opens what it is in,** such as the line of the steps, a step or another agent, and closes it again when you go on to the next.
+- **`Esc` leads back to where you were,** with everything closed that it opened. "Close" stays at the one that it found.
+- **It doesn't look into what needs a further read:** the rest of an output that is too long to be shown, and the lines of a change until they are open. The tool Change has a search of its own, on the same keys.
+- It marks the words without changing the page, so what an answer shows and what one copies stay as they were. Searching stops every 8 ms to let the page draw.
+
+**A tool says that it can be searched** with `flab.onFind`. The shell then has the menu entry for its panel, and the keys for finding, in the tool and in its panel, go to it. Without that, the browser's own search opens as before. The tool Change says it too. In the field of a conversation, it is that of the conversation.
+
+### A passage for the next message
+
+**Select text in an answer, and "Quote" and "Comment" are beside it.** "Quote" puts the passage at the field as a card. "Comment" first takes a word of your own, and the card has both. With the keyboard, `q` on an answer selects its first paragraph, `Shift` with the arrows changes that, `q` again quotes it and `c` comments on it.
+
+- The card names the message that it is from, and a press on the card leads back to it ([0057](0057-the-field-is-flabs.md#what-goes-along)).
+- A passage is within one entry. The same passage again is the same card.
+- **A comment that isn't added yet stays with its conversation,** also through a reload.
+- A conversation elsewhere has no field here, so the buttons aren't there.
+
 ### Colours for code
 
-The conversation tool colours code itself, with about 300 lines: comments, words of the language, text, numbers, names, and the lines of a diff. It knows about 20 groups of languages by their usual names after a fence, and no grammar. What it doesn't know has no colours. All colours are ones that the theme has already, and a test checks their contrast on the colour behind code in every theme.
+Flab has one small reader for code, `@forkline/flab-tool/syntax`, and one set of colours for what it finds, `@forkline/flab-tool/code`. Answers, the tool Change and the block `diff` use both, so the same line looks the same in each of them. It knows comments, words of the language, text, numbers, names, and the lines of a diff, in about 20 groups of languages by their usual names after a fence or the ending of a file, and no grammar. It can be wrong in a rare line, such as a regular expression with a quote in it. What it doesn't know has no colours. All colours are mixed from the theme's groups and its text, and a test checks their contrast in every theme, on the colour behind code and on those of added and removed lines.
 
 - **What a model writes can be anything,** so no pattern tries the same place in two ways, and a text or a comment without an end is taken whole. The time grows with the length only.
 - It makes elements from parts of the text and never HTML. What you copy is what was written.
 - The first 50 lines have their colours at once. The others get them in pieces of 5 ms, and the browser skips what isn't in view. After 300,000 characters there are no more. [Experiment 165](../experiments/0165-reading-a-long-conversation.md) has the numbers.
 - While an answer arrives, only its last 50 lines are read again.
+- A line of a change with more than 2,000 characters has no colours.
 - A block of code is at most three quarters as high as the window, and scrolls by itself.
 
 ### Pictures in a message

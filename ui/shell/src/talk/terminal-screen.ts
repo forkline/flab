@@ -5,9 +5,11 @@
  */
 import '@xterm/xterm/css/xterm.css'
 import { addressesIn } from '@forkline/flab-tool/printed'
-import { opensTerminal, type Theme } from '@forkline/flab-tool/protocol'
+import type { Theme } from '@forkline/flab-tool/protocol'
 import { FitAddon } from '@xterm/addon-fit'
 import { type IBufferRange, type ILink, type ITheme, Terminal } from '@xterm/xterm'
+import { chosenKeys } from '../keys.svelte.ts'
+import { shortcut } from '../keys.ts'
 import { openWindow } from '../press.ts'
 import type { TerminalSize } from './source.ts'
 
@@ -26,7 +28,6 @@ export type Screen = ReturnType<typeof createScreen>
 
 interface Options {
   theme: Theme
-  label: string
   /** What goes to the shell. `isAnswer`: the library says it, and nobody typed it. */
   onInput(data: string, isAnswer: boolean): void
 }
@@ -40,7 +41,7 @@ export async function lettersOf({ variables }: Theme) {
 }
 
 /** `host` has to have its size already. */
-export function createScreen(host: HTMLElement, { theme, label, onInput }: Options) {
+export function createScreen(host: HTMLElement, { theme, onInput }: Options) {
   const screen = new Terminal({
     ...look(theme),
     cursorBlink: !matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -56,8 +57,6 @@ export function createScreen(host: HTMLElement, { theme, label, onInput }: Optio
   screen.open(host)
   const { element, textarea } = screen
   if (!element || !textarea) throw new Error('The terminal has no place on the page.')
-  textarea.setAttribute('aria-label', label)
-  textarea.setAttribute('aria-keyshortcuts', 'Control+`')
   textarea.setAttribute('autocomplete', 'off')
 
   // A program could show one address and lead to another one. What is written is what opens.
@@ -76,9 +75,10 @@ export function createScreen(host: HTMLElement, { theme, label, onInput }: Optio
   }
 
   const isWindows = navigator.platform.startsWith('Win')
+  const hidesIt = (event: KeyboardEvent) => chosenKeys.actionFor(event) === 'terminal'
   screen.attachCustomKeyEventHandler((event) => {
     // The page hides the terminal with it. All other keys belong to the shell.
-    if (opensTerminal(event)) return false
+    if (hidesIt(event)) return false
     const { ctrlKey, shiftKey, altKey, metaKey } = event
     if (!ctrlKey || altKey || metaKey) return true
     const key = event.key.toLowerCase()
@@ -110,9 +110,9 @@ export function createScreen(host: HTMLElement, { theme, label, onInput }: Optio
     if (event.data) screen.input(event.data)
     textarea.value = ''
   })
-  // No key of the page does anything while somebody types here.
+  // No other key of the page does anything while somebody types here.
   element.addEventListener('keydown', (event) => {
-    if (!event.ctrlKey && !event.metaKey) event.stopPropagation()
+    if (!event.ctrlKey && !event.metaKey && !hidesIt(event)) event.stopPropagation()
   })
   scrollsByTouch(screen, element)
 
@@ -124,6 +124,11 @@ export function createScreen(host: HTMLElement, { theme, label, onInput }: Optio
     arrow: (to: 'A' | 'B' | 'C' | 'D') =>
       screen.input(`${ESC}${screen.modes.applicationCursorKeysMode ? 'O' : '['}${to}`),
     focus: () => screen.focus(),
+    /** What a screen reader is told of it, and the keys that hide it. */
+    name(label: string, keys: string) {
+      textarea.setAttribute('aria-label', label)
+      textarea.setAttribute('aria-keyshortcuts', shortcut(keys))
+    },
     get hasFocus() {
       return document.activeElement === textarea
     },

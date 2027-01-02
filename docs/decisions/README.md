@@ -131,7 +131,7 @@ There was one record for each choice once. These were folded into the record of 
 | 0023 | [0012](0012-record-before-acting.md#the-core-keeps-no-state-in-memory) |
 | 0024 | [0018](0018-layouts-and-themes.md#how-it-reaches-a-tool) |
 | 0025 | [0012](0012-record-before-acting.md#what-is-synced-to-the-device) |
-| 0026 | [0014](0014-isolated-tools.md#a-tool-passes-on-ctrlk-and-only-while-it-has-the-keyboard) |
+| 0026 | [0014](0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change) |
 | 0029 | [0028](0028-shape-of-blocks.md#charts-group-colours-and-markdown) |
 | 0030 | [0027](0027-signing-in-a-page.md#who-asked) |
 | 0033 | [0017](0017-tools-communicate-through-flab.md#when-something-a-tool-has-read-is-different-its-watch-runs-again) |

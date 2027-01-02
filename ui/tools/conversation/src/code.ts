@@ -1,7 +1,8 @@
 /** Code in an answer, with colours. */
 import type { CodeBlock } from '@forkline/flab-tool'
 import { visibly } from '@forkline/flab-tool'
-import { languageOf, type Piece, pieces } from './colour.ts'
+import { addCodeStyle, kindClass } from '@forkline/flab-tool/code'
+import { languageOf, type Piece, pieces } from '@forkline/flab-tool/syntax'
 import { make } from './make.ts'
 
 /** So many lines are one piece of the page, which the browser leaves out while it's out of view. */
@@ -47,6 +48,7 @@ export function showCode(
       return before
     }
   }
+  addCodeStyle()
   const element = make('pre', 'code')
   element.tabIndex = 0
   element.setAttribute('role', 'group')
@@ -117,7 +119,7 @@ function colour(shown: Shown) {
       const start = Math.max(piece.from, at)
       const end = Math.min(piece.to, to)
       if (start > at) nodes.push(source.slice(at, start))
-      nodes.push(make('span', `is-${piece.kind}`, source.slice(start, end)))
+      nodes.push(make('span', kindClass(piece.kind), source.slice(start, end)))
       at = end
       // It goes on in the next part, which is read from here when more comes.
       if (piece.to > to) break

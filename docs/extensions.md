@@ -80,12 +80,28 @@ Press Ctrl+K and choose "Open Run title". It follows the run that you select in 
 ### What Flab reads
 
 - **Your files as they are now**, committed or not. A factory is different: a run uses it from a commit. See [0035](decisions/0035-one-file-for-a-tool.md#flab-reads-tools-as-you-save-them).
-- **Only the tool's own folder.** `main.ts` can import other files in it (`.ts`, `.js`, `.css`, `.json`, images and fonts) and `@forkline/flab-tool`. Anything outside, hidden files, and links that lead out are refused.
+- **Only the tool's own folder.** `main.ts` can import other files in it (`.ts`, `.js`, `.css`, `.json`, images and fonts) and [`@forkline/flab-tool`](#what-the-library-has). Anything outside, hidden files, and links that lead out are refused.
 - **Flab doesn't check types.** It removes them. An editor knows the types of `@forkline/flab-tool` only if you tell it where the library is.
 - **A package, such as `svelte`, is a mistake** that explains [`dist/`](#a-tool-with-a-framework). A `.css` file becomes a style of the page, and an image, `.json` or `.md` becomes part of it.
 - **A build has limits:** 10 seconds, 1 GB of memory, 500 files, 5 MB of source and 10 MB of result. A `dist/` that you built may have 1,000 files and 50 MB. `node_modules` and hidden files aren't looked at, and a tool with more than 2,000 other files isn't loaded.
 
 See [0035](decisions/0035-one-file-for-a-tool.md) for why Flab builds this way.
+
+### What the library has
+
+`@forkline/flab-tool` has `connect`, the blocks and `format`. Flab's own tools use these parts of it too, and yours can:
+
+| `@forkline/flab-tool/…` | What it has |
+| --- | --- |
+| `base.css` | The look of text, buttons, labels and the focus ring |
+| `answer` | `answerCode`, which draws the [blocks in an answer](blocks-in-answers.md) |
+| `syntax` | `languageOf` a name, `languageOfFile` a path, and the `pieces` of code that have a colour. `colours` is for the lines of a change |
+| `code` | `addCodeStyle`, with the colours of the theme for them, `kindClass` for one piece, and `colouredLine` |
+| `parse-diff` | `parseDiff`, the files and lines of a patch |
+| `writing` | `writing`, which keeps [what somebody writes](#comments-at-the-field) until it is sent |
+| `visibly` | `visibly`, which shows characters that would hide or reorder a text, and `untitled` |
+| `panel` | `panel`, a whole panel from what its `extension.yaml` would say |
+| `theme`, `protocol` | What `connect` does by itself: the theme on the page, and the messages between a tool and Flab |
 
 ### From a save to the page
 
@@ -411,7 +427,7 @@ See [0015](decisions/0015-three-ways-to-make-a-tool.md#the-agent-that-you-talk-t
 - **What you asked for is in Tools,** so you can leave and go on later.
 - **Requests from before this was a conversation** were runs. They are in the same list, and can still be kept or changed.
 
-Flab uses OpenCode, or Claude Code if that is the one that you have, with the model that it uses anyway. To change that, open Settings, or write `settings.json` in Flab’s data folder. `tool_maker` says who makes tools, `conversation` is the same for the conversations that you begin, and `models` has the usual model of each engine, as that engine calls it. An installed `claude` is an engine without any setting. `"task_lists": false` keeps Flab from switching on the [lists of tasks](decisions/0007-acp-for-engines.md#a-harness-describes-itself) of engines. Each of these can be left out:
+Flab uses OpenCode, or Claude Code if that is the one that you have, with the model that it uses anyway. To change that, open Settings, or write `settings.json` in Flab’s data folder. `tool_maker` says who makes tools, `conversation` is the same for the conversations that you begin, and `models` has the usual model of each engine, as that engine calls it. An installed `claude` is an engine without any setting. `keys` has [the keys of Flab's actions](decisions/0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change) that you changed. `"task_lists": false` keeps Flab from switching on the [lists of tasks](decisions/0007-acp-for-engines.md#a-harness-describes-itself) of engines. Each of these can be left out:
 
 ```json
 { "tool_maker": { "engine": "opencode" },
@@ -1246,8 +1262,19 @@ flab.watchComments('conversation', (comments) => draw(comments))
 - **`key` is yours,** of at most 500 signs. The same key again changes that comment, and an empty `comment` removes it.
 - **`title` says what it is on, `text` is exactly that,** and the agent gets all three. A `title` has at most 200 signs, and `text` and `comment` at most 20 KB each.
 - **It needs a press in the tool,** such as on a button or `Enter`, and the conversation has to be open at the field. Otherwise it is `refused`, with a `reason`.
+- **Words that nobody added yet are yours to keep.** `writing(flab.store, 'writes')` from `@forkline/flab-tool/writing` does it, for each conversation.
 - **`watchComments` has those of your tool that still wait,** each with its `key` and `comment`. Not those of other tools, and nothing else of the field. Once the message is sent, they are gone.
 - At most 50 wait at one field. Nothing sends them but the person.
+- **Without `comment`, it is a passage that the person chose,** such as from an answer, and one of the 10 cards of a message.
+- **`at` is a number that means a place to your tool.** A press on the card calls what you gave to `flab.onGo`, with that number, if your tool still shows the conversation above its field.
+
+### Finding words in your tool
+
+```ts
+flab.onFind(() => openMyBar())
+```
+
+Then the menu of the panel has "Find in it", and Flab's keys for finding call this: in your tool, in its panel and in its field. They are `Ctrl+F` unless the person [chose others](decisions/0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change). Flab takes them in your page, so you don't watch for any key. Without `onFind`, the browser's search opens.
 
 ## Themes
 

@@ -1,12 +1,12 @@
 <script lang="ts">
-/** Opens the chooser of the computer or the phone for pictures. */
+/** Opens the chooser of the computer or the phone for pictures and files. */
 import Icon from '../Icon.svelte'
 import type { FieldPictures } from './field-pictures.svelte.ts'
 
 interface Props {
   id: string
   pictures: FieldPictures
-  /** Why the engine takes none, if it says so. */
+  /** Why the engine takes no pictures, if it says so. Files go to every engine. */
   denied: string | undefined
   /** A key that was meant for a tool. */
   refuses(event: Event): boolean
@@ -15,17 +15,7 @@ interface Props {
 const { id, pictures, denied, refuses }: Props = $props()
 
 let input = $state<HTMLInputElement>()
-/** So that a press on the button says something too, where nobody can point at it. */
-let isSaid = $state(false)
-$effect(() => {
-  if (denied === undefined) isSaid = false
-})
-
-function press(event: MouseEvent) {
-  if (refuses(event)) return
-  if (denied === undefined) input?.click()
-  else isSaid = !isSaid
-}
+const what = $derived(denied === undefined ? 'Add a picture or a file' : 'Add a file')
 
 function choose(event: Event & { currentTarget: HTMLInputElement }) {
   pictures.add([...(event.currentTarget.files ?? [])])
@@ -37,24 +27,27 @@ function choose(event: Event & { currentTarget: HTMLInputElement }) {
 <button
   type="button"
   class="add-picture"
-  aria-label="Add a picture"
-  title={denied ?? 'Add a picture. You can also paste one, or drop it here.'}
-  aria-disabled={denied !== undefined}
+  aria-label={what}
+  title="{what}. You can also paste one, or drop it here.{denied === undefined ? '' : ` ${denied}`}"
   aria-describedby={denied === undefined ? undefined : `${id}-why`}
-  onclick={press}
+  onclick={(event) => {
+    if (!refuses(event)) input?.click()
+  }}
 >
-  <Icon path="M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15 9.5h.01" size={18} />
+  <Icon
+    path="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"
+    size={18}
+  />
 </button>
 {#if denied !== undefined}
-  <span id="{id}-why" class={['why', !isSaid && 'words']} role="status">{denied}</span>
+  <span id="{id}-why" class="words">{denied}</span>
 {/if}
 <input
   bind:this={input}
   type="file"
-  accept="image/*"
   multiple
   hidden
-  aria-label="Pictures"
+  aria-label="Pictures and files"
   onchange={choose}
 />
 
@@ -76,17 +69,6 @@ function choose(event: Event & { currentTarget: HTMLInputElement }) {
     box-shadow: none;
   }
 
-  .add-picture[aria-disabled='true'] {
-    opacity: 0.6;
-  }
-
-  .why {
-    flex: 0 1 auto;
-    min-width: 0;
-    font-size: 12.5px;
-    overflow-wrap: anywhere;
-  }
-
   .words {
     position: absolute;
     overflow: hidden;
@@ -99,13 +81,6 @@ function choose(event: Event & { currentTarget: HTMLInputElement }) {
     .add-picture {
       width: 44px;
       min-height: 44px;
-    }
-  }
-
-  /* There the row could take it to a line of its own. */
-  @media (width < 760px) {
-    .why {
-      flex: 1 1 0;
     }
   }
 </style>

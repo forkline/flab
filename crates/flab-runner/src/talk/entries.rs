@@ -406,7 +406,7 @@ impl Entries {
             Event::SessionLost { reason, .. } => {
                 self.note(at, "session_lost", json!({"text": reason}), out);
             }
-            Event::ModelSet { model } => {
+            Event::ModelSet { model, .. } => {
                 if self.model.is_some() && self.model != model {
                     self.note(at, "model", json!({"text": model}), out);
                 }

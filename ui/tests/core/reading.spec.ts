@@ -98,6 +98,8 @@ test('steps are seen while a turn works, and fold when it ends, until somebody o
   await expect(step(page, 'pnpm test')).toBeVisible()
 
   const before = await fold.boundingBox()
+  // Without a press of a person, Flab takes the keyboard back from a tool.
+  await talk(page).getByText('It is done.').click()
   await fold.press('Enter')
   await expect(fold).toHaveAttribute('aria-expanded', 'true')
   await expect(step(page, 'cat part-0.txt')).toBeVisible()

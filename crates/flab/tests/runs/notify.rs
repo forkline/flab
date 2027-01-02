@@ -103,6 +103,17 @@ struct Desk {
 impl Desk {
     /// It says that it can do this, and never answers the method `silent_at`.
     fn start(bus: &Bus, can: &'static [&str], silent_at: Option<&'static str>) -> Self {
+        Self::stand_in(bus, can, silent_at, false)
+    }
+
+    /// With `late_second`, it floods its second `Notify` with signals and answers it only when
+    /// nobody waits any more.
+    fn stand_in(
+        bus: &Bus,
+        can: &'static [&str],
+        silent_at: Option<&'static str>,
+        late_second: bool,
+    ) -> Self {
         let runtime = Runtime::new().unwrap();
         let heard = Arc::<Mutex<Heard>>::default();
         let bus = runtime.block_on(connect(&bus.address));
@@ -112,6 +123,10 @@ impl Desk {
             own.request_name(SERVICE).await.unwrap();
             tokio::spawn(async move {
                 while let Some(Ok(call)) = calls.next().await {
+                    let notify = call.header().member().is_some_and(|it| it == "Notify");
+                    if late_second && notify && hears.lock().unwrap().shown.len() == 1 {
+                        flood(&own).await;
+                    }
                     answer(&own, &call, can, silent_at, &hears).await;
                 }
             });
@@ -160,6 +175,18 @@ fn says<B: serde::Serialize + zbus::DynamicType>(
 ) {
     let said = bus.emit_signal(None::<&str>, SERVICE_PATH, SERVICE, signal, body);
     runtime.block_on(said).unwrap();
+}
+
+/// More signals than Flab keeps unread, and then longer than it waits for an answer. None of them
+/// is about a notification of Flab.
+async fn flood(bus: &Connection) {
+    for _ in 0..1000 {
+        let body = (999_u32, "default");
+        bus.emit_signal(None::<&str>, SERVICE_PATH, SERVICE, "ActionInvoked", &body)
+            .await
+            .unwrap();
+    }
+    tokio::time::sleep(Duration::from_secs(7)).await;
 }
 
 type Notify = (
@@ -442,6 +469,34 @@ fn without_a_window_a_press_opens_the_conversation_in_the_browser() {
     let (code, place) = link.split_once('/').unwrap();
     assert_eq!(code.len(), 64, "{link}");
     assert_eq!(place, format!("work/conversation/{own}"));
+}
+
+#[test]
+fn a_call_that_fails_keeps_the_notifications_that_stand() {
+    for is_pressed in [true, false] {
+        let bench = Bench::talking(&asking());
+        let Some(bus) = Bus::start(&bench) else {
+            return;
+        };
+        let desk = Desk::stand_in(&bus, ALL, None, true);
+        let server = serve(&bench, &bus);
+        let first = start(&server, "shop");
+        let number = desk.waits_for("OpenCode asks you something").number;
+        start_as(&server, "shop", "second");
+        // It is taken up only after the flood and the wait, so Flab has given up by then.
+        wait_until("the late one", || desk.shown().len() == 2);
+
+        if is_pressed {
+            desk.says("ActionInvoked", &(number, "default"));
+            desk.waits_for_the_end_of(number);
+            wait_until("the window", || !lines(&bench, "started").is_empty());
+            let args = lines(&bench, "started")[0]["args"].clone();
+            assert!(args.as_array().unwrap().contains(&json!(first)), "{args}");
+        } else {
+            server.stop();
+            assert_eq!(desk.heard.lock().unwrap().closed, [number]);
+        }
+    }
 }
 
 /// A product can't have such a name. Its name is escaped all the same, which `flab_core::telling`

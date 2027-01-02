@@ -44,6 +44,7 @@ impl Chat {
                 name: "test".into(),
                 command,
                 model: model.map(str::to_owned),
+                effort: None,
                 mode: None,
                 shown_mode: None,
             },

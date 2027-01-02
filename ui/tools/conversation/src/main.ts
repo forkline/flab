@@ -16,11 +16,14 @@ import {
   visibly,
 } from '@forkline/flab-tool'
 import { type Lives, lives, oldAfter } from '@forkline/flab-tool/answer'
+import { writing } from '@forkline/flab-tool/writing'
 import { arrivals } from './arriving.ts'
 import { inTheMiddle, neighbour, showAgent, showAll } from './entries.ts'
+import { finder } from './find.ts'
 import { type Folding, foldings, type Reading } from './folding.ts'
 import { gathered } from './gather.ts'
 import { make, setText } from './make.ts'
+import { quotes, type Written } from './passage.ts'
 import { isPerson, replies } from './replies.ts'
 import { aboutThere, noticesOf } from './words.ts'
 
@@ -53,6 +56,8 @@ head.append(title, about, notices)
 const keep = make('button', '', 'Keep the text of all messages')
 keep.type = 'button'
 keep.id = 'keep'
+const quoteHint = make('span')
+quoteHint.append(make('kbd', '', 'q'), ' quote')
 const hint = make('p', 'small quiet')
 hint.id = 'keys'
 hint.append(
@@ -60,7 +65,8 @@ hint.append(
   make('kbd', '', 'n'),
   ' next one, ',
   make('kbd', '', 'p'),
-  ' previous one',
+  ' previous one, ',
+  quoteHint,
 )
 const main = make('main')
 main.tabIndex = 0
@@ -372,9 +378,58 @@ main.addEventListener('keydown', (event) => {
   setFollowing(false)
   // A line of steps is there to be pressed.
   const press = next.querySelector<HTMLElement>(':scope.fold > button') ?? next
+  // What was selected belongs to the one before.
+  getSelection()?.removeAllRanges()
   press.focus({ preventScroll: true })
   next.scrollIntoView({ block: 'nearest' })
 })
+
+// Finding words, and putting a passage at the field
+
+const find = finder({
+  talk,
+  main,
+  folding: () => folding,
+  inside: async (agent, before) => {
+    if (!current || !lastView) throw new Error('Nothing is shown.')
+    return lastView.entries(current, {
+      agent,
+      limit: 200,
+      ...(before !== undefined && { before }),
+    })
+  },
+  stand: () => setFollowing(false),
+  inView,
+  leave() {
+    const wasFollowing = following
+    const place = [...inView()][0]
+    const before = place?.getBoundingClientRect().top ?? 0
+    return () => {
+      if (wasFollowing || !place?.isConnected) {
+        setFollowing(wasFollowing)
+        return stay()
+      }
+      const back = () => {
+        main.scrollTop += place.getBoundingClientRect().top - before
+        lastTop = main.scrollTop
+      }
+      back()
+      // What was skipped above it gets its real height only now.
+      requestAnimationFrame(back)
+    }
+  },
+})
+flab.onFind(find.begin)
+const passages = quotes(talk, main)
+/** Comments on passages that aren't at the field yet. */
+const unsent = writing<Written>(flab.store, 'writes')
+/** Also an entry that isn't read yet: then it goes there when it comes. */
+function goTo(n: number) {
+  wanted = n
+  setFollowing(false)
+  seek()
+}
+flab.onGo(goTo)
 
 // Not with `:has()`, because the browser would look at it again with each new word.
 const showKeys = () => {
@@ -386,6 +441,8 @@ main.addEventListener('focusout', () => setTimeout(showKeys))
 // What is shown
 
 let current: Ref<'flab/conversation'> | null = null
+/** What was read last with it. */
+let lastView: View | undefined
 let isKnown = false
 let showing: AbortController | undefined
 let products: { ref: Ref<'flab/product'> | null; view: View } | undefined
@@ -400,11 +457,14 @@ const hearHead = new Set<(now: Conversation) => void>()
 flab.watch('conversation', (ref, view) => {
   isKnown = true
   current = ref
+  lastView = view
   lastOnes.hidden = ref !== null || !hasList
   talk.hidden = ref === null
   if (!ref) {
     showing?.abort()
     showing = undefined
+    find.reset()
+    passages.show(undefined, goTo)
     main.replaceChildren()
     void loadList()
     return
@@ -442,6 +502,7 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
   showing = new AbortController()
   const { signal } = showing
   blocks?.stop()
+  find.reset()
   const own = lives({
     // Set as soon as the tool starts.
     ask: (query) => (asking as View).query(query),
@@ -516,6 +577,22 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
     isOpening = false
     if (entry.type === 'message' && isPerson(entry.by) && !waited?.has(entry.id)) sent()
   }
+  // One that goes on elsewhere has no field here.
+  quoteHint.hidden = ref.connection !== 'local'
+  passages.show(
+    ref.connection !== 'local'
+      ? undefined
+      : {
+          async put(values) {
+            const answer = await flab.request('flab/conversation.comment', ref, values)
+            if (answer.result === 'done') return
+            return answer.result === 'refused' ? answer.reason : 'It didn’t work.'
+          },
+          written: () => unsent.get(ref.id),
+          keep: (written) => unsent.set(ref.id, written),
+        },
+    goTo,
+  )
   showAll(main, ref, uses, signal, stay, came, folding).catch((error: Error) => {
     if (signal.aborted) return
     main.setAttribute('aria-busy', 'false')

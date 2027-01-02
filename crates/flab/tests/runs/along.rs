@@ -441,3 +441,24 @@ fn the_text_of_a_message_has_a_limit_of_its_own() {
     assert_eq!(status, 400, "{answer}");
     server.post(&path, &json!({"text": "x".repeat(200_000), "key": "c"}));
 }
+
+#[test]
+fn another_conversation_goes_along_with_what_was_said_in_it() {
+    let turns = json!([[{"say": "It rounds down."}, {"run": "true"}, {"say": " Always."}]]);
+    let bench = Bench::talking(&turns);
+    let server = bench.serve();
+    let message = json!({"text": "Why is the total wrong?", "key": "a"});
+    let other = server.post("/api/conversations", &message);
+    ready(&server, &id(&other));
+    let shown = along(&server, &[&other["ref"]]);
+    assert_eq!(shown["left_out"], json!([]));
+    let card = &shown["cards"][0];
+    assert_eq!(card["title"], "Conversation: Why is the total wrong?");
+    let text = card["text"].as_str().unwrap();
+    let asked = text
+        .find("# The person\n\nWhy is the total wrong?")
+        .unwrap();
+    let answered = text.find("# The agent\n\nIt rounds down.").unwrap();
+    assert!(asked < answered, "{text}");
+    assert!(text.contains("Always."), "{text}");
+}

@@ -1,7 +1,7 @@
 /** What an engine says of the context and of its commands, for the tests and the pictures. */
 import type { Page } from '@playwright/test'
 import type { Step } from './bench.ts'
-import { menu, strip } from './talking.ts'
+import { strip } from './talking.ts'
 
 const update = (update: object): Step => ({ send: ['session/update', { sessionId: 's1', update }] })
 
@@ -21,5 +21,3 @@ export const unsure = (used: number): Step[] => [{ busy: false }, uses(used, 200
 
 /** The line that comes by itself. */
 export const line = (page: Page) => strip(page).getByText(/^The context (is|was) \d+% full/)
-export const whatTheyDo = (page: Page) =>
-  menu(page).getByRole('button', { name: 'What its commands do' })

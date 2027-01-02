@@ -195,11 +195,11 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | 39 | Questions with choices | **Has**: `ui/shell/src/talk/AskForm.svelte`, without files | High | Has |
 | 40 | Approvals | **Has**, stricter: once, or the same thing in this conversation, `ui/shell/src/talk/AskCard.svelte`, [0055](../decisions/0055-where-a-conversation-works.md) | High | Has |
 | 41 | Drawings and pages in an answer ([html-renders](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/html-renders.md)) | **In part**: blocks, `ui/tool/src/answer/`, and whole tools. No free HTML and no MCP Apps, [0014](../decisions/0014-isolated-tools.md), [0028](../decisions/0028-shape-of-blocks.md). | Medium | Otherwise |
-| 42 | Find in the thread ([ThreadFindBar.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/chat/ThreadFindBar.tsx)) | **In part**: the search leads to a message. No bar to find in the open one. | Medium | W15 |
+| 42 | Find in the thread ([ThreadFindBar.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/chat/ThreadFindBar.tsx)) | **Has**: `ui/tools/conversation/src/find.ts`, also in folded steps, in parts that aren't loaded and in other agents, [0061](../decisions/0061-a-conversation.md#finding-words-in-it) | Medium | W15, built |
 | 43 | How full the context is | **Lacks**: the adapter sends it, `crates/flab-claude/src/adapter.rs`, and the runner keeps only tokens and cost | High: explains worse answers | H5 |
 | 44 | Cost and tokens | **Has**: in the head of the conversation | Medium | Has |
-| 45 | Coloured code, pictures, maths | **In part**: code, `ui/tools/conversation/src/colour.ts`. Pictures aren't loaded, on purpose: `ui/tool/src/blocks/text.ts` | Medium: for reading code | W22 for code, built. The rest: No |
-| 46 | Copy or cite a passage | **Lacks**: only the browser's own selection | Medium | W15 |
+| 45 | Coloured code, pictures, maths | **In part**: code, `ui/tool/src/syntax.ts`. Pictures aren't loaded, on purpose: `ui/tool/src/blocks/text.ts` | Medium: for reading code | W22 for code, built. The rest: No |
+| 46 | Copy or cite a passage | **Has**: `ui/tools/conversation/src/passage.ts`, as a card at the field, [0061](../decisions/0061-a-conversation.md#a-passage-for-the-next-message) | Medium | W15, built |
 
 ### Changes and review
 

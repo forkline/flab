@@ -832,6 +832,7 @@ mod tests {
                     name: "fake".to_owned(),
                     command: vec!["fake".to_owned()],
                     model: None,
+                    effort: None,
                     mode: None,
                     shown_mode: None,
                 },

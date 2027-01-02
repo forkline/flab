@@ -5,6 +5,7 @@
 import { untrack } from 'svelte'
 import type { Attachment } from 'svelte/attachments'
 import { visibly } from '../visibly.ts'
+import { isPicture } from './file-card.ts'
 import { mostPictures, nameOf } from './kept-pictures.ts'
 import type { Pictures } from './pictures.svelte.ts'
 
@@ -18,6 +19,8 @@ interface About {
   denied(): string | undefined
   /** No message can be on its way. */
   isFree(): boolean
+  /** Takes those that are no pictures, with what there is to say about the pictures beside them. */
+  files(files: readonly File[], why: string): void
   /** For a screen reader. */
   tell(text: string): void
   /** For everybody, at the field, or at another draft. */
@@ -28,7 +31,6 @@ interface About {
   send(): void
 }
 
-const isPicture = ({ type }: File) => type === '' || type.startsWith('image/')
 /** What it is called where it was copied, with or without where that is. */
 const isNameOf = (text: string, files: readonly File[]) =>
   text
@@ -84,23 +86,24 @@ export function createFieldPictures(about: About) {
 
   function add(given: readonly File[]) {
     if (given.length === 0) return
-    const denied = about.denied()
-    if (denied !== undefined) return about.report(denied)
     const files = given.filter(isPicture)
-    const count = pictures.add(about.draft(), files)
+    const denied = files.length > 0 ? about.denied() : undefined
+    const count = denied === undefined ? pictures.add(about.draft(), files) : files.length
     const others = given.filter((file) => !isPicture(file))
     const left = files.length - count
-    const isChanged = wanted !== undefined && count > 0
+    const isChanged = wanted !== undefined && denied === undefined && count > 0
     if (isChanged) wanted = undefined
     const why = [
+      denied,
       isChanged && changed,
-      others.length === 1 &&
-        `“${visibly(others[0]?.name ?? '')}” is no picture, so it isn’t added.`,
-      others.length > 1 && `${others.length} files are no pictures, so they aren’t added.`,
       left > 0 &&
         `At most ${mostPictures} pictures go with a message, so ${left === 1 ? '1 isn’t' : `${left} aren’t`} added.`,
-    ].filter(Boolean)
-    about.report(why.join(' ') || undefined)
+    ]
+      .filter(Boolean)
+      .join(' ')
+    about.report(why || undefined)
+    if (others.length > 0) about.files(others, why)
+    if (denied !== undefined) return
     const names = files.slice(0, count).map(({ name }) => visibly(nameOf({ name })))
     if (names.length > 0) about.tell(`Added: ${names.join(', ')}.`)
   }

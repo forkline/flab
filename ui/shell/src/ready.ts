@@ -48,6 +48,16 @@ export interface Model {
   name: string
   group?: string
   description?: string
+  /** How much effort it can take, as far as the engine said it, from little to much. */
+  efforts?: Effort[]
+  /** The level that it takes if nobody chooses one. */
+  usual_effort?: string
+}
+
+/** A level of effort, as an engine calls it. */
+export interface Effort {
+  value: string
+  name: string
 }
 
 /** The models of one engine, as Flab last heard them. They can be old or incomplete. */
@@ -140,6 +150,9 @@ export type SettingName =
  */
 export type ModelName = `models.${string}`
 
+/** The keys of an action of Flab. See `keys.ts`. */
+export type KeyName = `keys.${string}`
+
 /** The daily file, with words of its own for the headings. */
 export interface DailyFile {
   path: string
@@ -160,7 +173,7 @@ export interface SettingValue {
 
 /** To undo it, set `old.value`, or the usual one if `old.set` is false. */
 export interface SettingChange {
-  name: SettingName | ModelName
+  name: SettingName | ModelName | KeyName
   old: SettingValue
   new: SettingValue
   /** The model or engine that was changed with it. */
@@ -173,7 +186,7 @@ export type SettingTo = ({ value: SettingData } | { usual: true }) & {
 }
 
 export type NewSetting = SettingTo & {
-  name: SettingName | ModelName
+  name: SettingName | ModelName | KeyName
   /** For an engine and its model: the other one, to take a change of both back. */
   also?: SettingTo
 }
@@ -208,6 +221,8 @@ export interface ReadyState {
     file: string
     /** With one `models.<engine>` for each engine. */
     values: Record<SettingName, SettingValue> & Record<ModelName, SettingValue | undefined>
+    /** `keys` as the file has it, which can be anything, or `null`. */
+    keys: unknown
   }
   connections: ReadyConnection[]
   /** Everything that can be connected, also what has no connection yet. */

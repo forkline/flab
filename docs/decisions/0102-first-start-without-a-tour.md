@@ -58,7 +58,7 @@ That showed everything, and so hid what mattered. With all set up, the page was 
 | Place | What it is for |
 | --- | --- |
 | Setup, `#setup` | The four steps until Flab works, one at a time, and a first run |
-| Settings, `#settings` | A list of parts, with one of them open: appearance, products, engines, connections, your day, and the Flab repository |
+| Settings, `#settings` | A list of parts, with one of them open: appearance, products, engines, connections, your day, the Flab repository, and [the keys](0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change) |
 | Tools | What you make and add: panels, tools, extensions. It leads to Connections. |
 
 - **Connections are a part of Settings,** because they are set up once and then changed rarely, like an engine. They were a page of Tools, although a connection isn't one.
@@ -85,7 +85,7 @@ It is as strict as the two steps otherwise: only a person on Flab's page, a link
 | --- | --- |
 | A wizard with steps | One path for everybody, and clicked through without being read. The steps of Setup are a list instead: all are seen, any that can be done can be opened, and it can be left. |
 | One page for Setup and Settings | It was built, and the first person to use it couldn't see what to do |
-| A search in the settings | Six short parts are seen at a glance, and the commands have their names |
+| A search in the settings | Seven short parts are seen at a glance, and the commands have their names |
 | Only the conversation | Nothing to show before a sign-in, which is where people get stuck |
 | Only empty places | Nobody finds what a factory and a run are for |
 | An interface that a model generates for the start | Slow, different each time, and nobody can help with it or test it |

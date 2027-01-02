@@ -27,6 +27,26 @@ export async function openChoice(page: Page) {
   await pressToOpen(choice(page), menu(page))
 }
 
+/** How much the engine asks, beside them, and the modes that open there. */
+export const modeButton = (page: Page) => press(page, /^Mode: /)
+export const modes = (page: Page) => strip(page).getByRole('dialog', { name: 'Mode', exact: true })
+/** One of them, by the name that the engine gives it. */
+export const modeRow = (page: Page, name: string) =>
+  modes(page)
+    .getByRole('menuitemradio')
+    .filter({ has: page.locator('.name').getByText(name, { exact: true }) })
+/** The one that counts. */
+export const chosenMode = (page: Page) =>
+  modes(page).getByRole('menuitemradio', { checked: true }).locator('.name')
+
+export const openModes = (page: Page) => pressToOpen(modeButton(page), modes(page))
+
+export async function chooseMode(page: Page, name: string) {
+  await openModes(page)
+  await modeRow(page, name).click()
+  await expect(modes(page)).toHaveCount(0)
+}
+
 /** Before the first message. */
 export async function chooseEngine(page: Page, name: string) {
   await openChoice(page)

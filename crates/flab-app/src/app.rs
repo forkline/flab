@@ -102,7 +102,7 @@ impl App {
         app.watch_server();
         memory::watch_app(|| engine::pages().unwrap_or_default(), Self::took_too_much);
         spawn(async move {
-            let place = wish.conversation.as_deref().map(place_of_conversation);
+            let place = wish.conversation.as_deref().and_then(place_of_conversation);
             let shows = wish.folder.map_or(Shows::Plain, Shows::Folder);
             match app.open(shows, place).await {
                 Ok(_) => {
@@ -260,7 +260,7 @@ impl App {
     }
 
     async fn show(self: &Rc<Self>, wish: Wish) -> Reply {
-        let place = wish.conversation.as_deref().map(place_of_conversation);
+        let place = wish.conversation.as_deref().and_then(place_of_conversation);
         let shows = wish.folder.map_or(Shows::Plain, Shows::Folder);
         let port = self.port();
         let (window, reply) = match self.window_that(&shows) {

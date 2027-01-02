@@ -10,6 +10,7 @@ import {
   chooseAbout,
   chooseEngine,
   menu,
+  modeButton,
   more,
   openChoice,
   openTalk,
@@ -217,14 +218,12 @@ test('a harness that the page has never heard of has all of it', async ({ page, 
   await menu(page)
     .getByRole('option', { name: /^Local Large/ })
     .click()
-  await expect(choice(page)).toHaveText(
-    `Engine and model: Third Engine · Local Large · ${silent('build')}`,
-  )
+  await expect(choice(page)).toHaveText('Engine and model: Third Engine · Local Large')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
   await write(page, 'Good morning')
   await expect(talk(page).getByRole('article', { name: /^Answer/ })).toHaveText('Hello.')
-  await expect(choice(page)).toHaveText(
-    `Engine and model: Third Engine · Local Large · ${silent('build')}`,
-  )
+  await expect(choice(page)).toHaveText('Engine and model: Third Engine · Local Large')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
 })
 
 test('a harness that the page has never heard of is named where a run is started, and in Settings', async ({

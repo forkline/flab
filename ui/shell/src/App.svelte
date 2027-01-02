@@ -18,13 +18,10 @@ import type {
 } from '@forkline/flab-tool'
 import { isPullRequest } from '@forkline/flab-tool'
 import { hostBehindName } from '@forkline/flab-tool/address'
-import {
-  type ActionValues,
-  type Manifest,
-  opensCommands,
-  opensNewWork,
-  opensTerminal,
-  type Theme,
+import type {
+  ActionValues,
+  Manifest,
+  Theme,
 } from '@forkline/flab-tool/protocol'
 import { applyTheme } from '@forkline/flab-tool/theme'
 import { readWhen } from '@forkline/flab-tool/when'
@@ -64,6 +61,7 @@ import { eodChanges } from './eod.svelte.ts'
 import FactorySave from './FactorySave.svelte'
 import FirstSteps from './FirstSteps.svelte'
 import { type Consent, type Hold, notCheckedHere, outOfReach, valuesOf, type Would } from './host.ts'
+import { chosenKeys } from './keys.svelte.ts'
 import LinksForm, { type LinkWords } from './LinksForm.svelte'
 import { latePanels } from './late-automations.svelte.ts'
 import { add, addInSight, panelsIn, type Spot } from './layout.ts'
@@ -103,7 +101,7 @@ import { type Adds, actionsOn, isSameRef, rowOf, titleOfKind } from './shared.ts
 import ThingView from './ThingView.svelte'
 import ToolsRoom from './ToolsRoom.svelte'
 import { addressOf, talkAt } from './talk/address.ts'
-import { Drafts, mostComments } from './talk/drafts.svelte.ts'
+import { Drafts, mostCards, mostComments } from './talk/drafts.svelte.ts'
 import Finder from './talk/Finder.svelte'
 import { createGoalCards } from './talk/goal.ts'
 import { brings, bringTo } from './talk/keyboard.ts'
@@ -1163,9 +1161,11 @@ async function showMap(by: number) {
 
 /** A tool that somebody put there for a change, where one can comment on it. Else it is Flab's. */
 function showsChange() {
+  // The tool that one talks in puts passages at the field, and shows no change.
   const board = rooms.find(({ workspace }) => workspace.id === current)?.board
   const there = board?.slots.find(
     ({ tool }) =>
+      !tool.talks &&
       tool.requests.includes('flab/conversation.comment') &&
       Object.values(tool.inputs).includes('flab/conversation'),
   )
@@ -1765,7 +1765,7 @@ const talkInFront = $derived.by(() => {
 })
 
 const commands = $derived<Command[]>([
-  { label: 'New work item', group: 'Work', run: () => newWork() },
+  { label: 'New work item', group: 'Work', keys: chosenKeys.of('new_work'), run: () => newWork() },
   ...(api.ready
     ? [{ label: 'Setup', group: 'Flab', words: 'get ready', run: () => goTo('setup') }]
     : []),
@@ -1798,6 +1798,7 @@ const commands = $derived<Command[]>([
         },
         {
           label: 'Show or hide the terminal',
+          keys: chosenKeys.of('terminal'),
           group: 'Conversation',
           words: 'shell console',
           run: toggleTerminal,
@@ -1844,6 +1845,7 @@ const commands = $derived<Command[]>([
         { label: 'Engines', group: 'Settings', words: 'model', run: settingsPart('engines') },
         { label: 'Your day', group: 'Settings', words: 'daily file', run: settingsPart('day') },
         { label: 'Flab repository', group: 'Settings', words: 'git', run: settingsPart('repository') },
+        { label: 'Keys', group: 'Settings', words: 'keyboard shortcuts', run: settingsPart('keys') },
       ]
     : []),
   ...(!safe && arranger && rooms.some(({ workspace }) => workspace.id === current && workspace.layout)
@@ -2642,11 +2644,11 @@ function draftFor(tool: Tool, target: Ref, { text = '', instead }: ActionValues 
     : refused('There is a text in the field already.')
 }
 
-/** Someone wrote a comment in a tool. It waits at the field, and then the keyboard is there. */
+/** Someone wrote a comment in a tool, or chose a passage there. It waits at the field, and then the keyboard is there. */
 async function commentFor(
   tool: Tool,
   target: Ref,
-  { key = '', title = '', text = '', comment = '' }: ActionValues = {},
+  { key = '', title = '', text = '', comment, at }: ActionValues = {},
 ): Promise<ActionResult> {
   const refused = (reason: string): ActionResult => ({ result: 'refused', reason })
   const isOpen = [...talk.open.values()].some((ref) => ref && isSameRef(ref, target))
@@ -2658,23 +2660,31 @@ async function commentFor(
     by: tool.name,
     title: exactly(String(title)).replace(/\s+/g, ' ').trim(),
     text: String(text),
-    comment: String(comment).trim(),
+    ...(comment !== undefined && { comment: String(comment).trim() }),
+    ...(typeof at === 'number' && Number.isSafeInteger(at) && at >= 0 && { at }),
   }
   if (!words.key || words.key.length > 500) return refused('Its “key” has to have 1 to 500 signs.')
-  if (!words.comment) {
+  const isPassage = words.comment === undefined
+  if (!isPassage && !words.comment) {
     talk.drafts.uncomment(target.id, tool.name, words.key)
     return { result: 'done' }
   }
   if (!words.title || words.title.length > 200) return refused('Its title has to have 1 to 200 signs.')
   const bytes = (words: string) => new Blob([words]).size
-  if (bytes(words.text) > mostOfComment) return refused('These are too many lines for one comment.')
-  if (bytes(words.comment) > mostOfComment) return refused('This is too long for a comment.')
+  if (isPassage && !words.text.trim()) return refused('There is no text in it.')
+  if (bytes(words.text) > mostOfComment)
+    return refused(isPassage ? 'This is too long for a card.' : 'These are too many lines for one comment.')
+  if (bytes(words.comment ?? '') > mostOfComment) return refused('This is too long for a comment.')
   const closed = [...talk.closed.values()].find((one) => one.place === target.id)
   if (closed) return refused(closed.why)
   // Flab's own tools are a part of it. Another one is named, so that nobody takes its words for theirs.
   const from = tool.from === 'flab' ? {} : { from: `the tool ${quoted(tool.title)} in ${folderOf(tool)}` }
   if (!talk.drafts.comment(target.id, { ...words, ...from }))
-    return refused(`At most ${mostComments} comments go with one message.`)
+    return refused(
+      isPassage
+        ? `At most ${mostCards} cards go with one message.`
+        : `At most ${mostComments} comments go with one message.`,
+    )
   // The next "Enter" sends, so only a tool that is a part of Flab brings the keyboard there.
   if (tool.from !== 'flab') return { result: 'done' }
   await tick()
@@ -2925,6 +2935,12 @@ function giveBack() {
   })
 }
 
+// What a person chose in `settings.json`, which is read again when Flab may have another one.
+$effect(() => {
+  const written = readyNow?.now?.settings.keys
+  untrack(() => chosenKeys.use(written))
+})
+
 /** Shows or hides the one of the conversation in front. False if there is none. */
 function toggleTerminal() {
   if (document.querySelector('dialog[open]')) return false
@@ -2939,12 +2955,13 @@ function toggleTerminal() {
 }
 
 function onkeydown(event: KeyboardEvent) {
-  if (opensTerminal(event)) {
+  const action = chosenKeys.actionFor(event)
+  if (action === 'terminal') {
     // Who holds the keys pressed them once.
     if (event.repeat || toggleTerminal()) event.preventDefault()
     return
   }
-  if (!opensCommands(event) && !opensNewWork(event)) return
+  if (action !== 'commands' && action !== 'new_work') return
   event.preventDefault()
   // What somebody writes there must not go away. A form that has closed says so a moment later,
   // and until then only the page shows that no dialog is open.
@@ -2960,7 +2977,7 @@ function onkeydown(event: KeyboardEvent) {
     dialog === 'notes' ||
     talk.forms.size
   if (inForm && document.querySelector('dialog[open]')) return
-  if (opensCommands(event)) openCommands()
+  if (action === 'commands') openCommands()
   else newWork()
 }
 

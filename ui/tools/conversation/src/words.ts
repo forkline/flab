@@ -123,6 +123,16 @@ export const marks: Record<NonNullable<Of<'message'>['mark']>, string> = {
   unknown: 'Nobody knows whether it arrived',
 }
 
+/** What became of a message that was added to a turn. True for each engine. */
+export const joined: Record<NonNullable<Of<'message'>['added']>, string> = {
+  added: 'Added while it worked.',
+  read: 'Added while it worked, and read.',
+  next: 'Came while it wrote its answer, so it answers this one next.',
+  taken_back: 'Taken back by “Stop”. It never read this.',
+  kept: 'The engine still has this after “Stop”. What it hasn’t read, it reads with your next message.',
+  unsure: 'It may have arrived. Nobody knows, because the engine ended in that moment.',
+}
+
 export const reports: Record<Of<'report'>['what'], string> = {
   pull_request: 'pull request',
   result: 'result',
