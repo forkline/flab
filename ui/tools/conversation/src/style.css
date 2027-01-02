@@ -612,6 +612,21 @@ article + .message {
   }
 }
 
+/* Code stays free of its two buttons: it can be scrolled past them to the end of each line, and
+ * broken lines go around them. Without a pointer they have a row of their own. */
+@media (hover: hover) {
+  html:not(.breaks) .piece .code .lines {
+    padding-right: 66px;
+  }
+
+  .breaks .piece .code .lines:first-child::before {
+    float: right;
+    width: 66px;
+    height: 24px;
+    content: "";
+  }
+}
+
 /* Its last column stays free of the button. */
 .piece > .flab-wide {
   padding-right: 34px;

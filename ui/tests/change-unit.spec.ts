@@ -1,6 +1,6 @@
 /** What the lines of a change are, before they are on the page. */
 import { expect, test } from '@playwright/test'
-import { filesOf, isLine, pairsOf } from '../tools/change/src/files.ts'
+import { filesOf, isLine, pairsOf, rangesOf, unfold } from '../tools/change/src/files.ts'
 import { keyOf, spotAt, spotOf, textOf, titleOf } from '../tools/change/src/spots.ts'
 
 const patch = (...lines: string[]) =>
@@ -40,6 +40,27 @@ test('lines have their numbers, and what is left out between them is counted', (
     [31, 31],
   ])
   expect({ added, removed }).toEqual({ added: 1, removed: 1 })
+})
+
+test('the lines of a gap have their numbers, also after the last change of a file', () => {
+  // One line more after the change, so what follows has other numbers than before it.
+  const file = read(patch('@@ -5,6 +5,7 @@', ' 5', ' 6', ' 7', '+new', ' 8', ' 9', ' 10'))
+  const text = Array.from({ length: 101 }, (_, index) => `line ${index + 1}`)
+  const [gap] = file.items
+  if (gap?.kind !== 'gap' || !file.more) throw new Error('There is no gap')
+  expect(file.more).toEqual({ from: 12, shift: 1 })
+  const items = unfold(file, text, rangesOf(gap))
+  const end = items.at(-1)
+  expect(end).toEqual({ kind: 'gap', lines: 90, from: 12, shift: 1 })
+  if (end?.kind !== 'gap') return
+  // Twenty at each end of a long one, and the rest with one more press.
+  const more = unfold(file, text, [...rangesOf(gap), ...rangesOf(end)])
+  const left = more.filter((item) => item.kind === 'gap')
+  expect(left).toEqual([{ kind: 'gap', lines: 50, from: 32, shift: 1, isRest: true }])
+  expect(more.filter(isLine).at(-1)).toMatchObject({ text: 'line 101', before: 100, after: 101 })
+  // A file that ends where its change does has nothing more.
+  expect(unfold(file, text.slice(0, 11), []).at(-1)).toMatchObject({ after: 11 })
+  expect(read(patch('@@ -1 +1,2 @@', ' a', '+b')).more).toBeUndefined()
 })
 
 test('a line stands beside the one that replaced it, with the words that differ', () => {

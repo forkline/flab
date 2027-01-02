@@ -302,6 +302,120 @@ fn a_content_that_git_removed_is_named_and_all_else_is_shown() {
     }
 }
 
+/// The lines of a file of a change, read as evidence of the conversation.
+fn whole(chat: &Chat, name: &str) -> Option<String> {
+    let name = name.strip_prefix("changes/").unwrap();
+    match talk::evidence(&chat.dir(), "changes", name) {
+        Ok(Long::Text { text, .. }) => Some(text),
+        Ok(other) => panic!("{other:?}"),
+        Err(_) => None,
+    }
+}
+
+#[test]
+fn the_lines_of_a_changed_file_are_those_of_its_change_and_of_no_other_file() {
+    let bench = Bench::new();
+    let repository = bench.repository();
+    let numbers: String = (1..=20).map(|number| format!("{number}\n")).collect();
+    fs::write(repository.join("a.txt"), &numbers).unwrap();
+    fs::write(repository.join("same.txt"), "as it was\n").unwrap();
+    fs::write(repository.join("server.pem"), "SECRET committed\n").unwrap();
+    bench.git(&["add", "."]);
+    bench.git(&["commit", "--quiet", "--message=Numbers"]);
+    let place = folder(&bench);
+    let script = json!([
+        [{"run": "sed -i 's/^5$/five/' a.txt; echo x > new.txt; rm greeting.txt; \
+                  printf 'a\\0b' > z.bin; echo 'SECRET changed' > server.pem"}],
+        [{"run": "sed -i 's/^10$/ten/' a.txt; printf 'c\\0d' > z.bin"}],
+    ]);
+    let chat = chat(bench, place, &script);
+    turn(&chat, "First");
+    turn(&chat, "Second");
+    // The file as it is now is none of theirs.
+    fs::write(repository.join("a.txt"), "the person's\n").unwrap();
+
+    let first = changes(&chat, Some(1));
+    assert_eq!(
+        named(&first),
+        [
+            "changed a.txt",
+            "removed greeting.txt",
+            "added new.txt",
+            "changed server.pem",
+            "added z.bin"
+        ]
+    );
+    let with_lines: Vec<_> = first
+        .files
+        .iter()
+        .map(|file| file.lines.is_some())
+        .collect();
+    assert_eq!(with_lines, [true, false, false, false, false]);
+    let name = first.files[0].lines.as_deref().unwrap();
+    assert_eq!(
+        whole(&chat, name),
+        Some(numbers.replace("\n5\n", "\nfive\n"))
+    );
+    let second = changes(&chat, Some(2));
+    // A binary one has none.
+    let with_lines: Vec<_> = second
+        .files
+        .iter()
+        .map(|file| file.lines.is_some())
+        .collect();
+    assert_eq!(with_lines, [true, false]);
+    let both = numbers
+        .replace("\n5\n", "\nfive\n")
+        .replace("\n10\n", "\nten\n");
+    let name_of_second = second.files[0].lines.as_deref().unwrap();
+    assert_eq!(whole(&chat, name_of_second), Some(both));
+
+    // No number gets another file of the change, and none a file that isn't in it.
+    let trees = name.strip_suffix("-0.txt").unwrap();
+    for number in [1, 2, 3, 4, 5, 1_000_000] {
+        assert_eq!(
+            whole(&chat, &format!("{trees}-{number}.txt")),
+            None,
+            "{number}"
+        );
+    }
+    let made = "0".repeat(40);
+    for name in [
+        format!("changes/{made}-{made}-0.txt"),
+        "changes/a.txt".to_owned(),
+        "changes/..-..-0.txt".to_owned(),
+    ] {
+        assert_eq!(whole(&chat, &name), None, "{name}");
+    }
+}
+
+#[test]
+fn the_change_of_a_conversation_says_while_its_latest_turn_has_no_end() {
+    let bench = Bench::new();
+    let place = folder(&bench);
+    let (started, held) = (bench.path("started"), bench.path("go"));
+    // It ends by itself also if the test fails.
+    let wait = format!(
+        "touch '{}'; for i in $(seq 400); do [ -e '{}' ] && break; sleep 0.05; done",
+        started.display(),
+        held.display()
+    );
+    let script = json!([[{"run": "echo a > a.txt"}], [{"run": wait}]]);
+    let chat = chat(bench, place, &script);
+    turn(&chat, "First");
+    assert!(!changes(&chat, None).behind);
+
+    chat.say("Second");
+    let mut runner = chat.runner("0.1");
+    wait_until("the command of the second turn", || started.exists());
+    let all = changes(&chat, None);
+    assert!(all.behind, "{all:?}");
+    assert!(all.notes.is_empty(), "{:?}", all.notes);
+    fs::write(&held, "").unwrap();
+    assert!(runner.wait().unwrap().success());
+    assert!(!changes(&chat, None).behind);
+}
+
 /// Where the repository keeps one content.
 fn object(bench: &Bench, of: &str) -> PathBuf {
     let hash = bench.ask_git(&["rev-parse", of]);

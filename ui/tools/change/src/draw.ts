@@ -1,7 +1,17 @@
 import { colouredLine } from '@forkline/flab-tool/code'
 import { colours, languageOfFile, type Piece } from '@forkline/flab-tool/syntax'
 import { visibly } from '@forkline/flab-tool/visibly'
-import { type File, type Item, isLine, type Line, numberOf, type Pair, pairsOf } from './files.ts'
+import {
+  type File,
+  type Gap,
+  type Item,
+  isLine,
+  type Line,
+  numberOf,
+  type Pair,
+  pairsOf,
+  widthOf,
+} from './files.ts'
 import { make, setText } from './make.ts'
 
 /** How a person wants to read a change. */
@@ -64,6 +74,10 @@ interface Given {
   isMarked(line: Line): boolean
   onFold(): void
   onSeen(): void
+  /** Somebody wants the lines of a gap. */
+  onOpen(view: FileView, gap: Gap, button: HTMLButtonElement): void
+  /** The last lines are drawn, and the file may have more. */
+  onEnd(view: FileView): void
 }
 
 const added = { same: '', added: 'added ', removed: 'removed ' } as const
@@ -74,12 +88,13 @@ export class FileView {
   readonly #fold = make('button', 'fold')
   readonly #seen = make('input')
   readonly #body = make('div', 'lines')
-  readonly #rows: Row[]
+  #rows: Row[]
   readonly #chunks: HTMLElement[] = []
   #pieces: Map<Line, () => readonly Piece[]> | undefined
   #places: Map<Line, number> | undefined
 
-  readonly file: File
+  /** The same one after it was read anew. */
+  file: File
   readonly look: Look
   readonly #given: Given
 
@@ -87,7 +102,7 @@ export class FileView {
     this.file = file
     this.look = look
     this.#given = given
-    this.#rows = look.columns === 2 ? pairsOf(file.items) : file.items
+    this.#rows = this.#rowsOf(file.items)
     const path = make('h2')
     const slash = file.path.lastIndexOf('/') + 1
     path.title = file.path
@@ -115,16 +130,73 @@ export class FileView {
     this.element.setAttribute('aria-label', visibly(file.path))
     this.#body.classList.toggle('two', look.columns === 2)
     this.#body.classList.toggle('wraps', look.wraps)
-    if (!look.wraps) this.#body.style.setProperty('--width', `${file.width + 2}ch`)
-    for (let from = 0; from < this.#rows.length; from += together) {
-      const chunk = make('div', 'part')
-      chunk.style.height = `${this.#guess(from)}px`
-      chunk.dataset.from = String(from)
-      this.#chunks.push(chunk)
-      parts.set(chunk, this)
-      given.near.observe(chunk)
+    this.#setWidth()
+    for (let from = 0; from < this.#rows.length; from += together) this.#addPart(from)
+  }
+
+  #rowsOf(items: Item[]): Row[] {
+    return this.look.columns === 2 ? pairsOf(items) : items
+  }
+
+  #setWidth() {
+    if (!this.look.wraps)
+      this.#body.style.setProperty('--width', `${widthOf(this.file.items) + 2}ch`)
+  }
+
+  #addPart(from: number) {
+    const chunk = make('div', 'part')
+    chunk.style.height = `${this.#guess(from)}px`
+    chunk.dataset.from = String(from)
+    this.#chunks.push(chunk)
+    this.#body.append(chunk)
+    parts.set(chunk, this)
+    this.#given.near.observe(chunk)
+    return chunk
+  }
+
+  #fill(chunk: HTMLElement, from: number) {
+    const first = Number(chunk.dataset.from)
+    const rows = this.#rows.slice(from, first + together)
+    chunk.append(...rows.map((row, index) => this.#row(row, from + index)))
+    chunk.style.height = ''
+    this.#given.near.unobserve(chunk)
+    if (first + together >= this.#rows.length) this.#given.onEnd(this)
+  }
+
+  /** Says again that the last lines are drawn, for a file that was read anew. */
+  seenEnd() {
+    if (this.#chunks.at(-1)?.childElementCount) this.#given.onEnd(this)
+  }
+
+  /** Takes over what the file has now. The rows above the first that differs stay as they are. */
+  show(items: Item[]) {
+    const old = this.#rows
+    this.file.items = items
+    this.#rows = this.#rowsOf(items)
+    this.#places = undefined
+    this.#pieces = undefined
+    this.#setWidth()
+    let same = 0
+    while (same < old.length && isSameRow(old[same] as Row, this.#rows[same])) same++
+    const drawn = this.#chunks.map((chunk) => chunk.childElementCount > 0)
+    const first = Math.floor(same / together)
+    // Nothing is measured until all are there, or the page would scroll by itself.
+    for (const chunk of this.#chunks.splice(first + 1)) {
+      this.#given.near.unobserve(chunk)
+      chunk.remove()
     }
-    this.#body.append(...this.#chunks)
+    for (let from = first * together; from < this.#rows.length; from += together) {
+      const index = from / together
+      const chunk = this.#chunks[index] ?? this.#addPart(from)
+      if (index === first && drawn[index]) {
+        while (chunk.childElementCount > same - from) chunk.lastElementChild?.remove()
+        this.#fill(chunk, same)
+        continue
+      }
+      // What was pressed is drawn, and what was before.
+      if (index === first || drawn[index]) this.#fill(chunk, from)
+      else chunk.style.height = `${this.#guess(from)}px`
+    }
   }
 
   get isFolded() {
@@ -165,11 +237,7 @@ export class FileView {
   draw(chunk: HTMLElement) {
     if (chunk.childElementCount > 0) return 0
     const before = chunk.offsetHeight
-    const from = Number(chunk.dataset.from)
-    const rows = this.#rows.slice(from, from + together)
-    chunk.append(...rows.map((row, index) => this.#row(row, from + index)))
-    chunk.style.height = ''
-    this.#given.near.unobserve(chunk)
+    this.#fill(chunk, Number(chunk.dataset.from))
     return chunk.offsetHeight - before
   }
 
@@ -257,7 +325,13 @@ export class FileView {
   #draw(row: Row) {
     if (row.kind === 'gap') {
       const words = `${count(row.lines)} ${row.lines === 1 ? 'line' : 'lines'} as before`
-      return make('div', 'gap small quiet', words)
+      if (!this.file.whole) return make('div', 'gap small quiet', words)
+      const button = make('button', 'gap small quiet', words)
+      button.type = 'button'
+      button.title = 'Show them'
+      button.dataset.from = String(row.from)
+      button.onclick = () => this.#given.onOpen(this, row, button)
+      return button
     }
     if (row.kind === 'note') return make('div', 'note small quiet', row.text)
     if (row.kind === 'pair') {
@@ -324,6 +398,12 @@ export class FileView {
     end()
     return all
   }
+}
+
+function isSameRow(a: Row, b: Row | undefined) {
+  if (a.kind === 'pair') return b?.kind === 'pair' && a.left === b.left && a.right === b.right
+  if (a.kind === 'gap') return b?.kind === 'gap' && a.from === b.from && a.lines === b.lines
+  return a === b
 }
 
 /** Whose part of the page this is. */

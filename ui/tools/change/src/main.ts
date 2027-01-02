@@ -13,12 +13,24 @@ import { writing } from '@forkline/flab-tool/writing'
 import { bar, icon, mark } from './bar.ts'
 import { belowOf, type Comment, CommentForm } from './comments.ts'
 import { count, FileView, type Hit, type Look, parts, setCounts } from './draw.ts'
-import { type File, filesOf, isLine, type Line } from './files.ts'
+import {
+  type File,
+  filesOf,
+  type Gap,
+  isLine,
+  isSameItems,
+  type Line,
+  type Range,
+  rangesOf,
+  splitLines,
+  unfold,
+} from './files.ts'
 import { make, setText } from './make.ts'
 import {
   keyOf,
   lastOf,
   textOf as linesOf,
+  rangeOf,
   type Side,
   type Spot,
   spotAt,
@@ -32,9 +44,14 @@ let isLate = false
 
 // What is shown
 
-/** The newest turn, one of the earlier ones, or the whole conversation. */
-let scope: 'newest' | 'all' | number = 'newest'
-/** Nobody chose the whole conversation: the newest turn changed nothing, and others did. */
+/**
+ * The newest turn, one of the earlier ones, or the whole conversation. It begins with all of it,
+ * which is what leads here counts. The name of a file in an answer leads to the newest turn.
+ */
+let scope: 'newest' | 'all' | number = 'all'
+/** The person pressed one of them here. */
+let hasChosen = false
+/** The newest turn was led to and changed nothing, so all is shown, until one changes something. */
 let isAllByItself = false
 let conversation: Conversation | undefined
 let view: View | undefined
@@ -52,11 +69,10 @@ const look: Omit<Look, 'wraps'> & { breaks?: boolean } = {
   ...(await flab.store.get<Partial<Look>>('look').catch(() => undefined)),
 }
 const isNarrow = matchMedia('(width < 400px)')
-/** Broken lines of code are hard to read where each breaks, so there they do only if somebody says so. */
-const isWide = matchMedia('(width >= 600px)')
 const lookNow = (): Look => ({
   columns: isNarrow.matches ? 1 : look.columns,
-  wraps: look.breaks ?? isWide.matches,
+  // A line that is cut can be the one that changed.
+  wraps: look.breaks ?? true,
   ignoresSpace: look.ignoresSpace,
 })
 
@@ -81,9 +97,7 @@ list.hidden = true
 const top = bar({
   onScope(next) {
     if (isWriting()) return form?.focus()
-    scope = next
-    isAllByItself = false
-    void load()
+    showScope(next)
   },
   onFiles: () => {
     list.hidden = !list.hidden
@@ -116,6 +130,14 @@ const find = make('search')
 find.id = 'find'
 find.hidden = true
 document.body.append(top.element, find, list, says, lost, main, empty)
+
+/** What the person pressed. */
+function showScope(next: typeof scope) {
+  scope = next
+  hasChosen = true
+  isAllByItself = false
+  void load()
+}
 
 // Reading it
 
@@ -150,8 +172,9 @@ async function load(tries = 0) {
       turn = turns - 1
       changes = await reader.changes(ref, { turn })
     }
-    // Somebody who came for what the conversation changed isn't told that its last turn changed nothing.
-    if (scope === 'newest' && !changes.missing && changes.files.length === 0 && turns > 1) {
+    // Somebody who didn't ask for the newest turn isn't told that it changed nothing.
+    const isAsked = hasChosen
+    if (scope === 'newest' && !isAsked && !changes.missing && changes.files.length === 0) {
       const all = await reader.changes(ref, {})
       if (mine !== asked) return
       if (all.files.length > 0) {
@@ -162,7 +185,8 @@ async function load(tries = 0) {
       }
     }
     if (mine !== asked) return
-    if (changes.missing && !works() && tries < again.length)
+    // The tree of a turn can come a moment after it ended.
+    if ((changes.missing || changes.behind) && !works() && tries < again.length)
       setTimeout(
         () => {
           if (mine === asked) void load(tries + 1)
@@ -170,6 +194,8 @@ async function load(tries = 0) {
         (again[tries] as number) * 1_000,
       )
     const patch = changes.patch ? await textOf(reader, changes.patch) : ''
+    if (mine !== asked) return
+    await readAgain(reader, changes)
     if (mine !== asked) return
     // They can have begun meanwhile.
     if (isWriting()) return waitForComment()
@@ -230,6 +256,9 @@ function sayWhatIsMissing() {
     scope === 'newest' && turn !== undefined && turn < (conversation?.turns ?? 0)
       ? `This turn still works. Until it ends, this is what turn ${turn} changed.`
       : '',
+    scope === 'all' && changes.behind && works() && files.length > 0
+      ? 'This turn still works. What it changes comes here when it ends.'
+      : '',
     ...(changes.notes ?? []).map(sentence),
     changes.more_files ? `${count(changes.more_files)} more files aren’t listed.` : '',
     changes.cut ? 'The change is too long, so its last lines aren’t here.' : '',
@@ -245,7 +274,7 @@ function sayWhatIsMissing() {
     return
   }
   const isAll = scope === 'all'
-  const isOver = !(changes.missing && works())
+  const isOver = !((changes.missing || changes.behind) && works())
   const words = !isOver
     ? 'This turn still works. What it changed comes here when it ends.'
     : changes.missing
@@ -255,18 +284,170 @@ function sayWhatIsMissing() {
         : 'This turn changed no file.'
   const button = make('button', '', 'See all changes')
   button.type = 'button'
-  button.onclick = () => {
-    scope = 'all'
-    isAllByItself = false
-    void load()
-  }
+  button.onclick = () => showScope('all')
   say(words, !isAll && (conversation?.turns ?? 0) > 1 ? button : undefined)
 }
 
 function setFiles() {
   files = shown ? filesOf(shown.changes.files, shown.patch, look.ignoresSpace) : []
+  for (const file of files) {
+    file.whole = shown?.changes.whole?.[file.path]
+    showGaps(file)
+  }
   placeComments()
   search()
+}
+
+// Lines that are as before
+
+/** All lines of changed files that were read, by their evidence, which never changes. */
+const texts = new Map<string, readonly string[]>()
+const reading = new Map<string, Promise<readonly string[]>>()
+
+function wholeOf(reader: View, ref: Ref<'flab/evidence'>) {
+  let one = reading.get(ref.id)
+  if (one) return one
+  one = (async () => {
+    let text = ''
+    for (let offset: number | undefined = 0; offset !== undefined; ) {
+      const part: Evidence = await reader.read(ref, offset)
+      if (part.type !== 'log') break
+      text += part.text
+      offset = part.next
+    }
+    const lines = splitLines(text)
+    texts.set(ref.id, lines)
+    return lines
+  })()
+  reading.set(ref.id, one)
+  one.catch(() => reading.delete(ref.id))
+  return one
+}
+
+/** What somebody had shown of the gaps, for each file as long as its change is the same. */
+const unfolded = new Map<string, { sign: string; ranges: Range[] }>()
+const rangesIn = ({ path, sign }: File) => {
+  const one = unfolded.get(path)
+  return one?.sign === sign ? one.ranges : []
+}
+const remember = (file: File, more: readonly Range[]) =>
+  unfolded.set(file.path, { sign: file.sign, ranges: [...rangesIn(file), ...more] })
+
+/** Those of all comments, also of those that aren't added yet. */
+const commentKeys = () => [
+  ...comments.map(({ key }) => key),
+  ...others.map(({ key }) => key),
+  ...(form ? [keyOf(form.spot)] : []),
+]
+
+/** Whether the lines of a comment are in a gap, which then is to be shown. */
+function isHidden(file: File, text: readonly string[], key: string) {
+  const at = rangeOf(key)
+  if (at?.path !== file.path || spotAt([file], key)) return false
+  const items = unfold(file, text, [...rangesIn(file), at.range])
+  if (!spotAt([{ ...file, items }], key)) return false
+  remember(file, [at.range])
+  return true
+}
+
+/** Puts into a file that was read anew what of its gaps is shown. */
+function showGaps(file: File) {
+  const text = file.whole && texts.get(file.whole.id)
+  if (!text) return
+  file.items = unfold(file, text, rangesIn(file))
+  for (const key of commentKeys())
+    if (isHidden(file, text, key)) file.items = unfold(file, text, rangesIn(file))
+}
+
+/** Reads what was read of the change before, so that what was shown is there at once. */
+async function readAgain(reader: View, changes: Changes) {
+  const paths = new Set([
+    ...unfolded.keys(),
+    ...commentKeys().flatMap((key) => rangeOf(key)?.path ?? []),
+    ...[...views.values()].flatMap(({ file }) =>
+      file.whole && texts.has(file.whole.id) ? [file.path] : [],
+    ),
+  ])
+  const all = [...paths].flatMap((path) => {
+    const ref = changes.whole?.[path]
+    // Without them the gaps are there, which can be pressed.
+    return ref ? [wholeOf(reader, ref).catch(() => undefined)] : []
+  })
+  await Promise.all(all)
+}
+
+/** Draws a file with other lines of it shown. */
+function showIn(file: File, text: readonly string[]) {
+  const drawn = views.get(file.path)
+  const items = unfold(file, text, rangesIn(file))
+  if (drawn?.file !== file || isSameItems(file.items, items)) return
+  change(() => drawn.show(items))
+  search()
+}
+
+async function openGap(drawn: FileView, gap: Gap, button: HTMLButtonElement): Promise<void> {
+  const reader = view
+  const { whole, sign, path } = drawn.file
+  if (!reader || !whole) return
+  let text: readonly string[]
+  try {
+    text = await wholeOf(reader, whole)
+  } catch (error) {
+    button.textContent = `These lines can’t be read: ${(error as Error).message}`
+    return
+  }
+  const { file } = drawn
+  // Another change can have come meanwhile.
+  if (views.get(path) !== drawn || file.sign !== sign) return
+  if (file.whole?.id !== whole.id) return openGap(drawn, gap, button)
+  const hadKeyboard = document.activeElement === button
+  // What one reads stays where it is: what is above the lines, and at the beginning of a file,
+  // where nothing is above them, what is below.
+  const end = gap.from + gap.lines
+  const held = file.items.find(
+    (item): item is Line => isLine(item) && item.after === (gap.from > 1 ? gap.from - 1 : end),
+  )
+  const topOf = (line: Line) => drawn.rowOf(line, true)?.getBoundingClientRect().top
+  const top = held && topOf(held)
+  remember(file, rangesOf(gap))
+  showIn(file, text)
+  const now = held && topOf(held)
+  if (top !== undefined && now !== undefined) main.scrollTop += now - top
+  // The keyboard stays where the button was, which is on a line of the gap now.
+  const line = file.revealed.get(gap.from > 1 ? gap.from : end - 1)
+  if (!hadKeyboard || !line) return
+  drawn.stop = line
+  const row = drawn.rowOf(line, true)
+  const numbers = [...(row?.querySelectorAll<HTMLElement>('button.number') ?? [])]
+  const number = numbers.find(({ dataset }) => dataset.side === 'after') ?? numbers[0]
+  number?.focus({ preventScroll: true })
+}
+
+/** The patch doesn't say whether a file goes on after its last lines, so that is read. */
+async function lookPastEnd(drawn: FileView) {
+  const reader = view
+  const { file } = drawn
+  if (!reader || !file.whole || !file.more || file.items.at(-1)?.kind === 'gap') return
+  const text = await wholeOf(reader, file.whole).catch(() => undefined)
+  if (!text) return
+  const place = placeNow()
+  showIn(file, text)
+  goBackTo(place)
+}
+
+/** Shows lines that a comment is on, which can be after the change was read. */
+async function showCommented() {
+  const reader = view
+  if (!reader) return
+  for (const key of commentKeys()) {
+    const path = rangeOf(key)?.path
+    const file = files.find((one) => one.path === path)
+    if (!file?.whole || spotAt([file], key)) continue
+    const text = await wholeOf(reader, file.whole).catch(() => undefined)
+    if (!text || !files.includes(file) || !isHidden(file, text, key)) continue
+    showIn(file, text)
+    goOnWriting()
+  }
 }
 
 function showBar() {
@@ -324,6 +505,8 @@ let drawnFor = ''
 function keepsKeyboard(work: () => void) {
   const at = document.activeElement
   if (!(at instanceof HTMLElement) || !main.contains(at)) return work()
+  const gap = at.closest<HTMLElement>('button.gap')
+  const inFile = gap && [...views.values()].find(({ element }) => element.contains(gap))?.file.path
   const number = numberAt(at)
   const was = number && lineOf(number)
   const side = number?.dataset.side as 'before' | 'after'
@@ -332,6 +515,12 @@ function keepsKeyboard(work: () => void) {
   const give = () => {
     // Such as the field of a comment, which only went to another line.
     if (at.isConnected) return at.focus({ preventScroll: true })
+    const same = inFile
+      ? views
+          .get(inFile)
+          ?.element.querySelector<HTMLElement>(`button.gap[data-from="${gap?.dataset.from}"]`)
+      : undefined
+    if (same) return same.focus({ preventScroll: true })
     const view = was && views.get(was.view.file.path)
     const line = view?.lineOf({ side, number: was?.line[side] ?? 0 })
     const numbers = line && view?.rowOf(line, true)?.querySelectorAll<HTMLElement>('button.number')
@@ -367,13 +556,20 @@ function drawAllAgain() {
       old &&
       wanted === drawnFor &&
       old.file.sign === file.sign &&
-      old.look.ignoresSpace === now.ignoresSpace
+      old.look.ignoresSpace === now.ignoresSpace &&
+      !old.file.whole === !file.whole &&
+      isSameItems(old.file.items, file.items)
     ) {
       // The lines are the same ones, and what was found in them names these.
       file.items = old.file.items
+      file.patched = old.file.patched
+      file.revealed = old.file.revealed
+      old.file = file
       old.isSeen = isSeen(file)
       old.isFolded = folded.has(path)
       next.set(path, old)
+      // It can go on after its lines in this change, as it didn't in the other one.
+      old.seenEnd()
       continue
     }
     const onFold = () => {
@@ -386,7 +582,10 @@ function drawAllAgain() {
       showBar()
     }
     const onSeen = () => setSeen(file, !isSeen(file))
-    const given = { near, fits: wide, hitsIn, below, isMarked, onFold, onSeen }
+    const onOpen = (drawn: FileView, gap: Gap, button: HTMLButtonElement) =>
+      void openGap(drawn, gap, button)
+    const onEnd = (drawn: FileView) => void lookPastEnd(drawn)
+    const given = { near, fits: wide, hitsIn, below, isMarked, onFold, onSeen, onOpen, onEnd }
     const view = new FileView(file, { ...now }, given)
     view.isFolded = folded.has(path)
     view.isSeen = isSeen(file)
@@ -576,7 +775,13 @@ function seek() {
 }
 flab.onFile((path) => {
   wanted = path
-  seek()
+  // Somebody who pressed its name in an answer is after what the newest turn did to it. A name
+  // can come before anything is read, and what somebody writes isn't left for it.
+  if (shown && isWriting()) return seek()
+  hasChosen = false
+  if (scope === 'newest') return seek()
+  scope = 'newest'
+  void load()
 })
 
 function goTo(path: string) {
@@ -724,12 +929,25 @@ function keep() {
   unsent.set(ref.id, all.length > 0 ? all : undefined)
 }
 
+/** A form with words that were kept, which nobody wrote in since. */
+let restored: CommentForm | undefined
+
+/** The page can have gone before Flab heard that one was added. Its words are no draft then. */
+function dropAdded() {
+  const isThere = (key: string, words: string) =>
+    !words.trim() || comments.some((one) => one.key === key && one.comment === words.trim())
+  const left = others.filter((one) => !isThere(one.key, one.comment))
+  const isOpen = form !== undefined && form === restored && isThere(keyOf(form.spot), form.words)
+  if (!isOpen && left.length === others.length) return
+  others = left
+  if (isOpen) closeForm()
+  keep()
+  showLost()
+}
+
 /** Once the lines are there, the form is, too. */
 function goOnWriting() {
-  // The page can have gone before Flab heard that one was added.
-  const isThere = (one: Written) =>
-    comments.some(({ key, comment }) => key === one.key && comment === one.comment.trim())
-  others = others.filter((one) => !isThere(one))
+  dropAdded()
   if (others.length === 0 || shown?.changes.missing) return
   if (!form) {
     for (const one of others) {
@@ -741,6 +959,7 @@ function goOnWriting() {
       if (view) view.isFolded = false
       view?.rowOf(lastOf(spot), true)
       openForm(spot, { words: one.comment })
+      restored = form
       showBar()
       break
     }
@@ -819,6 +1038,9 @@ flab.watchComments('conversation', (now) => {
   change(() => {
     comments = now
   })
+  // They can come after what was kept did.
+  dropAdded()
+  void showCommented()
 })
 
 /** With `words`, somebody wrote them before, and the keyboard stays where it is. */
@@ -829,10 +1051,18 @@ function openForm(spot: Spot, { comment, words }: { comment?: Comment; words?: s
   const old = comment ?? placed.find((one) => one.comment.key === keyOf(spot))?.comment
   const before = old?.comment ?? ''
   const next = new CommentForm(spot, before, words ?? before, {
-    onWrite: keep,
+    onWrite() {
+      restored = undefined
+      keep()
+    },
     async onAdd(comment) {
       const values = { key: keyOf(spot), title: titleOf(spot), text: linesOf(spot), comment }
       const rest = others
+      restored = undefined
+      // What is added is kept before it is added: a page that is loaded again before Flab heard
+      // that there is no draft any more then finds these words, and not older ones.
+      keep()
+      await unsent.kept(ref.id)
       const answer = await flab.request('flab/conversation.comment', ref, values)
       if (answer.result !== 'done')
         return ('reason' in answer && answer.reason) || 'It didn’t work.'
@@ -1044,8 +1274,13 @@ flab.watch('conversation', async (ref, next) => {
     opened++
     conversation = undefined
     shown = undefined
-    scope = 'newest'
+    // A file can be what this was opened with.
+    scope = wanted === undefined ? 'all' : 'newest'
+    hasChosen = false
     isAllByItself = false
+    unfolded.clear()
+    texts.clear()
+    reading.clear()
     folded.clear()
     foldedBySeen.clear()
     foldedFor = undefined
@@ -1070,7 +1305,7 @@ flab.watch('conversation', async (ref, next) => {
   if (isFirst && written?.length) {
     others = written
     const turn = others[0]?.turn
-    if (turn !== now.turns) scope = turn ?? 'all'
+    scope = turn === undefined ? 'all' : turn === now.turns ? 'newest' : turn
   }
   if (isFirst || before !== signOf(now)) await load()
 })
