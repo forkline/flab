@@ -2702,6 +2702,37 @@ function draftFor(tool: Tool, target: Ref, { text = '', instead }: ActionValues 
     : refused('There is a text in the field already.')
 }
 
+/** "Stop" at one agent below the main one. It asks as little as answering a run does. */
+async function stopAgentFor(
+  tool: Tool,
+  target: Ref,
+  { agent = '' }: ActionValues = {},
+  way: Way,
+): Promise<ActionResult> {
+  const refused = (reason: string): ActionResult => ({ result: 'refused', reason })
+  if (target.kind !== 'flab/conversation' || isThere(target))
+    return refused('Only an agent of a conversation on this computer can be stopped alone.')
+  const id = String(agent)
+  if (tool.from !== 'flab') {
+    const conversation = (await readOnce(target).catch(() => undefined)) as Conversation | undefined
+    const found = conversation?.agents?.find((one) => one.id === id)
+    if (!found) return refused('There is no such agent.')
+    const name = quoted(found.title || 'an agent')
+    const instead = await askOr({
+      title: `Stop ${name}?`,
+      text: `The tool ${quoted(tool.title)} in ${folderOf(tool)} wants to do this. The agent stops, with those that it started. The others go on.`,
+      yes: 'Stop it',
+      no: 'Let it work',
+      line: { would: `stop ${name}` },
+    }, way)
+    if (instead) return instead
+  }
+  const talked = await api.talks.stopAgent(target.id, id)
+  if (talked.result === 'done') return { result: 'done' }
+  if (talked.result === 'refused') return refused(talked.reason)
+  return { result: 'unknown', reason: talked.reason }
+}
+
 /** Someone wrote a comment in a tool, or chose a passage there. It waits at the field, and then the keyboard is there. */
 async function commentFor(
   tool: Tool,
@@ -2896,6 +2927,7 @@ const services: Services = {
       return formForTool(tool, action, target, values)
     if (action === 'flab/conversation.comment') return commentFor(tool, target, values)
     if (action === 'flab/conversation.draft') return draftFor(tool, target, values)
+    if (action === 'flab/conversation.stop_agent') return stopAgentFor(tool, target, values, way)
     if (action === 'flab/factory.save') return saveFactory(tool, target, values)
     if (action === 'flab/note.edit') return noteForTool(tool, target, values)
     if (action === 'flab/panel.make') return panelForTool(values)

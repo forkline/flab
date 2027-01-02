@@ -26,7 +26,10 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::Instant;
 
 use adapter::{Adapter, Start, TRIED};
-pub use adapter::{CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION, LIMIT, STEER, STEERED};
+pub use adapter::{
+    CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION, FORK, LIMIT, POINT, STEER, STEERED,
+    STOP_AGENT,
+};
 use claude::{Claude, LEFT};
 pub use claude::{NESTED, SET_FOR_IT};
 use lines::{Line, Lines};
@@ -218,7 +221,7 @@ fn spawn(program: &OsStr, start: &Start) -> std::io::Result<Claude> {
     } else {
         "--session-id"
     };
-    let args = [
+    let mut args = vec![
         "-p",
         "--input-format",
         "stream-json",
@@ -229,9 +232,18 @@ fn spawn(program: &OsStr, start: &Start) -> std::io::Result<Claude> {
         "--forward-subagent-text",
         "--permission-prompt-tool",
         "stdio",
-        id,
-        &start.session,
     ];
+    match &start.copy {
+        // `claude` keeps such a session only once a message went into it.
+        Some(copy) => {
+            args.extend(["--resume", &copy.session, "--fork-session"]);
+            if let Some(at) = &copy.at {
+                args.extend(["--resume-session-at", at]);
+            }
+            args.extend(["--session-id", &start.session]);
+        }
+        None => args.extend([id, &start.session]),
+    }
     Claude::start(program, &args, &start.folder)
 }
 

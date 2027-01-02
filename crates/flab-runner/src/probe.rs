@@ -84,7 +84,7 @@ pub async fn try_engine(
     };
     let work = async |engine: Connected<'_>| {
         let session = engine
-            .open(None, false, None)
+            .open(None, false, None, None)
             .await
             .map_err(acp::Error::from)?;
         let model = session.model();

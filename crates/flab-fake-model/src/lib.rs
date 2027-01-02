@@ -230,6 +230,9 @@ async fn next_reply(shared: &Shared, request: Value) -> Option<Reply> {
             Some((_, script)) => script.pop_front(),
             None => shared.script.lock().unwrap().pop_front(),
         }
+    } else if request["output_config"]["format"]["schema"]["properties"]["title"].is_object() {
+        // Claude Code takes a title only in the form that it asks for.
+        Some(Reply::Text(r#"{"title": "title"}"#.into()))
     } else {
         Some(Reply::Text("title".into()))
     };

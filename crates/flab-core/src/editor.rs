@@ -839,6 +839,7 @@ mod tests {
                 automation: None,
                 makes: None,
                 asked: None,
+                from: None,
             };
             let dir = core.conversations_dir().join(id);
             talk::create(&dir, &about).unwrap();
