@@ -2308,6 +2308,8 @@ impl Talk {
             Some("changes") => "asks before changes",
             Some("files") => "changes files without asking",
             Some("never") => "asks nothing",
+            Some("plan") => "plans and asks before changes",
+            Some("refuses") => "refuses what you didn't allow",
             _ => "doesn't say how much it asks",
         };
         let name = words(now.name.as_deref().unwrap_or(&now.mode));

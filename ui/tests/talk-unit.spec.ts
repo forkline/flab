@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 import { askedOf, patchOf } from '../shell/src/talk/asks.ts'
 import { formOf, valuesOf } from '../shell/src/talk/form.ts'
 import {
+  doesIn,
   firstModeOf,
   lastModeOf,
   ownModeOf,
@@ -354,6 +355,22 @@ test('what helps with a mode never names a list that isn’t there', () => {
   const other = "the engine began in the mode “Plan”, and the field couldn't say it"
   expect(helpFor(other, true, false)).toContain('choose another one beside the model')
   expect(helpFor(other, false, false)).toBe('The button says in which mode it goes.')
+})
+
+test('a mode that plans or refuses says so by what the engine says of it, and not by its name', () => {
+  const plan = { mode: 'one', name: 'Plan', asks: 'plan' }
+  const refuses = { mode: 'two', name: 'Don’t ask, refuse', asks: 'refuses' }
+  expect(lastModeOf(plan)).toBe('Plans, asks before changes')
+  expect(doesIn(plan)).toBe(
+    'Looks around and writes a plan, and asks you before it changes something',
+  )
+  expect(lastModeOf(refuses)).toBe('Refuses what you didn’t allow')
+  expect(doesIn(refuses)).toBe('Refuses what it would have to ask you')
+  // One of a repository or of another engine with these names, which says nothing of it.
+  for (const mode of ['plan', 'dontAsk']) {
+    expect(lastModeOf({ mode, name: 'Plan' })).toBe('Unknown how much it asks (its mode “Plan”)')
+    expect(doesIn({ mode, name: 'Plan' })).toBe('Unknown how much it asks')
+  }
 })
 
 test('the button names the mode in which it sends what waits, and how much it asks', () => {

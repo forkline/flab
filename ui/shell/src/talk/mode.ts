@@ -10,6 +10,8 @@ const ASKS: Record<string, string> = {
   changes: 'Asks before changes',
   files: 'Changes files without asking',
   never: 'Never asks',
+  plan: 'Plans, asks before changes',
+  refuses: 'Refuses what you didn’t allow',
 }
 
 const nameOf = ({ mode, name }: Mode) => name ?? mode
@@ -104,6 +106,9 @@ const DOES: Record<string, string> = {
   changes: 'Asks you before it changes something',
   files: 'Changes files by itself, and asks before the rest',
   never: 'Runs commands and changes files without asking, with all rights of your account',
+  // A yes lets a command change something in plan mode too, so this doesn't say that nothing changes.
+  plan: 'Looks around and writes a plan, and asks you before it changes something',
+  refuses: 'Refuses what it would have to ask you',
 }
 
 /**

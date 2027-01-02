@@ -1006,6 +1006,8 @@ const every = [
   ['Ask', 'Asks before changes'],
   ['Accept edits', 'Changes files without asking'],
   ['Full access', 'Full access'],
+  ['Plan', 'Plans, asks before changes'],
+  ['Don’t ask, refuse', 'Refuses what you didn’t allow'],
   ['Careful, and as it was agreed', 'Unknown how much it asks'],
 ] as const
 
@@ -1077,9 +1079,13 @@ test('the row of the field keeps its height at each width, whatever it says of t
   for (const [name, words] of every) {
     if (name === 'Ask') {
       const odd = { value: 'odd', name: 'Careful, and as it was agreed' }
+      const more = [
+        { value: 'plan', name: 'Plan', _meta: { 'flab/asks': 'plan' } },
+        { value: 'refuse', name: 'Don’t ask, refuse', _meta: { 'flab/asks': 'refuses' } },
+      ]
       bench.write(
         'modes',
-        JSON.stringify({ current: 'ask', choices: [...choices.slice(0, 3), odd] }),
+        JSON.stringify({ current: 'ask', choices: [...choices.slice(0, 3), ...more, odd] }),
       )
       await ask(page)
     }

@@ -135,6 +135,8 @@ async fn say_what(core: &Core, own: &Own, about: &EndOfDay) -> anyhow::Result<()
             Some("changes") => "Asks before changes".to_owned(),
             Some("files") => "Changes files without asking".to_owned(),
             Some("never") => "Never asks".to_owned(),
+            Some("plan") => "Plans, asks before changes".to_owned(),
+            Some("refuses") => "Refuses what you didn't allow".to_owned(),
             // Words of the engine, which could read like one of these.
             _ => {
                 let name = text::plain(mode.name.as_deref().unwrap_or(&mode.mode));

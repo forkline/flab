@@ -13,9 +13,9 @@ const PLAN: &str = "plan";
 const MODES: [(&str, &str, Option<&str>); 6] = [
     ("default", "Ask", Some("changes")),
     ("acceptEdits", "Accept edits", Some("files")),
-    (PLAN, "Plan", None),
+    (PLAN, "Plan", Some("plan")),
     ("auto", "Auto", None),
-    ("dontAsk", "Don't ask, refuse", None),
+    ("dontAsk", "Don't ask, refuse", Some("refuses")),
     (BYPASS, "Full access", Some("never")),
 ];
 
@@ -36,9 +36,7 @@ pub fn usual_modes() -> impl Iterator<
 /// What Claude Code does in a mode of which Flab has no words for how much it asks.
 fn does(mode: &str) -> Option<&'static str> {
     match mode {
-        PLAN => Some("Looks around and writes a plan, which you allow before it begins"),
         "auto" => Some("Claude Code decides by itself what it may do without you"),
-        "dontAsk" => Some("Refuses what it would have to ask you"),
         _ => None,
     }
 }

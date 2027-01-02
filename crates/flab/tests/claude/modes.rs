@@ -15,14 +15,11 @@ fn switches_to(mode: &str) -> Value {
     json!({"raw": status.to_string()})
 }
 
-/// What Flab says of plan mode, which isn't about how much it asks.
-const PLANS: &str = "Looks around and writes a plan, which you allow before it begins";
-
 fn mode(mode: &str, name: &str, asks: Option<&str>) -> Mode {
     Mode {
         mode: mode.into(),
         name: Some(name.into()),
-        description: (mode == "plan").then(|| PLANS.to_owned()),
+        description: None,
         asks: asks.map(str::to_owned),
         paid: false,
     }
@@ -336,7 +333,12 @@ fn a_person_chooses_a_mode_from_the_next_message_on() {
     chat.say("First");
     chat.work();
     let offered = chat.look().opened.unwrap().modes;
-    assert!(offered.iter().any(|one| one.mode == "plan"), "{offered:?}");
+    for said in [
+        mode("plan", "Plan", Some("plan")),
+        mode("dontAsk", "Don't ask, refuse", Some("refuses")),
+    ] {
+        assert!(offered.contains(&said), "{offered:?}");
+    }
 
     chat.choose_mode("plan");
     assert_eq!(chat.look().chosen_mode.as_deref(), Some("plan"));
