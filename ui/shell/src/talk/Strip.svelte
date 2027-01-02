@@ -1722,9 +1722,8 @@ const focusQuestion = (request: string) =>
   document.getElementById(`${id}-${request}-title`)?.focus()
 
 /** The keyboard comes here from what closes beside it, unless keys are for a question or a tool. */
-const takesHands = $derived(
-  open.length === 0 && !asksBelowTool && !previewAsks && !guard.fromTool,
-)
+const isFree = $derived(open.length === 0 && !asksBelowTool && !previewAsks)
+const takesHands = $derived(isFree && !guard.fromTool)
 /** The person opened this one from the list, and Flab hasn’t read it yet. */
 let opening = $state<string>()
 const hearsOpened = (element: HTMLElement) =>
@@ -1966,6 +1965,7 @@ $effect(() => {
   aria-label="Write to the engine"
   data-goes-on={takesHands || undefined}
   data-types-on={(takesHands && !queue) || undefined}
+  data-is-free={(isFree && !queue) || undefined}
   onpointerdowncapture={guard.pointed}
   onkeydowncapture={guard.keyboard.touch}
   onfocusin={guard.cameIn}
@@ -3133,7 +3133,8 @@ $effect(() => {
     align-items: center;
     gap: 6px;
     min-width: 0;
-    min-height: 22px;
+    /* As high as the button that is there before the first message, or the field would move. */
+    min-height: 24px;
     color: var(--flab-text-quiet);
     font-size: 12.5px;
 

@@ -915,6 +915,8 @@ test('several stand in their message, and no address of one is kept', async ({ p
   await large.getByRole('button', { name: 'Close' }).click()
   await expect(large).toHaveCount(0)
   await click(page, 'Send')
+  // Until Flab has the message, it is there pale, with pictures that give way to those of its entry.
+  await expect(answers(page)).toContainText('takes_pictures')
   const images = said(page).locator('img')
   await expect(images).toHaveCount(2)
   for (const image of await images.all()) await isDrawn(image)

@@ -139,6 +139,11 @@ export function createGuard(
           if (!fromTool && target instanceof HTMLTextAreaElement)
             for (const steady of ofField) steady.goOn()
         }),
+        // They pressed in Flab's own tool, and nothing there took it. As a press in the field.
+        on(section, 'flab:back' as 'change', (event) => {
+          pointedAt = event.timeStamp
+          here(true)
+        }),
         on(section, 'flab:chosen' as 'change', (event) => {
           // The page has put the keyboard where the person chose to go.
           const { activeElement } = document

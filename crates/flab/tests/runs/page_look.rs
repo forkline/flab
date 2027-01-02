@@ -1,9 +1,9 @@
-//! An agent looks at the page that its person has open beside the conversation. The browser is a
+//! An agent looks at the page that its person opened beside the conversation. The browser is a
 //! stand-in, see `tests/fake_browser`; `ui/tests/core/page-look.spec.ts` has a real one. Each server here
 //! is a thread of the test, which ends with it.
 
 use std::fs;
-use std::io::{Read as _, Write as _};
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpListener;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -14,7 +14,7 @@ use flab_fake_model::{FakeModel, Reply};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
-use crate::agents::{call, text_of};
+use crate::agents::{MODERN, call, request, start, text_of};
 use crate::bench::{Bench, Server, id, wait_until};
 use crate::opencode;
 
@@ -189,7 +189,8 @@ fn an_agent_sees_what_the_person_opened_and_the_person_sees_that_it_looked() {
 
     let phone = talk.look(json!({"path": "/cart?items=2", "size": "phone", "whole": true}));
     let text = text_of(&phone);
-    assert!(text.contains(", 390 by 2000 pixels, of "), "{text}");
+    let expected = format!(", 390 by 2000 pixels, of {}\n", site.at("/cart?items=2"));
+    assert!(text.contains(&expected), "{text}");
     assert!(text.contains("5000 pixels high"), "{text}");
     assert!(text.contains("`from` 2000"), "{text}");
     assert_eq!(text.matches("no <price>").count(), 1, "{text}");
@@ -257,7 +258,7 @@ fn a_page_that_leads_elsewhere_gives_no_picture() {
     let own = format!("http://localhost:{}/", talk.server.port());
     assert_eq!(talk.opens(&own)["refused"], "flab");
     let why = talk.refusal(&own);
-    assert!(why.contains("no page open"), "{why}");
+    assert!(why.contains("opened no page"), "{why}");
 
     talk.opens(&site.at("/"));
     for path in [
@@ -296,6 +297,60 @@ fn a_page_that_leads_elsewhere_gives_no_picture() {
         let near = talk.look(json!({"path": path}));
         assert!(text_of(&near).contains(&site.at(at)), "{near}");
     }
+}
+
+#[test]
+fn a_word_that_signs_in_and_that_the_server_added_is_not_told() {
+    let talk = Talk::new(&browser(), &json!([]));
+    let site = Site::new(&[
+        ("/", "hello".to_owned()),
+        ("/in?a=1", "to /welcome?token=secret".to_owned()),
+        (
+            "/welcome?token=secret",
+            "error no price at http://localhost/welcome?token=secret:3:14".to_owned(),
+        ),
+    ]);
+    talk.opens(&site.at("/"));
+    let seen = talk.look(json!({"path": "/in?a=1"}));
+    let text = text_of(&seen);
+    let expected = format!(", of {}\n", site.at("/welcome"));
+    assert!(text.contains(&expected), "{text}");
+    assert!(text.contains("localhost/welcome:3:14"), "{text}");
+    assert!(!text.contains("secret"), "{text}");
+    // It was there with it.
+    assert!(site.asked().contains(&"/welcome?token=secret".to_owned()));
+}
+
+#[test]
+fn a_look_does_not_wait_for_another_one_without_an_end() {
+    let talk = Talk::new(&browser(), &json!([]));
+    let site = Site::new(&[
+        ("/", "hello".to_owned()),
+        ("/slow", "never loads".to_owned()),
+    ]);
+    talk.opens(&site.at("/"));
+    let look = |id: u64| {
+        let arguments = json!({"name": "look_at_page", "arguments": {"path": "/slow"}});
+        let mut look = request("tools/call", arguments, MODERN);
+        look["id"] = json!(id);
+        look
+    };
+    let mut process = start(&talk.bench, &talk.mcp);
+    let mut stdin = process.stdin.take().unwrap();
+    let began = Instant::now();
+    writeln!(stdin, "{}\n{}", look(1), look(2)).unwrap();
+    let lines = BufReader::new(process.stdout.take().unwrap()).lines();
+    let answers = lines
+        .take(2)
+        .map(|line| serde_json::from_str(&line.unwrap()).unwrap());
+    let answers: Vec<Value> = answers.collect();
+    assert!(began.elapsed() < Duration::from_secs(30));
+    drop(stdin);
+    assert!(process.wait().unwrap().success());
+    let waited = |answer: &&Value| text_of(answer).contains("another look is still running");
+    let pictures = |answer: &&Value| answer["result"]["content"][1]["type"] == "image";
+    assert_eq!(answers.iter().filter(waited).count(), 1, "{answers:?}");
+    assert_eq!(answers.iter().filter(pictures).count(), 1, "{answers:?}");
 }
 
 #[test]

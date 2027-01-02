@@ -2386,6 +2386,10 @@ test('how much an engine asks is chosen beside its model, and nothing warns of i
   await expect(modeRow(page, 'Plan')).toContainText(
     'Looks around and writes a plan, and asks you before it changes something',
   )
+  // Of a mode that Flab has no words for, what the engine says of it stands in quotes.
+  await expect(modeRow(page, 'Auto')).toContainText(
+    '“Claude Code decides by itself what it may do without you”',
+  )
   await modeRow(page, 'Full access').click()
   await openModes(page)
   await expect(chosenMode(page)).toHaveText('Full access')

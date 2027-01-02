@@ -1,4 +1,4 @@
-//! The agent looks at the page that the person has beside the conversation. See
+//! The agent looks at the page that the person opened beside the conversation. See
 //! `docs/decisions/0111`.
 //!
 //! In the folder of the conversation, `looks/` has the addresses that the person opened there and the
@@ -79,7 +79,7 @@ impl Core {
 }
 
 impl TalkAgent<'_> {
-    /// Opens a page that the person has beside this conversation, in a browser of its own, and takes
+    /// Opens a page on a server that the person opened beside this conversation, in a browser of its own, and takes
     /// a picture.
     pub async fn look_at_page(&self, look: &LookAt) -> Result<LookedAt> {
         let result = self.look(look).await;
@@ -121,7 +121,7 @@ impl TalkAgent<'_> {
             id: picture.about.id,
             width: picture.about.width,
             height: picture.about.height,
-            address: seen.address.chars().take(200).collect(),
+            address: told(&seen.address, &address),
         };
         let text = said(&looked, &seen, look, &folder.join(file))?;
         let looked = LookedAt {
@@ -137,7 +137,7 @@ impl TalkAgent<'_> {
 fn wanted(path: Option<&str>, opened: &[Address]) -> Result<Address> {
     let last = opened.last().ok_or_else(|| {
         Error::NotFound(
-            "the person has no page open beside this conversation, so there is nothing that you can \
+            "the person has opened no page beside this conversation, so there is nothing that you can \
              look at. Start the server of the page, and write its whole address, such as \
              http://localhost:5173/, in your answer. Once they have opened it from there, you can \
              look at it"
@@ -166,11 +166,36 @@ fn wanted(path: Option<&str>, opened: &[Address]) -> Result<Address> {
     })
 }
 
+/// Where the page is now, as it can be told. What stands after `?` and `#` can be a word that signs
+/// in, which the server added. So only what the agent asked for itself is in it.
+fn told(now: &str, asked: &Address) -> String {
+    let parts = |address: &str| {
+        let (rest, place) = address.split_at(address.find('#').unwrap_or(address.len()));
+        let (path, query) = rest.split_at(rest.find('?').unwrap_or(rest.len()));
+        [path, query, place].map(str::to_owned)
+    };
+    let [path, query, place] = parts(now);
+    let [_, its_query, its_place] = parts(&asked.to_string());
+    let query = if query == its_query {
+        query
+    } else {
+        String::new()
+    };
+    let place = if place == its_place {
+        place
+    } else {
+        String::new()
+    };
+    format!("{path}{query}{place}").chars().take(200).collect()
+}
+
 /// What the agent reads. The first line is the one that [`Looked`] finds again.
 fn said(looked: &Looked, seen: &Seen, look: &LookAt, file: &Path) -> Result<String> {
     let mut lines = vec![looked.to_string()];
     if seen.still_loads {
-        lines.push("It was still loading after 10 seconds, so this may not be all.".to_owned());
+        lines.push(
+            "It was still loading when the picture was taken, so this may not be all.".to_owned(),
+        );
     }
     let shown = look.whole.unwrap_or_default() + looked.height;
     if seen.height > shown {

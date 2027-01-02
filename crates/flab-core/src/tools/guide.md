@@ -113,7 +113,9 @@ flab.watch('run', async (run, view) => {
 | `flab.onFind(hear)` | The person pressed Ctrl+F or ⌘F beside your tool, or chose it in the menu of its panel. In your tool itself, the key is yours. |
 | `flab.onGo(hear)` | The person wants to see an entry of the conversation that your tool shows. `hear` gets its number. |
 | `flab.onSent(hear)` | The person began a conversation from the field below your tool. `hear` gets its id, before or after your input points at it. |
+| `flab.onSending(hear)` | A message is on its way from the field below your tool: `hear` gets it as soon as the person sent it, and `null` when none is any more. Take yours away as soon as its entry is there. Only a tool that reads `flab/conversation` hears it. |
 | `flab.onFile(hear)` | The person wants to see a file in the change that your tool shows. `hear` gets its path. |
+| `flab.onAll(hear)` | The person pressed what counts all changes of the conversation, such as “3 files changed”. If your tool shows only a part of them then, show all. |
 | `flab.settings`, `flab.onSettings(hear)` | The values of your `settings` as they are now, and when one changed |
 
 A setting is something that a colleague may want a little different. Declare it in `extension.yaml`: `settings: { period: { title: From the last, choices: [7d, 30d] } }`. It is one line of text, or one of `choices` of which the first is the usual one; the other words are `hint`, `advice` (what to choose and why, in a sentence) and `optional`. Never a secret. The workspace file and the person set values, and `flab.settings.period` is the one that counts. In a panel without code `"{period}"` in `where` and `since` stands for it. A value is never part of a command line.

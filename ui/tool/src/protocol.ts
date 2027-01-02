@@ -230,6 +230,11 @@ export type FromTool =
   | { type: 'new-work'; below?: Ref }
   /** It can find words in what it shows, when the person asks for that outside of it. */
   | { type: 'finds' }
+  /**
+   * The person is done with what takes keys here, and goes on writing in Flab's field. It says nothing
+   * of any key. Flab listens to it only from a tool of its own.
+   */
+  | { type: 'goes-on' }
   | { type: 'terminal' }
   /** How high the page is, in pixels. Only if the panel `flows`. */
   | { type: 'height'; height: number }

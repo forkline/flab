@@ -109,6 +109,10 @@ export class CommentForm {
     return this.#input.value.trim() !== this.#before
   }
 
+  get hasKeyboard() {
+    return this.element.contains(document.activeElement)
+  }
+
   /** As high as its words, which it only knows when it is on the page. */
   show() {
     this.#input.style.height = `${this.#input.scrollHeight + 2}px`

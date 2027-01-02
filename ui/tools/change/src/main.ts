@@ -149,11 +149,13 @@ const works = () => conversation?.state === 'working' || conversation?.state ===
 /** How often to ask again for a tree that is about to be there, and after how many seconds. */
 const again = [1, 2, 4, 8]
 
-async function load(tries = 0) {
+/** With `byItself`, nobody pressed anything, so a field that somebody only opened stays too. */
+async function load(tries = 0, byItself = false) {
   const reader = view
   const ref = conversation?.ref
   if (!reader || !ref || !conversation) return
-  if (isWriting()) return waitForComment()
+  const holds = () => isWriting() || (byItself && form?.hasKeyboard === true)
+  if (holds()) return waitForComment()
   isLate = false
   const mine = ++asked
   const { turns } = conversation
@@ -189,7 +191,7 @@ async function load(tries = 0) {
     if ((changes.missing || changes.behind) && !works() && tries < again.length)
       setTimeout(
         () => {
-          if (mine === asked) void load(tries + 1)
+          if (mine === asked) void load(tries + 1, true)
         },
         (again[tries] as number) * 1_000,
       )
@@ -198,7 +200,7 @@ async function load(tries = 0) {
     await readAgain(reader, changes)
     if (mine !== asked) return
     // They can have begun meanwhile.
-    if (isWriting()) return waitForComment()
+    if (holds()) return waitForComment()
     const isSame = shown?.turn === turn
     const place = isSame ? placeNow() : undefined
     shown = { changes, turn, patch }
@@ -1316,5 +1318,5 @@ flab.watch('conversation', async (ref, next) => {
     const turn = others[0]?.turn
     scope = turn === undefined ? 'all' : turn === now.turns ? 'newest' : turn
   }
-  if (isFirst || before !== signOf(now)) await load()
+  if (isFirst || before !== signOf(now)) await load(0, !isFirst)
 })

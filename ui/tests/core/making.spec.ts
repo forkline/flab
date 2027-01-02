@@ -97,8 +97,10 @@ for (const [width, height] of [
 
     await keepMade(page)
     await expect(stage(page)).toContainText('In your tools')
-    // The button is gone, so the keyboard is at the name of what was kept.
-    await expect(stage(page).getByRole('heading', { name: 'Presses' })).toBeFocused()
+    // The dialog is done with, so one goes on in the field. On a phone, where that would open the keys,
+    // the button is gone and the keyboard is at the name of what was kept.
+    const heading = stage(page).getByRole('heading', { name: 'Presses' })
+    await expect(isPhone(page) ? heading : wish(page)).toBeFocused()
     expect(read(bench, 'counter/extension.yaml')).toContain('title: Presses')
     expect(log(bench)).toHaveLength(2)
 

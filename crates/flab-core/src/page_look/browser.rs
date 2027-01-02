@@ -7,10 +7,11 @@
 
 use std::env;
 use std::fmt::Write as _;
-use std::os::unix::fs::PermissionsExt;
+use std::fs::{self, File, Permissions};
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -47,12 +48,18 @@ const APPLICATIONS: [&str; 4] = [
     "Brave Browser",
 ];
 
-/// An engine waits for about half a minute, and these together stay below that.
+/// An engine waits for about half a minute. So all of it, the wait for another look too, has an end
+/// before that, and then the browser still has its time to end.
+const ALL: Duration = Duration::from_secs(25);
+/// For another look that still runs.
+const TO_WAIT: Duration = Duration::from_secs(8);
 const TO_START: Duration = Duration::from_secs(8);
 const TO_LOAD: Duration = Duration::from_secs(10);
 /// Once it is loaded, for what it still asks its server.
 const TO_SETTLE: Duration = Duration::from_secs(3);
 const TO_DRAW: Duration = Duration::from_secs(6);
+/// So much of it is left for this, however long the rest took.
+const LEFT_TO_DRAW: Duration = Duration::from_secs(3);
 const TO_END: Duration = Duration::from_secs(2);
 /// One message of the browser. A picture is the largest.
 const LARGEST_MESSAGE: usize = 64 * 1024 * 1024;
@@ -61,6 +68,16 @@ const LARGEST_MESSAGE: usize = 64 * 1024 * 1024;
 pub const HIGHEST: f64 = 2_000.0;
 const MOST_ERRORS: usize = 20;
 const LONGEST_ERROR: usize = 300;
+
+/// What the temporary folders begin with. One that is there after a day was left behind by a process
+/// that ended suddenly.
+const PREFIX: &str = "flab-look-";
+const LEFT_BEHIND: Duration = Duration::from_secs(24 * 60 * 60);
+/// So many are removed at one look, which doesn't wait for more.
+const MOST_REMOVED: usize = 5;
+/// In such a folder. Who uses it holds a lock on the first.
+const LOCK: &str = "lock";
+const PROFILE: &str = "profile";
 
 /// One at a time. Each takes a moment and a few hundred megabytes.
 static ONE: Mutex<()> = Mutex::const_new(());
@@ -90,14 +107,19 @@ pub struct Seen {
 
 /// Opens the page and takes a picture of it. `inside` is where somebody else may have put programs.
 pub async fn see(view: &View<'_>, inside: Option<&Path>) -> Result<Seen> {
-    let _turn = ONE.lock().await;
+    let end = Instant::now() + ALL;
+    let _turn = timeout(TO_WAIT, ONE.lock()).await.map_err(|_| {
+        let message = "another look is still running: look again once you have its answer";
+        Error::Failed(message.to_owned())
+    })?;
+    forget_left_behind(&env::temp_dir(), SystemTime::now());
     let mut kept_from = None;
     // For all of them together.
     let until = Instant::now() + TO_START;
     for program in programs(inside) {
         match Browser::start(&program, view.flab, until).await {
             Ok(mut browser) => {
-                let seen = browser.see(view).await;
+                let seen = browser.see(view, end).await;
                 browser.end().await;
                 return seen;
             }
@@ -144,6 +166,41 @@ fn programs(inside: Option<&Path>) -> Vec<PathBuf> {
     named.chain(applications).filter(is_theirs).collect()
 }
 
+/// Removes the folders of looks that couldn't do it themselves. Only real folders of this person,
+/// and none that somebody still holds.
+fn forget_left_behind(folder: &Path, now: SystemTime) {
+    let all = fs::read_dir(folder).into_iter().flatten().flatten();
+    let ours = all.filter(|one| one.file_name().to_string_lossy().starts_with(PREFIX));
+    let left = ours.map(|one| one.path()).filter(|path| {
+        // Of a link, this says what the link is.
+        let Ok(about) = path.symlink_metadata() else {
+            return false;
+        };
+        let age = about.modified().ok();
+        let age = age.and_then(|modified| now.duration_since(modified).ok());
+        about.is_dir()
+            && about.uid() == rustix::process::geteuid().as_raw()
+            && age.is_some_and(|age| age > LEFT_BEHIND)
+    });
+    for path in left.take(MOST_REMOVED) {
+        let lock = path.join(LOCK);
+        // Without one, it ended before it began to use the folder.
+        let held = match lock.symlink_metadata() {
+            Ok(about) if about.is_file() => match File::open(&lock) {
+                Ok(file) if file.try_lock().is_ok() => Some(file),
+                _ => continue,
+            },
+            Ok(_) => continue,
+            Err(_) => None,
+        };
+        // It follows no link, neither this one nor one in it.
+        if let Err(error) = fs::remove_dir_all(&path) {
+            eprintln!("flab: {} can't be removed: {error}", path.display());
+        }
+        drop(held);
+    }
+}
+
 struct Browser {
     child: Child,
     /// Closing it ends the browser.
@@ -158,8 +215,10 @@ struct Browser {
     /// The one server that the page may be on.
     server: Option<Address>,
     heard: Heard,
-    /// It is removed after the browser has ended.
-    profile: TempDir,
+    /// It has the profile, and is removed after the browser has ended.
+    folder: TempDir,
+    /// Says that the folder is in use. It is let go if this process is gone, however it ended.
+    _lock: File,
 }
 
 #[derive(Default)]
@@ -176,8 +235,15 @@ struct Heard {
 impl Browser {
     async fn start(program: &Path, flab: &[u16], until: Instant) -> Result<Self> {
         let failed = |error: std::io::Error| Error::Failed(error.to_string());
-        let profile = tempfile::Builder::new().prefix("flab-look-").tempdir();
-        let profile = profile.map_err(failed)?;
+        let folder = tempfile::Builder::new()
+            .prefix(PREFIX)
+            .permissions(Permissions::from_mode(0o700))
+            .tempdir()
+            .map_err(failed)?;
+        let lock = File::create_new(folder.path().join(LOCK)).map_err(failed)?;
+        lock.lock().map_err(failed)?;
+        let profile = folder.path().join(PROFILE);
+        fs::create_dir(&profile).map_err(failed)?;
         // It takes the pipes as 3 and 4. The shell becomes the browser, so that is still the child.
         let mut command = Command::new("/bin/sh");
         command
@@ -199,9 +265,9 @@ impl Browser {
                 "--password-store=basic",
                 "--use-mock-keychain",
             ]);
-        let mut folder = std::ffi::OsString::from("--user-data-dir=");
-        folder.push(profile.path());
-        command.arg(folder);
+        let mut its_profile = std::ffi::OsString::from("--user-data-dir=");
+        its_profile.push(&profile);
+        command.arg(its_profile);
         // Whatever a page asks for, by any name of this computer: Flab isn't there.
         let rules: Vec<_> = flab
             .iter()
@@ -217,7 +283,7 @@ impl Browser {
         }
         command
             .arg("about:blank")
-            .current_dir(profile.path())
+            .current_dir(&profile)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -235,7 +301,8 @@ impl Browser {
             session: String::new(),
             server: None,
             heard: Heard::default(),
-            profile,
+            folder,
+            _lock: lock,
         };
         let opened = timeout_at(until, browser.open()).await;
         let opened = opened.unwrap_or_else(|_| Err(Error::Failed("it didn't answer".to_owned())));
@@ -259,10 +326,12 @@ impl Browser {
         Ok(())
     }
 
-    async fn see(&mut self, view: &View<'_>) -> Result<Seen> {
+    /// All of it is done at `end`.
+    async fn see(&mut self, view: &View<'_>, end: Instant) -> Result<Seen> {
         self.server = Some(view.address.clone());
         let wanted = view.address.to_string();
-        let until = Instant::now() + TO_LOAD;
+        let began = Instant::now();
+        let until = (began + TO_LOAD).min(end - LEFT_TO_DRAW);
         let loads = timeout_at(until, async {
             self.prepare(view).await?;
             let went = self.ask("Page.navigate", json!({"url": wanted})).await?;
@@ -286,10 +355,11 @@ impl Browser {
         if self.heard.address.is_none() {
             return Err(Error::Failed(format!(
                 "{wanted} gave no page within {} seconds",
-                TO_LOAD.as_secs()
+                until.duration_since(began).as_secs()
             )));
         }
-        let drawn = timeout(TO_DRAW, self.draw(view)).await;
+        let until = (Instant::now() + TO_DRAW).min(end);
+        let drawn = timeout_at(until, self.draw(view)).await;
         let (picture, height) = drawn.unwrap_or_else(|_| {
             Err(Error::Failed(format!(
                 "no picture can be taken of {wanted}: the page is so busy that it doesn't draw. \
@@ -532,13 +602,13 @@ impl Browser {
         // The second line of an exception says where it was.
         let lines: Vec<_> = error.lines().map(str::trim).take(2).collect();
         let error: String = lines.join(" ").chars().take(LONGEST_ERROR).collect();
-        let error = error.trim();
+        let error = without_queries(error.trim());
         let heard = &mut self.heard;
-        if error.is_empty() || heard.errors.iter().any(|one| one == error) {
+        if error.is_empty() || heard.errors.contains(&error) {
             return;
         }
         if heard.errors.len() < MOST_ERRORS {
-            heard.errors.push(error.to_owned());
+            heard.errors.push(error);
         } else {
             heard.more_errors += 1;
         }
@@ -554,9 +624,9 @@ impl Browser {
             let _ = self.child.wait().await;
         }
         // Its helpers can still be writing for a moment.
-        let folder = self.profile.keep();
+        let folder = self.folder.keep();
         for _ in 0..10 {
-            if std::fs::remove_dir_all(&folder).is_ok() || !folder.exists() {
+            if fs::remove_dir_all(&folder).is_ok() || !folder.exists() {
                 return;
             }
             sleep(Duration::from_millis(100)).await;
@@ -579,6 +649,26 @@ fn short(address: &str) -> String {
     plain.chars().take(200).collect()
 }
 
+/// The same for each address in these words. The line and the column after one stay.
+fn without_queries(words: &str) -> String {
+    let plain = words.split_inclusive(char::is_whitespace).map(|all| {
+        let word = all.trim_end();
+        let Some(begins) = word.find("://") else {
+            return all.to_owned();
+        };
+        let Some(at) = word[begins..].find(['?', '#']) else {
+            return all.to_owned();
+        };
+        let (address, rest) = word.split_at(begins + at);
+        let is_place = |c: char| c.is_ascii_digit() || [':', ')', ',', '.'].contains(&c);
+        let place = rest.trim_end_matches(is_place).len();
+        let place = rest[place..].find(':').map(|from| &rest[place + from..]);
+        let space = &all[word.len()..];
+        format!("{address}{}{space}", place.unwrap_or_default())
+    });
+    plain.collect()
+}
+
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -586,4 +676,80 @@ fn short(address: &str) -> String {
 )]
 fn pixels(length: f64) -> u32 {
     length.round().clamp(0.0, 1e9) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    #[test]
+    fn an_address_in_an_error_says_no_word_that_signs_in() {
+        for (said, kept) in [
+            ("no price for 2?", "no price for 2?"),
+            (
+                "ReferenceError: a at http://localhost:1/?token=ab12:3:14",
+                "ReferenceError: a at http://localhost:1/:3:14",
+            ),
+            (
+                "at b (http://localhost:1/main.js?t=17#x:3:14)",
+                "at b (http://localhost:1/main.js:3:14)",
+            ),
+            (
+                "a\n  at http://localhost:1/?token=ab:3:14\n  at b",
+                "a\n  at http://localhost:1/:3:14\n  at b",
+            ),
+            (
+                "404 http://localhost:1/a?token=12 twice",
+                "404 http://localhost:1/a twice",
+            ),
+            ("404 http://localhost:1/a", "404 http://localhost:1/a"),
+        ] {
+            assert_eq!(without_queries(said), kept);
+        }
+    }
+
+    #[test]
+    fn only_folders_that_were_left_behind_are_removed() {
+        let temporary = tempfile::tempdir().unwrap();
+        let path = |name: &str| temporary.path().join(name);
+        let folder = |name: &str, has_lock: bool| {
+            fs::create_dir_all(path(name).join(PROFILE)).unwrap();
+            fs::write(path(name).join(PROFILE).join("a"), "a").unwrap();
+            has_lock.then(|| File::create_new(path(name).join(LOCK)).unwrap())
+        };
+        folder("flab-look-left", true);
+        folder("flab-look-never-begun", false);
+        let used = folder("flab-look-used", true).unwrap();
+        used.lock().unwrap();
+        folder("somebodys", true);
+        symlink(path("somebodys"), path("flab-look-link")).unwrap();
+        symlink(path("somebodys"), path("flab-look-left").join("link")).unwrap();
+        fs::write(path("flab-look-file"), "a").unwrap();
+        let names = || {
+            let all = fs::read_dir(temporary.path()).unwrap().flatten();
+            let mut all: Vec<_> = all.map(|one| one.file_name()).collect();
+            all.sort();
+            all
+        };
+        let all = names();
+
+        let now = SystemTime::now();
+        forget_left_behind(temporary.path(), now + LEFT_BEHIND / 2);
+        assert_eq!(names(), all);
+        forget_left_behind(temporary.path(), now + LEFT_BEHIND * 2);
+        let kept = [
+            "flab-look-file",
+            "flab-look-link",
+            "flab-look-used",
+            "somebodys",
+        ];
+        assert_eq!(names(), kept);
+        assert!(path("somebodys").join(PROFILE).join("a").exists());
+
+        drop(used);
+        forget_left_behind(temporary.path(), now + LEFT_BEHIND * 2);
+        assert!(!path("flab-look-used").exists());
+    }
 }

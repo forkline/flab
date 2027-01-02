@@ -1,5 +1,5 @@
 /**
- * The agent looks at the page that the person has open beside the conversation, in a browser of its
+ * The agent looks at the page that the person opened beside the conversation, in a browser of its
  * own. Here that is the real Chromium of these tests: see `docs/decisions/0111`. What a stand-in can
  * show is in `crates/flab/tests/runs/page_look.rs`.
  */
