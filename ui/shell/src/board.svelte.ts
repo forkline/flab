@@ -630,11 +630,13 @@ export class Board {
       .filter(({ tool }) => tool.talks)
       .map((slot) => ({ slot, talk: this.talk(slot) }))
     change()
-    for (const { slot, talk } of before) {
+    const turned = before.flatMap(({ slot, talk }) => {
       const now = this.talk(slot)
       // A conversation that just began in the form keeps what is beside the form.
-      if (talk ? !now || !isSameRef(talk, now) : now) this.#turn(slot, talk, now)
-    }
+      return (talk ? !now || !isSameRef(talk, now) : now) ? [{ slot, talk, now }] : []
+    })
+    // All are known before the first one turns, which can put another conversation on the side.
+    for (const { slot, talk, now } of turned) this.#turn(slot, talk, now)
   }
 
   /** What was opened from this panel for its conversation, also by way of others. */
@@ -664,18 +666,20 @@ export class Board {
       const now =
         tool.version === undefined ? tool : this.#tools.find(({ name }) => name === tool.name)
       if (!now) return []
-      const inputs = Object.entries(slot.inputs).map(([name, source]): [string, Source] => [
-        name,
-        'follow' in source && back && source.follow === `${back.by}${talked}`
-          ? { follow: `${by.id}${talked}` }
-          : source,
-      ])
-      const from = slot.from === back?.by ? by.id : slot.from
-      return [{ ...slot, tool: now, from, inputs: Object.fromEntries(inputs) }]
+      return [{ ...slot, tool: now }]
     })
     const stays = new Set<Opened>()
-    const ids = new Map<number, number>()
+    // Which panel is now what another one was, such as the one of a conversation on the side.
+    const ids = new Map<number, number>(back && [[back.by, by.id]])
     const opener = (next: Opened) => ids.get(next.from ?? 0) ?? next.from
+    const inputsOf = (next: Opened) =>
+      Object.fromEntries(
+        Object.entries(next.inputs).map(([name, source]): [string, Source] => {
+          const followed = 'follow' in source && source.follow.endsWith(talked)
+          const id = followed && ids.get(Number(source.follow.slice(0, -talked.length)))
+          return [name, id ? { follow: `${id}${talked}` } : source]
+        }),
+      )
     for (const next of wanted) {
       const same = open.find((slot) => slot.tool.name === next.tool.name && !stays.has(slot))
       if (!same) continue
@@ -683,22 +687,23 @@ export class Board {
       stays.add(same)
       ids.set(next.id, same.id)
       if (next.web !== same.web) same.load++
-      const { inputs, tool, web, returns } = next
-      Object.assign(same, { inputs, tool, web, returns })
+      const { tool, web, returns } = next
+      Object.assign(same, { inputs: inputsOf(next), tool, web, returns })
       same.from = opener(next)
     }
     for (const slot of open) if (!stays.has(slot)) this.#remove(slot.id)
     for (const next of wanted.toReversed()) {
       if (ids.has(next.id)) continue
       // The layout can have one for it by now.
-      const shown = this.#conversationIn(next)
+      const inputs = inputsOf(next)
+      const shown = this.#conversationIn({ ...next, inputs })
       const isThere = this.slots.some((slot) => {
         const ref = slot.tool.name === next.tool.name ? this.#conversationIn(slot) : null
         return ref !== null && shown !== null && isSameRef(ref, shown)
       })
       if (isThere) continue
       const at = this.slots.findIndex(({ id }) => id === by.id)
-      this.slots.splice(at + 1, 0, { ...next, from: opener(next) })
+      this.slots.splice(at + 1, 0, { ...next, inputs, from: opener(next) })
     }
   }
 
@@ -977,8 +982,8 @@ export class Board {
     return isOnly ? title : `${title} (panel ${this.ordered().indexOf(slot) + 1})`
   }
 
-  #slotOf(follow: string) {
-    return this.slots.find(({ id }) => follow.startsWith(`${id}/`))
+  #slotOf(follow: string, among: readonly Opened[] = this.slots) {
+    return among.find(({ id }) => follow.startsWith(`${id}/`))
   }
 
   /** Everything of the right kind that an input could follow. */
@@ -1157,7 +1162,11 @@ export class Board {
   }
 
   /** What an input shows, as a file says it. `key` names the panel that it follows. */
-  #said(source: Source, key: (slot: Opened) => string | undefined): FileSource {
+  #said(
+    source: Source,
+    key: (slot: Opened) => string | undefined,
+    among: readonly Opened[] = this.slots,
+  ): FileSource {
     if ('about' in source) return { from: source.about }
     if ('pin' in source) {
       const { pin } = source
@@ -1165,7 +1174,7 @@ export class Board {
       const elsewhere = pin.connection !== 'local' && { connection: pin.connection }
       return { from: 'pin', id: pin.id, ...elsewhere }
     }
-    const on = this.#slotOf(source.follow)
+    const on = this.#slotOf(source.follow, among)
     const panel = on && key(on)
     if (!on || !panel) return { from: 'none' }
     const name = source.follow.slice(source.follow.indexOf('/') + 1)
@@ -1199,28 +1208,40 @@ export class Board {
     const others = this.slots.filter(({ panel, web }) => !panel && web === undefined)
     const keys = new Map(others.map((slot, at) => [slot.id, `+${at}`]))
     const key = (slot: Opened) => slot.panel?.id ?? keys.get(slot.id)
-    const inputsOf = (slot: Opened) =>
-      Object.fromEntries(
-        Object.entries(slot.inputs).map(([name, source]) => [name, this.#said(source, key)]),
-      )
-    const keyOf = (id: number | undefined) => {
-      const slot = this.slots.find((one) => one.id === id)
-      return slot && key(slot)
+    // What one left is connected to each other first. A panel that is open can have the same number.
+    const write = (
+      slot: Opened,
+      as: string,
+      left: readonly Opened[] = [],
+      at = 0,
+    ): OpenedForNow => {
+      const among = [...left, ...this.slots]
+      const keyIn = (one: Opened) => {
+        const index = left.indexOf(one)
+        return index < 0 ? key(one) : `${at}+${index}`
+      }
+      const keyOf = (id: number | undefined) => {
+        const one = among.find((other) => other.id === id)
+        return one && keyIn(one)
+      }
+      const inputs = Object.entries(slot.inputs).map(([name, source]) => [
+        name,
+        this.#said(source, keyIn, among),
+      ])
+      return {
+        key: as,
+        tool: slot.tool.name,
+        inputs: Object.fromEntries(inputs),
+        moves: slot.moves,
+        from: keyOf(slot.from),
+        over: keyOf(slot.over),
+        yes: slot.yes,
+      }
     }
-    const write = (slot: Opened, as: string): OpenedForNow => ({
-      key: as,
-      tool: slot.tool.name,
-      inputs: inputsOf(slot),
-      moves: slot.moves,
-      from: keyOf(slot.from),
-      over: keyOf(slot.over),
-      yes: slot.yes,
-    })
     // The page of a server is there until a reload, also beside a conversation that one left.
     const beside = [...this.#beside.values()].flatMap(({ talk, slots }, at) => {
-      const opened = slots
-        .filter(({ web }) => web === undefined)
-        .map((slot, index) => write(slot, `${at}+${index}`))
+      const left = slots.filter(({ web }) => web === undefined)
+      const opened = left.map((slot, index) => write(slot, `${at}+${index}`, left, at))
       return opened.length > 0 ? [{ talk, opened }] : []
     })
     return {
@@ -1265,9 +1286,10 @@ export class Board {
       return [{ id, tool, gone: false, load: 0, inputs: {}, ...(original && { original }) }]
     }
     this.slots.push(...opened.flatMap(made))
+    const left: Opened[] = []
     const find = (key: string) => {
       const id = byKey.get(key)
-      return this.slots.find((one) => (id ? one.id === id : one.panel?.id === key))
+      return [...this.slots, ...left].find((one) => (id ? one.id === id : one.panel?.id === key))
     }
     const connect = (slot: Opened, one: OpenedForNow) => {
       slot.inputs = Object.fromEntries(
@@ -1289,11 +1311,12 @@ export class Board {
     const kept = new Map(this.#beside)
     const talker = this.talking()
     for (const { talk, opened } of talker ? beside : []) {
-      const slots = opened.flatMap((one) => {
-        const [slot] = made(one)
+      const slots = opened.flatMap(made)
+      left.push(...slots)
+      for (const one of opened) {
+        const slot = byKey.has(one.key) ? find(one.key) : undefined
         if (slot) connect(slot, one)
-        return slot ? [slot] : []
-      })
+      }
       // What was opened from one of them that isn't there leads back to the conversation.
       for (const slot of slots) slot.from ??= (talker as Opened).id
       if (slots.length > 0) kept.set(placeOf(talk), { talk, by: (talker as Opened).id, slots })

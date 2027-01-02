@@ -420,13 +420,13 @@ let room = $state(0)
  * opened beside it shares the column of another panel, and the one whose cell it gets is said.
  */
 function sharesWith(columns: Column[], from: number, added: Column, slotsIn: (cell: Cell) => Opened[]) {
-  const talks = columns.findIndex(({ cells }) =>
-    cells.flatMap(slotsIn).some(({ tool }) => tool.talks),
-  )
+  // Another one on the side is opened beside it, as anything else.
+  const main = board.talking()
+  const talks = columns.findIndex(({ cells }) => cells.flatMap(slotsIn).some((slot) => slot === main))
   if (talks < 0 || room === 0) return
   const all = columns.toSpliced(from + 1, 0, added)
   if (wideAt(all, all.indexOf(columns[talks] as Column), room, gap) >= readable) return
-  const isOther = (slot: Opened) => !slot.tool.talks && slot.tool.name !== 'flab/conversations'
+  const isOther = (slot: Opened) => slot !== main && slot.tool.name !== 'flab/conversations'
   // The nearest after the conversation, or else before it.
   return [...columns.slice(talks + 1), ...columns.slice(0, talks).reverse()]
     .flatMap(({ cells }) => cells.flatMap(leaves))

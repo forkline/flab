@@ -94,6 +94,9 @@ function onmousedown(event: MouseEvent) {
   if (queue.isTooSoon(event)) event.preventDefault()
 }
 
+/** Whether it has an end of its own, as a title from a whole sentence. */
+const isSaid = (words: string) => /[.?!…]$/.test(words)
+
 const press = (does: () => void) => (event: MouseEvent) => {
   if (!queue.isTooSoon(event) && steady.allows(event)) does()
 }
@@ -107,7 +110,7 @@ const press = (does: () => void) => (event: MouseEvent) => {
     {:else if queue.isThrough}
       You skipped all that are left.
     {:else if next}
-      {isNone ? 'It waits for you' : 'Then'}: <b>{titleOf(next.one)}</b>.
+      {isNone ? 'It waits for you' : 'Then'}: <b>{titleOf(next.one)}</b>{isSaid(titleOf(next.one)) ? '' : '.'}
       <span>{reasonWords[next.reason]}{waited}.</span>
     {:else}
       {isNone ? 'Nothing needs you.' : 'Then nothing.'} {atWork}
