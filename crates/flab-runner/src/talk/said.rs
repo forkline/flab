@@ -39,6 +39,11 @@ pub struct Conversation {
     /// The person began it to make something for Flab. It gives no right to anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub makes: Option<Makes>,
+    /// The choices that it was asked for with, as they came. What became of them is in `place` and
+    /// `engine`. Only the core reads this, to know the same request when it comes again. Missing if
+    /// an older version of Flab began it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<Value>,
 }
 
 /// What a conversation is for, as the person began it. It is shown, and allows nothing.

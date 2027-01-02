@@ -17,7 +17,7 @@
 //! | `POST /api/conversations/{id}/delete` | The same for all of the conversation |
 //! | `POST /api/pictures?name=` | Takes the picture that is the body, so that a message can name it: its [`Picture`](flab_runner::talk::Picture), with the `id`. A PNG, JPEG, GIF or WebP, known by its first bytes. One that no message names is kept for a day |
 //! | `POST /api/pictures/{picture}/remove` | Lets go of one that no message names |
-//! | `POST /api/conversations` | Makes one with its first message, from [`NewConversation`]. It needs a `key`. `works_on` is only for a person on Flab's page |
+//! | `POST /api/conversations` | Makes one with its first message, from [`NewConversation`]. It needs a `key`. The same request with the same key gives the one that is there. Another one with that key gets 409 with its id in `conversation`, and nothing starts. So does one whose place has a folder in `seen` that the settings no longer name, without an id. `works_on` is only for a person on Flab's page |
 //! | `GET /api/conversations/{id}` | Everything about one but its entries: [`crate::Conversation`] |
 //! | `GET /api/attention` | What you did with each conversation: [`crate::Attention`]. Only for Flab's page |
 //! | `POST /api/conversations/{id}/attention` | Writes one [`crate::Fact`] about one, and returns its [`crate::Attended`]. Only for Flab's page |
@@ -25,7 +25,7 @@
 //! | `GET /api/conversations/{id}/entries?since=&agent=` | What is new since the `end` of an earlier answer: [`crate::News`] |
 //! | `GET /api/conversations/{id}/pictures/{picture}` | The bytes of a picture of a message, with its content type, never run as a page |
 //! | `POST /api/along` | A card with the exact text for each thing of [`NewAlong`]. Changes nothing |
-//! | `POST /api/conversations/{id}/messages` | Another message, from [`NewMessage`]. It needs a `key` |
+//! | `POST /api/conversations/{id}/messages` | Another message, from [`NewMessage`]. It needs a `key`, as above |
 //! | `POST /api/conversations/{id}/answer` | Answers an open request with [`Reply`] |
 //! | `GET /api/editors` | The editors that are on this computer, the `usual` one, and in `problem` why none can open: [`crate::Editors`]. Starts none. Only for Flab's page |
 //! | `POST /api/conversations/{id}/open-in-editor` | Opens the folder of the conversation in the person's editor, on the computer that runs Flab, and with `file` this file in it, by its path inside the folder. Answers [`crate::Opened`] once the editor is there, after two seconds at most. Only for a press on Flab's own surface, never for a tool that asks |

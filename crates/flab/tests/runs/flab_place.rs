@@ -113,6 +113,11 @@ fn no_request_names_the_folder_and_without_one_nothing_starts() {
         assert_eq!(status, 400, "{request}: {answer}");
     }
 
+    // What somebody saw is only compared, and never where it works.
+    let (status, answer) = make(new(json!({"type": "flab", "seen": "/etc"})));
+    assert_eq!(status, 409, "{answer}");
+    assert!(answer.to_string().contains("/etc any more"), "{answer}");
+
     bench.change_settings(|settings| settings["flab_repository"] = json!(bench.path("nowhere")));
     let (status, answer) = make(new(json!({"type": "flab"})));
     assert_eq!(status, 409, "{answer}");

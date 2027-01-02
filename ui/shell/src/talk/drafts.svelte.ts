@@ -111,8 +111,11 @@ export class Drafts {
     }
   }
 
-  /** Changes these parts. It gets a new key, because it is another message now. */
-  #make(id: string, parts: Partial<Omit<Draft, 'key'>>) {
+  /**
+   * Changes these parts. It gets a new key, because it is another message now, unless `key` says that
+   * it stays the same one.
+   */
+  #make(id: string, parts: Partial<Omit<Draft, 'key'>>, key: string = crypto.randomUUID()) {
     const before = this.of(id)
     const { text = '', from, along = [], pictures = [], instead } = { ...before, ...parts }
     const has = text !== '' || along.length > 0 || pictures.length > 0
@@ -122,7 +125,7 @@ export class Drafts {
       ...(pictures.length > 0 && { pictures }),
       ...(instead && text.trim() && { instead }),
     }
-    this.#set(id, has ? { text, key: crypto.randomUUID(), ...kept } : undefined)
+    this.#set(id, has ? { text, key, ...kept } : undefined)
   }
 
   /** The person changed it. What a tool wrote stays in it, so it goes on saying so. */
@@ -141,9 +144,10 @@ export class Drafts {
 
   /**
    * Adds these cards. One about the same thing takes the place of the earlier one. Says which ones
-   * didn't fit.
+   * didn't fit. With `byItself`, Flab does it and not the person. So it stays their message, with its
+   * key, and if it had arrived with other cards, Flab can say so.
    */
-  attach(id: string, cards: readonly Card[]): Card[] {
+  attach(id: string, cards: readonly Card[], byItself = false): Card[] {
     const along = [...(this.of(id)?.along ?? [])]
     const left: Card[] = []
     for (const card of cards) {
@@ -152,12 +156,14 @@ export class Drafts {
       else if (along.length < mostCards) along.push(card)
       else left.push(card)
     }
-    this.#make(id, { along })
+    this.#make(id, { along }, byItself ? this.of(id)?.key : undefined)
     return left
   }
 
-  detach(id: string, at: number) {
-    this.#make(id, { along: this.of(id)?.along?.filter((_, one) => one !== at) ?? [] })
+  /** `byItself` is as for `attach`. */
+  detach(id: string, at: number, byItself = false) {
+    const along = this.of(id)?.along?.filter((_, one) => one !== at) ?? []
+    this.#make(id, { along }, byItself ? this.of(id)?.key : undefined)
   }
 
   /** Adds a picture that Flab took. False if there is no room for it any more. */
@@ -294,7 +300,7 @@ export class Drafts {
     return [...ids]
   }
 
-  /** The same text for something else, such as another place, so it needs another key. */
+  /** The same text for something else, so it needs another key. */
   renew(id: string) {
     const draft = this.of(id)
     if (draft) this.#set(id, { ...draft, key: crypto.randomUUID() })

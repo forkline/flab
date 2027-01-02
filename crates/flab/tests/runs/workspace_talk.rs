@@ -902,6 +902,13 @@ fn a_person_begins_a_conversation_on_a_new_workspace_and_deleting_it_leaves_noth
     let (_, again) = page.post("/api/conversations", None, &new);
     assert_eq!(id(&again), id(&begun));
     let own = id(&begun);
+    let without = json!({"text": "Put my day here", "key": "w"});
+    let (status, refused) = page.post("/api/conversations", None, &without);
+    assert_eq!(
+        (status, &refused["conversation"]),
+        (409, &json!(own)),
+        "{refused}"
+    );
     let path = format!("/api/conversations/{own}/workspace");
     let view = talk.flab.server.get(&path);
     assert_eq!(view["title"], "Mine");

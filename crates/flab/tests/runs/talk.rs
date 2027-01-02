@@ -546,6 +546,187 @@ fn a_key_counts_once_also_when_all_ask_at_the_same_time() {
     assert_eq!(said(&bench, &own).lines().count(), 2);
 }
 
+/// What came of a request can change, such as the commit that the checkout is on. What was asked for
+/// can't.
+#[test]
+fn the_same_key_is_the_same_conversation_only_with_the_same_choices() {
+    let bench = Bench::talking(&json!([[{"say": "one"}], [{"say": "two"}]]));
+    let commit = bench.git("shop", &["rev-parse", "HEAD"]);
+    bench.write("shop/greeting.txt", "changed\n");
+    bench.write("shop/new.txt", "new\n");
+    let server = bench.serve();
+    let ask = |body: &Value| server.request("POST", "/api/conversations", Some(body));
+    let asked = |change: &dyn Fn(&mut Value)| {
+        let mut body = json!({
+            "text": "Go", "key": "chosen", "product": "shop", "engine": "opencode",
+            "place": {"type": "copy", "repository": "example.com/shop", "commit": commit,
+                      "taken": ["greeting.txt", "new.txt"], "included": []},
+        });
+        change(&mut body);
+        body
+    };
+    let chosen = id(&server.post("/api/conversations", &asked(&|_| {})));
+    let usual = json!({"text": "Go", "key": "usual", "product": "shop"});
+    let by_default = id(&server.post("/api/conversations", &usual));
+    let runners = || {
+        [&chosen, &by_default].map(|one| {
+            let events = fs::read_to_string(bench.talk_dir(one).join("events.jsonl")).unwrap();
+            events.matches("\"runner.started\"").count()
+        })
+    };
+    let wait_until_gone = || {
+        wait_until("the runners to be gone", || {
+            let dirs = [&chosen, &by_default].map(|one| bench.talk_dir(one));
+            !dirs
+                .iter()
+                .any(|dir| flab_runner::talk::has_runner(dir).unwrap())
+        });
+    };
+    wait_for(&server, &chosen, "ready");
+    wait_for(&server, &by_default, "ready");
+    wait_until_gone();
+
+    // The files are committed now, and another engine is the usual one.
+    bench.commit("shop");
+    bench.change_settings(|settings| settings["conversation"] = json!({"engine": "builder"}));
+    let before = runners();
+    let other_place = |place: Value| move |body: &mut Value| body["place"] = place.clone();
+    let others = [
+        asked(&other_place(json!({"type": "empty"}))),
+        asked(&other_place(json!({"type": "folder"}))),
+        asked(&|body| body["place"]["commit"] = Value::Null),
+        asked(&|body| body["place"]["repository"] = Value::Null),
+        asked(&|body| body["place"]["taken"] = json!(["new.txt"])),
+        asked(&|body| body["place"]["included"] = Value::Null),
+        asked(&|body| body["engine"] = json!("builder")),
+        asked(&|body| body["model"] = json!("fake/other")),
+        asked(&|body| body["mode"] = json!("plan")),
+    ];
+    for body in &others {
+        let (status, refused) = ask(body);
+        assert_eq!(status, 409, "{body}: {refused}");
+        assert_eq!(refused["conversation"], chosen.as_str(), "{body}");
+    }
+    let mut named = usual.clone();
+    named["engine"] = json!("opencode");
+    let (status, refused) = ask(&named);
+    assert_eq!(
+        (status, &refused["conversation"]),
+        (409, &json!(by_default))
+    );
+    // Nothing started, and nothing was made.
+    assert_eq!(runners(), before);
+    let list = server.get("/api/conversations");
+    assert_eq!(list["conversations"].as_array().unwrap().len(), 2);
+
+    // The same request goes on, with its files in any order.
+    let turned = asked(&|body| body["place"]["taken"] = json!(["new.txt", "greeting.txt"]));
+    for (body, own) in [
+        (&asked(&|_| {}), &chosen),
+        (&turned, &chosen),
+        (&usual, &by_default),
+    ] {
+        assert_eq!(id(&server.post("/api/conversations", body)), *own);
+    }
+    let list = server.get("/api/conversations");
+    assert_eq!(list["conversations"].as_array().unwrap().len(), 2);
+    wait_until_gone();
+
+    // An older version didn't write down what was asked for, so nobody can tell.
+    let file = bench.talk_dir(&chosen).join("conversation.json");
+    let mut about: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert!(about.as_object_mut().unwrap().remove("asked").is_some());
+    fs::write(&file, about.to_string()).unwrap();
+    let before = runners();
+    let (status, refused) = ask(&asked(&|_| {}));
+    assert_eq!((status, &refused["conversation"]), (409, &json!(chosen)));
+    assert_eq!(runners(), before);
+    assert_eq!(
+        id(&server.get(&format!("/api/conversations/{chosen}"))),
+        chosen
+    );
+}
+
+/// The settings can change between what a person saw and what they send.
+#[test]
+fn a_conversation_begins_only_in_the_folder_that_the_person_saw() {
+    let one = || json!([{"say": "one"}]);
+    let bench = Bench::talking(&json!([one(), one(), one(), one(), one(), one()]));
+    // The products are in the other one only if they are committed.
+    bench.commit("flab");
+    for name in ["shop", "flab"] {
+        bench.git("", &["clone", "--quiet", name, &format!("moved-{name}")]);
+    }
+    let server = bench.serve();
+    let shop = |kind: &str, seen: &str| {
+        json!({
+            "text": "Go", "key": format!("{kind} {seen}"), "product": "shop",
+            "place": {"type": kind, "seen": bench.path(seen)},
+        })
+    };
+    let flab = |seen: &str| {
+        json!({
+            "text": "Go", "key": seen, "place": {"type": "flab", "seen": bench.path(seen)},
+        })
+    };
+    let ask = |body: &Value| server.request("POST", "/api/conversations", Some(body));
+    let count = || {
+        let list = server.get("/api/conversations");
+        list["conversations"].as_array().unwrap().len()
+    };
+    let refuses = |body: &Value, now: &str| {
+        let (status, refused) = ask(body);
+        assert_eq!(status, 409, "{body}: {refused}");
+        assert_eq!(refused.get("conversation"), None, "{body}: {refused}");
+        let now = format!("It is {} now", bench.path(now).display());
+        assert!(
+            refused["error"].as_str().unwrap().contains(&now),
+            "{refused}"
+        );
+    };
+    let before = [shop("folder", "shop"), shop("copy", "shop"), flab("flab")];
+    let after = [
+        shop("folder", "moved-shop"),
+        shop("copy", "moved-shop"),
+        flab("moved-flab"),
+    ];
+    for (body, now) in after.iter().zip(["shop", "shop", "flab"]) {
+        refuses(body, now);
+    }
+    assert_eq!(count(), 0);
+    let begun = before
+        .each_ref()
+        .map(|body| id(&server.post("/api/conversations", body)));
+
+    bench.change_settings(|settings| {
+        settings["repositories"]["example.com/shop"] = json!(bench.path("moved-shop"));
+        settings["flab_repository"] = json!(bench.path("moved-flab"));
+    });
+    // Those that had arrived are still the same, wherever the settings lead now.
+    for (body, own) in before.iter().zip(&begun) {
+        assert_eq!(id(&server.post("/api/conversations", body)), *own);
+        // The same key with what the person sees now is another request.
+        let mut other = body.clone();
+        other["place"]["seen"] = json!(bench.path("moved-shop"));
+        let (status, refused) = ask(&other);
+        assert_eq!((status, &refused["conversation"]), (409, &json!(own)));
+    }
+    for (body, now) in before
+        .iter()
+        .zip(["moved-shop", "moved-shop", "moved-flab"])
+    {
+        let mut new = body.clone();
+        new["key"] = json!(format!("{} again", body["key"]));
+        refuses(&new, now);
+    }
+    assert_eq!(count(), 3);
+    for body in &after {
+        let (status, made) = ask(body);
+        assert_eq!(status, 200, "{body}: {made}");
+    }
+    assert_eq!(count(), 6);
+}
+
 #[test]
 fn a_conversation_from_a_terminal() {
     let bench = Bench::talking(&json!([

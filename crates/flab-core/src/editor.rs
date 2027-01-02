@@ -823,6 +823,7 @@ mod tests {
                 },
                 automation: None,
                 makes: None,
+                asked: None,
             };
             let dir = core.conversations_dir().join(id);
             talk::create(&dir, &about).unwrap();
