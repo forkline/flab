@@ -1,7 +1,8 @@
 /** What a row of the list of conversations says, and what one does with it. */
 import type { Page } from '@playwright/test'
 import { expect, test } from './base.ts'
-import { choose, field, openTalk, rowOf, write } from './talking.ts'
+import { change, talk as changes, fill } from './changing.ts'
+import { choose, field, openTalk, rowOf, strip, talk, write } from './talking.ts'
 
 const item = (page: Page, title: string) => rowOf(page, title).locator('xpath=ancestor::li')
 const act = (page: Page, name: string | RegExp) => page.getByRole('menuitem', { name })
@@ -84,4 +85,35 @@ test('the rows stay under a pointer that goes through them', async ({ page, crea
   }
   await page.mouse.move(900, 400)
   await expect(page.getByText('Pinned', { exact: true })).toBeVisible()
+})
+
+test('a new conversation is the first command, and has keys, also in a tool', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: changes })
+  fill(bench)
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Message 1')
+  await expect(talk(page).getByText('Message 1').first()).toBeVisible()
+  await page.keyboard.press('Control+k')
+  const first = page.getByRole('dialog', { name: 'Commands' }).getByRole('option').first()
+  await expect(first).toContainText('New conversation')
+  await expect(first).toContainText('Ctrl+Shift+O')
+  await page.keyboard.press('Escape')
+  const title = page.getByRole('heading', { name: 'New conversation', exact: true })
+  await expect(title).toHaveCount(0)
+  await page.keyboard.press('Control+Shift+o')
+  await expect(title).toBeVisible()
+  await expect(field(page)).toBeFocused()
+
+  await choose(page, /^Message 1/)
+  await strip(page)
+    .getByRole('button', { name: /files? changed$/ })
+    .click()
+  await change(page).getByRole('button', { name: 'All', exact: true }).click()
+  await page.keyboard.press('Control+Shift+o')
+  await expect(title).toBeVisible()
+  await expect(field(page)).toBeFocused()
 })

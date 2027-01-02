@@ -14,6 +14,7 @@ export interface Services {
   onNewWork(below?: Ref): void
   /** The same for the terminal of the conversation in front. */
   onTerminal(): void
+  onNewTalk(): void
   /** Goes to where Flab shows this. True if it did. */
   /** A question or a form of Flab's is open, and nothing switches below it. */
   isBusy(): boolean
@@ -538,6 +539,7 @@ function connect(frame: HTMLIFrameElement) {
       onCommands: services.onCommands,
       onNewWork: services.onNewWork,
       // One of somebody else could move what a person types into a shell.
+      onNewTalk: preview ? undefined : services.onNewTalk,
       onTerminal: tool.from === 'flab' && !preview ? services.onTerminal : undefined,
       onShow: (ref) => services.onShow(ref, id),
       onConfirm: (...what) => services.onConfirm(tool, ...what),

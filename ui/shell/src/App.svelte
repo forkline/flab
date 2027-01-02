@@ -62,7 +62,9 @@ import FactorySave from './FactorySave.svelte'
 import FirstSteps from './FirstSteps.svelte'
 import { frameIn, withKeyboard } from './frames.ts'
 import { type Consent, type Hold, notCheckedHere, outOfReach, valuesOf, type Would } from './host.ts'
+import Icon from './Icon.svelte'
 import { chosenKeys } from './keys.svelte.ts'
+import { shortcut } from './keys.ts'
 import LinksForm, { type LinkWords } from './LinksForm.svelte'
 import { latePanels } from './late-automations.svelte.ts'
 import { add, addInSight, panelsIn, type Spot } from './layout.ts'
@@ -70,7 +72,6 @@ import { isOnTheWay } from './leaving.ts'
 import { isLocal } from './local-page.ts'
 import { placeOfMade } from './made-in-talk.ts'
 import { makes } from './making-place.ts'
-import Icon from './Icon.svelte'
 import Navigation from './Navigation.svelte'
 import NewWork from './NewWork.svelte'
 import NewWorkspace from './NewWorkspace.svelte'
@@ -1779,12 +1780,17 @@ const talkInFront = $derived.by(() => {
 })
 
 const commands = $derived<Command[]>([
+  {
+    label: 'New conversation',
+    group: 'Conversation',
+    keys: chosenKeys.of('new_conversation'),
+    run: () => showTalk(null),
+  },
   { label: 'New work item', group: 'Work', keys: chosenKeys.of('new_work'), run: () => newWork() },
   ...(api.ready
     ? [{ label: 'Setup', group: 'Flab', words: 'get ready', run: () => goTo('setup') }]
     : []),
   { label: 'New product note', group: 'Work', run: () => void editNote({}) },
-  { label: 'New conversation', group: 'Conversation', run: () => showTalk(null) },
   { label: 'Find or delete conversations', group: 'Conversation', words: 'all old search', run: () => findTalk('') },
   { label: 'Look at this repository with me', group: 'Conversation', run: () => lookAt(product?.name) },
   ...(Object.keys(SET_UP) as SetUp[]).map((what) => ({
@@ -2800,6 +2806,7 @@ const services: Services = {
   onCommands: openCommandsFromTool,
   onNewWork: newWorkFromTool,
   onTerminal: () => void toggleTerminal(),
+  onNewTalk: () => void newTalk(),
   isBusy: () => isBusy(),
   async onShow(ref, by) {
     if (isBusy()) return false
@@ -2979,7 +2986,7 @@ function onkeydown(event: KeyboardEvent) {
     if (event.repeat || toggleTerminal()) event.preventDefault()
     return
   }
-  if (action !== 'commands' && action !== 'new_work') return
+  if (action !== 'commands' && action !== 'new_work' && action !== 'new_conversation') return
   event.preventDefault()
   // What somebody writes there must not go away. A form that has closed says so a moment later,
   // and until then only the page shows that no dialog is open.
@@ -2996,6 +3003,7 @@ function onkeydown(event: KeyboardEvent) {
     talk.forms.size
   if (inForm && document.querySelector('dialog[open]')) return
   if (action === 'commands') openCommands()
+  else if (action === 'new_conversation') void newTalk()
   else newWork()
 }
 
@@ -3093,7 +3101,11 @@ $effect(() => {
 
 {#snippet workControls()}
   {@render productChoice()}
-  <button class="new-talk" title="New conversation" onclick={() => void newTalk()}>
+  <button
+    class="new-talk"
+    title="New conversation ({chosenKeys.of('new_conversation')})"
+    aria-keyshortcuts={shortcut(chosenKeys.of('new_conversation'))}
+    onclick={() => void newTalk()}>
     <Icon path="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" size={18} />
     <span>New</span>
   </button>
@@ -3591,6 +3603,11 @@ $effect(() => {
       clip-path: inset(50%);
       width: 1px;
       height: 1px;
+    }
+
+    @media (pointer: coarse) {
+      width: 44px;
+      min-height: 44px;
     }
   }
 

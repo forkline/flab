@@ -13,6 +13,7 @@ export interface Action {
 
 export const ACTIONS = {
   commands: { name: 'Commands', usual: 'Ctrl+K', inTools: true },
+  new_conversation: { name: 'New conversation', usual: 'Ctrl+Shift+O', inTools: true },
   new_work: { name: 'New work item', usual: 'Ctrl+I', inTools: true },
   find: { name: 'Find in this conversation', usual: 'Ctrl+F', inTools: 'search' },
   terminal: { name: 'Show or hide the terminal', usual: 'Ctrl+`', inTools: true },
