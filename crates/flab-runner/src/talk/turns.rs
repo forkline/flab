@@ -90,7 +90,7 @@ pub async fn repository_of(path: &Path) -> Option<(PathBuf, PathBuf)> {
 
 /// Where the folder of a conversation is, for a tree of it. `base` is the commit of the copy with
 /// the files that were taken along.
-async fn folder(dir: &Path, place: &Place, base: Option<&str>) -> Result<Folder> {
+pub(super) async fn folder(dir: &Path, place: &Place, base: Option<&str>) -> Result<Folder> {
     let own = |top: PathBuf, tracked: Option<String>| Folder {
         top,
         sha256: tracked.as_ref().is_some_and(|commit| commit.len() == 64),
@@ -189,6 +189,10 @@ struct History {
     turns: u32,
     /// The latest turn has no end yet.
     goes_on: bool,
+    /// The folder as going back left it, each after as many turns as there were then.
+    restored: Vec<Point>,
+    /// The latest of `points` and `restored`, but for the beginning.
+    last: Option<Point>,
 }
 
 impl History {
@@ -221,18 +225,36 @@ impl History {
                     left_out,
                     ..
                 } => {
-                    let points = moments
-                        .into_iter()
-                        .map(|TreeMoment { turn, moment }| Point {
+                    for TreeMoment { turn, moment } in moments {
+                        let point = Point {
                             turn,
                             moment,
                             tree: tree.clone(),
                             busy,
                             left_out: left_out.clone(),
-                        });
-                    history.points.extend(points);
+                        };
+                        if turn > 0 {
+                            history.last = Some(point.clone());
+                        }
+                        history.points.push(point);
+                    }
                 }
                 Event::TreeFailed { moments, reason } => history.fail(&moments, &reason),
+                Event::BackDone {
+                    tree: Some(tree),
+                    left_out,
+                    ..
+                } => {
+                    let point = Point {
+                        turn: history.turns,
+                        moment: Moment::After,
+                        tree,
+                        busy: false,
+                        left_out,
+                    };
+                    history.last = Some(point.clone());
+                    history.restored.push(point);
+                }
                 _ => {}
             }
         }
@@ -254,7 +276,30 @@ impl History {
     /// Where the change of a turn ends.
     fn end(&self, turn: u32) -> Option<&Point> {
         let after = self.point(turn, Moment::After);
-        after.or_else(|| self.point(turn + 1, Moment::Before))
+        after.or_else(|| {
+            // After going back, what is before the next message isn't what this turn left.
+            let next = self.restored(turn).is_none();
+            self.point(turn + 1, Moment::Before).filter(|_| next)
+        })
+    }
+
+    /// The folder as going back left it, if that was after this turn and before the next.
+    fn restored(&self, turn: u32) -> Option<&Point> {
+        let mut all = self.restored.iter().rev();
+        all.find(|point| point.turn == turn)
+    }
+
+    /// The folder as Flab left it before this turn: what the one before ended with, or what going
+    /// back made of it.
+    fn left_before(&self, turn: u32, place: &Place) -> Option<Point> {
+        let before = turn.saturating_sub(1);
+        if let Some(restored) = self.restored(before) {
+            return Some(restored.clone());
+        }
+        match before {
+            0 => self.start(place),
+            _ => self.end(before).cloned(),
+        }
     }
 
     /// What the conversation began with, if it is known without a tree of the runner's.
@@ -264,7 +309,11 @@ impl History {
                 Some(begun) => return Some(begun.clone()),
                 None => self.made.clone()?,
             },
-            Place::Empty => EMPTY.to_owned(),
+            // One that went on aside begins with files.
+            Place::Empty => match self.point(0, Moment::After) {
+                Some(begun) => return Some(begun.clone()),
+                None => EMPTY.to_owned(),
+            },
             Place::Folder { .. } => return None,
         };
         Some(Point {
@@ -279,11 +328,7 @@ impl History {
     /// Where the folder was when the turn began to be counted, and where the one before ended.
     fn between(&self, turn: u32, place: &Place) -> Option<(Point, Point)> {
         let before = self.point(turn, Moment::Before)?.clone();
-        let ended = match turn {
-            1 => self.start(place),
-            _ => self.end(turn - 1).cloned(),
-        };
-        Some((ended?, before))
+        Some((self.left_before(turn, place)?, before))
     }
 
     fn why_missing(&self, turn: u32, moment: Moment) -> String {
@@ -294,9 +339,68 @@ impl History {
     }
 }
 
+/// The tree of the files as they were just before the message of this turn, and what it names as
+/// not being in it.
+pub(super) fn files_before(dir: &Path, turn: u32) -> Result<(String, Vec<LeftOut>)> {
+    let place = Conversation::load(dir)?.place;
+    let history = History::read(dir)?;
+    let point = history.point(turn, Moment::Before).cloned();
+    let point = point.or_else(|| history.left_before(turn, &place));
+    let point = point.ok_or_else(|| Error::Invalid(history.why_missing(turn, Moment::Before)))?;
+    Ok((point.tree, point.left_out))
+}
+
+/// The commit that the folder was on when this tree of it was taken.
+pub(super) fn commit_of(dir: &Path, tree: &str) -> Result<Option<String>> {
+    let events = record::read(dir)?.into_iter().rev();
+    let mut of_it = events.filter_map(|(_, event)| match event {
+        Event::TreeKept {
+            tree: kept, commit, ..
+        } if kept == tree => commit,
+        _ => None,
+    });
+    Ok(of_it.next())
+}
+
+/// The files that changed while no turn ran, from the turn after `turn` until now, where the
+/// folder is the tree `now`. As far as the trees say it.
+pub(super) async fn changed_outside(
+    dir: &Path,
+    turn: u32,
+    now: (&str, &[LeftOut]),
+) -> Result<BTreeSet<String>> {
+    let place = Conversation::load(dir)?.place;
+    let history = History::read(dir)?;
+    let store = Store::new(dir);
+    let borrowed = borrowed(&store, dir, &place).await;
+    let mut all = BTreeSet::new();
+    for turn in turn + 1..=history.turns + 1 {
+        let until = if turn > history.turns {
+            Some(now.0.to_owned())
+        } else {
+            let before = history.point(turn, Moment::Before);
+            before.map(|point| point.tree.clone())
+        };
+        let Some((from, until)) = history.left_before(turn, &place).zip(until) else {
+            continue;
+        };
+        if from.tree == until {
+            continue;
+        }
+        let differing = store
+            .differing(borrowed.as_deref(), &from.tree, &until)
+            .await?;
+        let paths = differing
+            .iter()
+            .map(|one| String::from_utf8_lossy(&one.path));
+        all.extend(paths.map(std::borrow::Cow::into_owned));
+    }
+    Ok(all)
+}
+
 /// The objects that the trees name and that Flab didn't have to copy. None if the repository isn't
 /// the one any more that the conversation began with, and then these contents aren't there.
-async fn borrowed(store: &Store, dir: &Path, place: &Place) -> Option<PathBuf> {
+pub(super) async fn borrowed(store: &Store, dir: &Path, place: &Place) -> Option<PathBuf> {
     let repository = match place {
         Place::Copy { .. } => dir.join("repo.git"),
         Place::Folder { path, top, git, .. } => {
@@ -416,10 +520,11 @@ fn of_turn(
     let from = match history.point(turn, Moment::Before) {
         Some(before) => before.clone(),
         None => {
-            let earlier = match turn {
+            let earlier = history.restored(turn - 1).cloned();
+            let earlier = earlier.or_else(|| match turn {
                 1 => history.start(place),
                 _ => history.point(turn - 1, Moment::After).cloned(),
-            };
+            });
             let earlier = earlier.ok_or_else(|| history.why_missing(turn, Moment::Before))?;
             notes.push(
                 "No tree was kept just before this turn, so this also has what changed before it"
@@ -463,7 +568,7 @@ fn of_all(
     notes: &mut Vec<String>,
 ) -> std::result::Result<(Point, Point), String> {
     let mut points = history.points.iter().filter(|point| point.turn > 0);
-    let last = points.clone().next_back().ok_or_else(|| {
+    let last = history.last.as_ref().ok_or_else(|| {
         let reason = history.failed.values().next_back();
         match reason {
             Some(reason) => format!("no tree was kept: {reason}"),
@@ -483,7 +588,10 @@ fn of_all(
             first.clone()
         }
     };
-    if history.turns > 0 && history.end(history.turns).is_none() {
+    let ended = history
+        .end(history.turns)
+        .or_else(|| history.restored(history.turns));
+    if history.turns > 0 && ended.is_none() {
         notes.push(
             "No tree was kept at the end of the last turn, so what it changed may not be here"
                 .to_owned(),
@@ -589,7 +697,8 @@ async fn patch(dir: &Path, name: &str) -> Result<String> {
     let history = History::read(dir)?;
     let start = history.start(&place);
     let point = |tree: &str| {
-        let mut points = start.iter().chain(&history.points).rev();
+        let all = start.iter().chain(&history.points);
+        let mut points = all.chain(&history.restored).rev();
         points.find(|point| point.tree == tree).ok_or_else(missing)
     };
     let (from, to) = (point(from)?, point(to)?);

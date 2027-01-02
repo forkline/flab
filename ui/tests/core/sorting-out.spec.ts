@@ -4,7 +4,18 @@ import { command, resize, slot } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench, Step } from './bench.ts'
-import { asks, field, openList, openTalk, press, rowOf, talk, write } from './talking.ts'
+import {
+  asks,
+  field,
+  openList,
+  openTalk,
+  press,
+  rowOf,
+  type Talks,
+  talk,
+  talks,
+  write,
+} from './talking.ts'
 
 const list = (page: Page) => slot(page, 'Conversations')
 const group = (page: Page, name: string) => list(page).getByRole('list', { name, exact: true })
@@ -22,24 +33,6 @@ async function openMore(page: Page, title: string) {
 }
 const item = (page: Page, name: string | RegExp) => page.getByRole('menuitem', { name })
 const titles = (page: Page, name: string) => group(page, name).locator('strong')
-
-type Talks = [title: string, turn: Step[], state: string][]
-
-/** One after the other, each with a first turn of its own. */
-async function talks(bench: Bench, all: Talks, product?: string) {
-  const ids: string[] = []
-  for (const [title, turn, state] of all) {
-    bench.changeSettings({ engines: { opencode: bench.engine(`talk-${ids.length}`, [turn]) } })
-    const id = await bench.talk(title, product)
-    ids.push(id)
-    const now = async () =>
-      (await bench.flab('conversations')).conversations.find(
-        (one: { ref: { id: string } }) => one.ref.id === id,
-      )?.state
-    await expect.poll(now).toBe(state)
-  }
-  return ids
-}
 
 /** Only one about a product works in a private copy. */
 const talksWithCopies = (bench: Bench, all: Talks) => talks(bench, all, 'shop')

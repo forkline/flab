@@ -162,7 +162,7 @@ test('nothing scrolls sideways on a phone', async ({ browser, enter, baseURL }) 
   await enter(page)
   const overflow = () =>
     page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-  const pages = ['today', 'work', 'runs', 'factories', 'tools', 'settings']
+  const pages = ['today', 'queue', 'work', 'runs', 'factories', 'tools', 'settings']
   for (const id of test.info().project.metadata.core ? [...pages, 'setup'] : pages) {
     await page.goto(`/#${id}`)
     // In Work, a conversation has the whole screen.

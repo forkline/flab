@@ -8,9 +8,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, Weak};
 
-use flab_runner::asker::{self, Asker, Who};
+use flab_factory::Product;
+use flab_runner::asker::{self, Asker, Through, Who};
 use flab_runner::git::{self, StartBranch};
 use flab_runner::harness::{self, Check, InRepository, RepositoryFiles, Starts};
+use flab_runner::run::StopState;
 use flab_runner::talk::{
     self, Allowed, Asks, Card, Changed, Choice, Closing, Included, Limited, Long, Look, Makes,
     Open, Picture, Place, Said, ShownMode, Started, State, Usage, What, WithBytes,
@@ -53,6 +55,9 @@ pub struct ConversationSummary {
     pub state: Option<State>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub product: Option<String>,
+    /// The conversation that it went on aside from, by which a list puts it below that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aside_of: Option<talk::AsideOf>,
     /// The address of the repository that it works in. See [`crate::places`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repository: Vec<String>,
@@ -237,6 +242,12 @@ pub struct Details {
     /// Working copies that the engine made beside Flab's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elsewhere: Vec<flab_runner::talk::Elsewhere>,
+    /// Each time that the person went back or undid that, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub backs: Vec<talk::Went>,
+    /// What going back and going on aside didn't do, if one of them happened.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub limits: Vec<String>,
     /// Since when the private copy is gone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub copy_removed: Option<CopyRemoved>,
@@ -545,6 +556,14 @@ pub struct Stop {
     pub send: bool,
 }
 
+/// Which agent below the main one is to stop. The others go on.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StopAgent {
+    /// Its `id`, as in the agents of the conversation.
+    pub agent: String,
+}
+
 /// What came of a [`Stop`], or of taking back one message.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Stopping {
@@ -552,6 +571,37 @@ pub struct Stopping {
     pub conversation: Conversation,
     /// The messages that aren't sent any more.
     pub taken_back: Vec<Waiting>,
+}
+
+/// Go on in the same conversation from before a message.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoBack {
+    /// The id of a message of the person that was sent, such as `m2`.
+    pub before: String,
+}
+
+/// Undo the latest going back.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UndoBack {
+    /// Its id, such as `g1`.
+    pub back: String,
+}
+
+/// Go on in a second conversation.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct GoAside {
+    /// The same request with the same key gives the conversation that it made.
+    pub key: String,
+    /// The message before which it leaves off. Without one, it goes on from where the
+    /// conversation is, and while a turn runs from before that turn.
+    pub before: Option<String>,
+    /// The first message of the new one. It can begin without.
+    pub text: String,
+    pub along: Vec<Card>,
+    pub pictures: Vec<String>,
 }
 
 /// All of it is done, or nothing.
@@ -700,6 +750,15 @@ fn given<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
     deserializer: D,
 ) -> std::result::Result<Option<Option<T>>, D::Error> {
     Option::deserialize(deserializer).map(Some)
+}
+
+/// For what only a person on Flab's page can ask for.
+fn only_the_person(by: &Asker) -> Result<()> {
+    if by.who == Who::Person && by.through == Some(Through::Page) {
+        return Ok(());
+    }
+    let message = "only a person can choose that, on Flab's page";
+    Err(Error::NotAllowed(message.to_owned()))
 }
 
 /// Only you: on Flab's page, with a command, or with a program that has the token. No tool, no agent,
@@ -1333,6 +1392,7 @@ impl Core {
             },
             makes: new.makes.clone(),
             asked: Some(asked(new)),
+            from: None,
         })
     }
 
@@ -1366,7 +1426,18 @@ impl Core {
             return Ok(None);
         }
         let (product, _, folder) = self.product_folder(product, repository)?;
-        let Some(mut preparation) = self.preparation(&product, &folder)? else {
+        self.prepares(&product, &folder, top, commit).await
+    }
+
+    /// The commands of the product for a copy of `top` at `commit`, as a person allows them now.
+    async fn prepares(
+        &self,
+        product: &Product,
+        folder: &Path,
+        top: &Path,
+        commit: &str,
+    ) -> Result<Option<Preparation>> {
+        let Some(mut preparation) = self.preparation(product, folder)? else {
             return Ok(None);
         };
         // The commands run what is in the repository, and this may be somebody else's.
@@ -1378,6 +1449,31 @@ impl Core {
             );
         }
         Ok(Some(preparation))
+    }
+
+    /// What prepares the copy of a conversation that goes on aside from `first`. One that began
+    /// without stays without. The rest is what a person allows now, not what they allowed then.
+    async fn preparation_aside(
+        &self,
+        first: &talk::Conversation,
+        place: &Place,
+    ) -> Result<Option<Preparation>> {
+        let (
+            Some(product),
+            Place::Copy {
+                repository: top,
+                commit,
+                ..
+            },
+        ) = (&first.product, place)
+        else {
+            return Ok(None);
+        };
+        if first.prepare.is_none() && matches!(first.place, Place::Copy { .. }) {
+            return Ok(None);
+        }
+        let product = self.settings()?.product(product)?;
+        self.prepares(&product, top, top, commit).await
     }
 
     async fn place(&self, settings: &Settings, new: &NewConversation) -> Result<Place> {
@@ -1546,6 +1642,27 @@ impl Core {
         })
     }
 
+    /// Asks the engine to stop one agent, and those below it. Returns before it has: `stop` of the
+    /// agent says how far that is.
+    pub async fn stop_agent(&self, id: &str, stop: StopAgent, by: &Asker) -> Result<Conversation> {
+        may_talk(by)?;
+        let all = [What::StopAgent {
+            agent: stop.agent.clone(),
+        }];
+        if let Err(error) = self.say(id, None, &all, by).await {
+            // A second press while the first is under way changes nothing.
+            let report = talk::inspect(&self.conversation_folder(id)?)?;
+            let is_asked = report.agents.iter().any(|one| {
+                let state = one.stop.as_ref().map(|stop| stop.state);
+                one.id == stop.agent && state == Some(StopState::Stopping)
+            });
+            if !matches!(error, Error::Conflict(_)) || !is_asked {
+                return Err(error);
+            }
+        }
+        self.after(id).await
+    }
+
     pub async fn change_conversation(
         &self,
         id: &str,
@@ -1618,6 +1735,105 @@ impl Core {
         Ok(look.waiting.into_iter().filter_map(waiting_of).collect())
     }
 
+    /// Takes the conversation back to before a message, with its files. Returns at once: `backs`
+    /// says how far it is.
+    pub async fn go_back(&self, id: &str, new: GoBack, by: &Asker) -> Result<Conversation> {
+        only_the_person(by)?;
+        let all = [What::Back { before: new.before }];
+        self.say(id, None, &all, by).await?;
+        self.after(id).await
+    }
+
+    /// Undoes the latest going back.
+    pub async fn undo_back(&self, id: &str, new: UndoBack, by: &Asker) -> Result<Conversation> {
+        only_the_person(by)?;
+        let all = [What::Undo { back: new.back }];
+        self.say(id, None, &all, by).await?;
+        self.after(id).await
+    }
+
+    /// Begins a second conversation with the history up to a point and its own copy of the files
+    /// as they were then. The first one isn't changed. Returns once a runner works on the new one,
+    /// and `aside_of` says how far it is.
+    pub async fn go_aside(&self, id: &str, new: GoAside, by: &Asker) -> Result<Conversation> {
+        only_the_person(by)?;
+        check_key(Some(&new.key))?;
+        let says = !new.text.is_empty() || !new.along.is_empty() || !new.pictures.is_empty();
+        if says {
+            along::check_message(&new.text, &new.along)?;
+        }
+        let mut wanted = serde_json::to_value(&new).expect("it is valid JSON");
+        wanted["aside"] = id.into();
+        let made = self.index()?.conversation_of(&new.key)?;
+        if let Some(made) = made {
+            return self.made_aside(&made, &wanted).await;
+        }
+        let source = self.conversation_folder(id)?;
+        let first = talk::Conversation::load(&source)?;
+        let pictures = self.pictures_for(&new.pictures, None)?;
+        let look = talk::Watch::default().look(&source)?;
+        let new_id = new_id()?;
+
+        // Prepared out of sight, so that one is either complete or not there.
+        let all = self.conversations_dir();
+        let hidden = tempfile::Builder::new().prefix(".new-").tempdir_in(&all);
+        let hidden = hidden.map_err(at(&all))?;
+        let work = hidden.path().join("aside");
+        fs::create_dir(&work).map_err(at(&work))?;
+        let went = talk::go_aside(&source, &work, new.before.as_deref()).await?;
+
+        let report = look.report;
+        let mut engine = first.engine.clone();
+        engine.model = report.chosen_model.or(report.model).or(engine.model);
+        let mode = report.chosen_mode.or(report.mode.map(|mode| mode.mode));
+        engine.mode = mode.or(engine.mode);
+        engine.shown_mode = None;
+        let about = talk::Conversation {
+            prepare: self.preparation_aside(&first, &went.place).await?,
+            id: new_id.clone(),
+            at: Timestamp::now(),
+            by: Some(by.clone()),
+            product: first.product,
+            place: went.place,
+            engine,
+            automation: None,
+            makes: first.makes,
+            asked: Some(wanted.clone()),
+            from: Some(Box::new(went.from)),
+        };
+        let prepared = hidden.path().join("conversation");
+        talk::create(&prepared, &about)?;
+        let trees = prepared.join(talk::TREES);
+        fs::rename(work.join(talk::TREES), &trees).map_err(at(&trees))?;
+        let mut said = Vec::new();
+        if says {
+            let cards = about_pictures(&pictures);
+            said.push(message(new.text.clone(), new.along.clone(), cards));
+        }
+        said.push(What::Title {
+            title: report.title,
+        });
+        talk::say_with_pictures(&prepared, by, Some(&new.key), said, &pictures)?;
+        let added = self
+            .index()?
+            .add_conversation(&new_id, &prepared, Some(&new.key))?;
+        if added != new_id {
+            return self.made_aside(&added, &wanted).await;
+        }
+        self.sent_pictures(&new.pictures);
+        self.after(&new_id).await
+    }
+
+    /// The one that an earlier request with the same key made.
+    async fn made_aside(&self, id: &str, wanted: &Value) -> Result<Conversation> {
+        let dir = self.conversation_folder(id)?;
+        if talk::Conversation::load(&dir)?.asked.as_ref() != Some(wanted) {
+            return Err(used_before(id));
+        }
+        self.have_runner(id).await?;
+        self.conversation(id)
+    }
+
     /// Asks for a branch out of the private copy. It is there when `branches` says so.
     pub async fn branch(&self, id: &str, new: NewBranch, by: &Asker) -> Result<Conversation> {
         may_talk(by)?;
@@ -1680,10 +1896,7 @@ impl Core {
         choice: ChoosePreparing,
         by: &Asker,
     ) -> Result<Chosen> {
-        if by.who != Who::Person {
-            let message = "only a person can choose that, on Flab's page";
-            return Err(Error::NotAllowed(message.to_owned()));
-        }
+        only_the_person(by)?;
         let run = if choice.without {
             None
         } else {
@@ -1942,6 +2155,7 @@ pub(crate) fn read(
                 title: "Unreadable conversation".to_owned(),
                 state: None,
                 product: None,
+                aside_of: None,
                 folder: None,
                 engine: None,
                 model: None,
@@ -2029,6 +2243,7 @@ pub(crate) fn read(
         title: report.title,
         state: Some(report.state),
         product: about.product,
+        aside_of: report.aside_of.clone(),
         folder,
         engine: Some(about.engine.name),
         model: report.model.or(about.engine.model),
@@ -2094,6 +2309,8 @@ pub(crate) fn read(
         commands: report.commands,
         command_descriptions: report.command_descriptions,
         tasks: report.tasks,
+        backs: report.backs,
+        limits: report.limits.into_iter().map(str::to_owned).collect(),
         elsewhere: flab_runner::talk::elsewhere(dir),
         copy_removed: removal::copy_removed_so_far(dir),
         kept_diff: removal::kept_diff(dir, id),
@@ -2124,6 +2341,17 @@ impl Watches {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_person_on_the_page_goes_back_or_aside() {
+        use flab_runner::asker::{Asker, Through, Who};
+        assert!(super::only_the_person(&Asker::page(None)).is_ok());
+        for through in [Some(Through::Api), Some(Through::Command), None] {
+            let who = Who::Person;
+            let other = Asker { who, through };
+            assert!(super::only_the_person(&other).is_err(), "{other:?}");
+        }
+    }
+
     use std::os::unix::fs::DirBuilderExt as _;
 
     use flab_runner::harness::StartKind;
@@ -2320,6 +2548,23 @@ mod tests {
         let same = ask(folder()).await.unwrap();
         assert_eq!(same.summary.reference.id, there.reference.id);
         assert_eq!(starts(), "x\nx\n");
+    }
+
+    /// Said before anything is looked up, as for "Stop".
+    #[tokio::test]
+    async fn only_a_person_stops_one_agent() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        fs::DirBuilder::new().mode(0o700).create(&data).unwrap();
+        let core = Core::open(&data, vec!["true".into()]).unwrap();
+        let tool = Asker::page(Some("board".to_owned()));
+        for by in [tool, Asker::conversation("c1")] {
+            let stop = StopAgent {
+                agent: "a".to_owned(),
+            };
+            let refused = core.stop_agent("c1", stop, &by).await.unwrap_err();
+            assert!(matches!(refused, Error::NotAllowed(_)), "{refused}");
+        }
     }
 
     #[tokio::test]

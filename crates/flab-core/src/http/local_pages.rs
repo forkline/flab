@@ -40,9 +40,9 @@ const PATIENCE: Duration = Duration::from_secs(2);
 const LARGEST_HEAD: usize = 32 * 1024;
 
 /// What the shown page may do. It keeps its origin, which is never Flab's, so its sign-in and its
-/// storage work. It can't lead the window of Flab elsewhere, open dialogs or save files.
-const SANDBOX: &str = "allow-scripts allow-same-origin allow-forms allow-popups \
-                       allow-popups-to-escape-sandbox";
+/// storage work. It can't lead the window of Flab elsewhere, open dialogs or save files. Neither can a
+/// window that it opens: one without these limits could reach Flab's by way of its opener.
+const SANDBOX: &str = "allow-scripts allow-same-origin allow-forms allow-popups";
 
 pub fn routes() -> Router<Core> {
     Router::new().route("/api/local-pages", post(open))

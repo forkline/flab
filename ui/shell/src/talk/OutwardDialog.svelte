@@ -174,6 +174,10 @@ const about = (file: GitFile) =>
   ]
     .filter(Boolean)
     .join(', ')
+/** The box for all files stands for those that don't usually hold a secret. Those are ticked one by one. */
+const usual = $derived(look?.files.filter((file) => !file.private) ?? [])
+const isAll = $derived(usual.length > 0 && usual.every((file) => outward.takes(file)))
+const takeAll = (isTaken: boolean) => outward.take(isTaken ? usual : (look?.files ?? []), isTaken)
 const copy = $derived(look?.place === 'copy' ? outward.from?.copy : undefined)
 
 const trouble = $derived.by((): { words: string; said?: string | undefined } | undefined => {
@@ -206,8 +210,12 @@ const notes = $derived.by(() => {
       `Git runs ${list(hooks.map(name))}.${own.length ? ` The agent can have changed ${own.length === hooks.length ? 'it' : list(own.map(name))}.` : ''}`,
     )
   }
-  if (programs?.length)
-    lines.push(`Git uses a program that is set in this repository: ${list(programs)}.`)
+  const ofHttp = programs?.filter((one) => one.startsWith('http.')) ?? []
+  const own = programs?.filter((one) => !one.startsWith('http.')) ?? []
+  if (own.length)
+    lines.push(`Git uses a program that is set in this repository: ${list(own)}.`)
+  if (ofHttp.length && isIn('push'))
+    lines.push(`This repository sets how Git connects: ${list(ofHttp)}.`)
   if (remote?.pushes_elsewhere && isIn('push'))
     lines.push(
       `The settings of Git send the push to \`${visibly(remote.address)}\`. The pull request is for \`${visibly(remote.github ?? '')}\`.`,
@@ -354,9 +362,9 @@ const isReady = $derived(look !== undefined)
                 <input
                   type="checkbox"
                   disabled={isBusy}
-                  checked={outward.files.length === look.files.length}
-                  indeterminate={outward.files.length > 0 && outward.files.length < look.files.length}
-                  onchange={(event) => outward.take(look.files, event.currentTarget.checked)}
+                  checked={isAll}
+                  indeterminate={!isAll && outward.files.length > 0}
+                  onchange={(event) => takeAll(event.currentTarget.checked)}
                 />
                 <b>
                   {outward.files.length === look.files.length

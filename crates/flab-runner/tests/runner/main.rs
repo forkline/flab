@@ -12,5 +12,6 @@ mod program;
 mod run;
 mod settings;
 mod stage;
+mod stopping;
 mod talk;
 mod turns;

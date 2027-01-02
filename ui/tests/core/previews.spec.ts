@@ -9,10 +9,12 @@ import { Bench as Benches } from './bench.ts'
 import { line as fullLine, uses } from './contexts.ts'
 import { dialog, form } from './forms.ts'
 import {
+  again,
   begin,
   card,
   crate,
   done,
+  isBack,
   isFirefox,
   large,
   line,
@@ -23,23 +25,7 @@ import {
   shows,
 } from './previewing.ts'
 import { floor, greedy, hangs, noAllowlist, pushy, thief } from './previews.ts'
-import { click, ended, field, more, press, talk as said, strip, write } from './talking.ts'
-
-/** The address names the conversation, and with that it is shown. Nobody has to choose it. */
-async function isBack(page: Page) {
-  await expect(page).toHaveURL(/#mine\/conversation\/\w+$/)
-  await expect(
-    said(page).getByRole('heading', { name: 'Show my runs as a factory floor', level: 1 }),
-  ).toBeVisible()
-}
-
-/** Loads the page anew, which shows the same conversation again. */
-async function again(page: Page) {
-  const address = page.url()
-  await page.reload()
-  await isBack(page)
-  expect(page.url()).toBe(address)
-}
+import { click, ended, field, more, press, strip, write } from './talking.ts'
 
 /**
  * How high the panel in the card of a preview is from now on, with each change, and 0 in a frame without
@@ -68,8 +54,8 @@ function changes(page: Page) {
   page.on('request', (request) => {
     const { pathname } = new URL(request.url())
     if (request.method() === 'GET' || !pathname.startsWith('/api/')) return
-    // Questions that are too long for an address.
-    if (/\/(preview|where|query)$/.test(pathname)) return
+    // Questions that are too long for an address, and what Git would say, which changes nothing.
+    if (/\/(preview|where|query|repository\/look)$/.test(pathname)) return
     all.push(`${request.method()} ${pathname}`)
   })
   return all

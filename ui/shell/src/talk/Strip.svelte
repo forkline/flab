@@ -5,6 +5,7 @@
  */
 import type { Conversation, Ref } from '@forkline/flab-tool'
 import { onDestroy, tick, untrack } from 'svelte'
+import { on } from 'svelte/events'
 import { type FlabApi, Refusal } from '../api.ts'
 import { type KnownModels, ModelsOf, nameOfModel } from '../form/models.svelte.ts'
 import Icon from '../Icon.svelte'
@@ -43,11 +44,13 @@ import NewTalk from './NewTalk.svelte'
 import NewWhere from './NewWhere.svelte'
 import NextStep from './NextStep.svelte'
 import Now from './Now.svelte'
+import Onward from './Onward.svelte'
 import OutwardDialog from './OutwardDialog.svelte'
 import { outwardOf } from './outward.svelte.ts'
 import PicturesAlong from './PicturesAlong.svelte'
 import PrepareCard from './PrepareCard.svelte'
 import { takenBack } from './pictures.svelte.ts'
+import type { Queue } from './queue.svelte.ts'
 import RenameForm from './RenameForm.svelte'
 import ShownTools from './ShownTools.svelte'
 import type { TalkServices } from './services.ts'
@@ -106,6 +109,8 @@ interface Props {
   onGo?: ((at: number) => void) | undefined
   /** What the bar of the panel says of it, and offers. */
   about?: TalkAbout | undefined
+  /** The person goes from one that waits for them to the next. */
+  queue?: Queue | undefined
 }
 
 let {
@@ -121,6 +126,7 @@ let {
   onChange,
   onGo,
   about = $bindable(),
+  queue,
 }: Props = $props()
 const { talks, drafts } = untrack(() => services)
 
@@ -816,6 +822,7 @@ const guard = createGuard(
 const asks = guard.steady(() => placeOf(above))
 const sends = guard.steady(() => bottomOf(root), true)
 const stops = guard.steady(() => bottomOf(root))
+const goesOn = guard.steady(() => bottomOf(root))
 let goes = $state<HTMLElement>()
 let box = $state<HTMLElement>()
 const adds = guard.steady(() => bottomOf(box))
@@ -1263,7 +1270,9 @@ async function deliver() {
     services.pictures.sent(mine.shown)
     drafts.sent(mine.id, mine.text, mine.along, mine.shown)
     if (!mine.begins) {
-      if (conversation?.id === mine.id) written = result.conversation
+      if (conversation?.id !== mine.id) return
+      written = result.conversation
+      queue?.goOn()
       return
     }
     const made = result.conversation.ref
@@ -1282,6 +1291,7 @@ async function deliver() {
     // Unless the person went somewhere else meanwhile.
     const goes = !conversation
     const hadKeyboard = goes && root?.contains(document.activeElement)
+    if (goes && queue) return queue.goOn()
     const wasAt = box?.getBoundingClientRect().top
     if (goes) onChoose(made, true)
     if (conversation?.id === made.id) {
@@ -1418,6 +1428,8 @@ const filesIn = $derived.by((): FilesIn | undefined => {
 })
 
 function onkeydown(event: KeyboardEvent) {
+  // What one types on after sending is for nobody: the next one comes as soon as it is sent.
+  if (queue && phase === 'sending' && event.key !== 'Tab') return event.preventDefault()
   if (menu?.press(event)) return
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
   event.preventDefault()
@@ -1495,6 +1507,7 @@ async function answer(request: string, given: Answer, words?: string) {
     const at = document.activeElement
     const isOnNext = at?.closest('.asks > :is(article, form) button')
     if (at === document.body || card?.contains(at) || isOnNext) goOn(request)
+    if (queue && conversation?.id === id) leaving = id
     return
   }
   answered = new Set([...answered].filter((one) => one !== key))
@@ -1512,6 +1525,26 @@ async function answer(request: string, given: Answer, words?: string) {
   if (at === document.body || at?.closest('.asks > :is(article, form) button'))
     focusQuestion(request)
 }
+
+/** When nothing else is asked, the next conversation comes, unless the person goes on in this one. */
+let leaving = $state<string>()
+$effect(() => {
+  const from = leaving
+  if (!from) return
+  const stays = () => {
+    leaving = undefined
+  }
+  const timer = setTimeout(() => {
+    leaving = undefined
+    const isAnswered = open.every((one) => answered.has(keyOf(one.id)))
+    if (conversation?.id === from && isAnswered && !hasWords) queue?.goOn()
+  }, 1_000)
+  const offs = [on(window, 'keydown', stays), on(window, 'pointerdown', stays), on(window, 'blur', stays)]
+  return () => {
+    clearTimeout(timer)
+    for (const off of offs) off()
+  }
+})
 
 /** An answer to another question than the one in sight failed. */
 const comesBack = $derived(
@@ -2252,14 +2285,14 @@ $effect(() => {
           {/if}
           {#if offersSend}
           <button
-            class={['round send', canSend && 'can', instead && text.trim() && 'says']}
-            aria-label={instead && text.trim() ? undefined : 'Send'}
-            title={instead && text.trim() ? undefined : addsIt ? 'Add to this turn (Enter)' : 'Send (Enter)'}
+            class={['round send', canSend && 'can', ((instead && text.trim()) || queue) && 'says', queue && 'goes-next']}
+            aria-label={instead && text.trim() ? undefined : queue ? 'Send and go on' : 'Send'}
+            title={instead && text.trim() ? undefined : queue ? 'Send, and go on to the next one (Enter)' : addsIt ? 'Add to this turn (Enter)' : 'Send (Enter)'}
             aria-disabled={phase === 'sending' || adding || isAnswering || !sends.ready || !canSend || pictures.waits || !isKnown}
             aria-describedby={cards.length + pictures.list.length > 0 ? `${id}-along-count` : undefined}
             onclick={send}
           >
-            {#if instead && text.trim()}{ownForm ? 'Answer with this' : 'No, and send this'}{/if}
+            {#if instead && text.trim()}{ownForm ? 'Answer with this' : 'No, and send this'}{:else if queue}<span>Send and go on</span>{/if}
             <Icon path="M12 19V5M6 11l6-6 6 6" />
           </button>
           {/if}
@@ -2279,6 +2312,8 @@ $effect(() => {
           It goes when the pictures are there.
         {:else if !conversation && !isShown && !unshown}
           Flab is loading the choices for this conversation. You can send it then.
+        {:else if queue}
+          Enter sends it and brings the next one. Shift+Enter starts a new line.
         {:else if addsIt}
           Enter adds it to this turn. Ctrl+Enter lets it wait until the turn is over.
         {:else if isWorking && waiting.length === 0 && !talk?.runs_on?.commands.length}
@@ -2294,6 +2329,13 @@ $effect(() => {
           engine={engineName}
           {isOld}
           isAsked={open.length > 0 || asksBelowTool || previewAsks}
+        />
+      {/if}
+      {#if queue}
+        <Onward
+          {queue}
+          steady={goesOn}
+          onEnter={() => (asking ? focusQuestion(asking.id) : focusField())}
         />
       {/if}
       <!-- One that makes something works in a folder of its own, which nobody chooses. -->
@@ -2841,6 +2883,13 @@ $effect(() => {
     padding: 0 10px 0 14px;
     border-radius: var(--flab-shape-button);
     font-size: 13px;
+  }
+
+  /* The way on is one line below, so the arrow is enough where there is little room. */
+  @container strip (width < 560px) {
+    .send.goes-next span {
+      display: none;
+    }
   }
 
   .stop {

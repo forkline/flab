@@ -146,6 +146,24 @@ export async function write(page: Page, text: string) {
   await click(page, 'Send')
 }
 
+export type Talks = [title: string, turn: Step[], state: string][]
+
+/** One after the other, each with a first turn of its own, and then the turns of `after`. */
+export async function talks(bench: Bench, all: Talks, product?: string, after: Step[][] = []) {
+  const ids: string[] = []
+  for (const [title, turn, state] of all) {
+    bench.changeSettings({ engines: { opencode: bench.engine(title, [turn, ...after]) } })
+    const id = await bench.talk(title, product)
+    ids.push(id)
+    const now = async () =>
+      (await bench.flab('conversations')).conversations.find(
+        (one: { ref: { id: string } }) => one.ref.id === id,
+      )?.state
+    await expect.poll(now).toBe(state)
+  }
+  return ids
+}
+
 /**
  * Waits until the engine of the only conversation asks something. Before that, Flab makes the copy
  * and starts the engine, which takes a while on a busy computer.

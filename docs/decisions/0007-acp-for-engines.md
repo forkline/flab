@@ -18,6 +18,7 @@ An engine can end a turn while agents that it started still work. When they are 
 - An engine is a few lines of YAML with the command that starts it.
 - OpenCode and Claude Code are the engines in V1. Claude Code joins through an adapter ([0100](0100-claude-code-through-an-adapter-of-flabs-own.md)).
 - Flab keeps its own record of what the runner saw. It doesn't trust the engine's list of running commands ([0012](0012-record-before-acting.md)).
+- **One exception, for OpenCode's history.** To copy a session from before a message, and to move the copy into another folder, ACP has no way. Flab runs `opencode api --standalone` for each such request, between turns ([0061](0061-a-conversation.md#going-back-and-going-on-aside)). The server that it starts is private to that command and ends with it, so there is no port and no password. It gets none of your settings and loads nothing of the project. Decided with H12 on 2 January 2027.
 
 ### A harness describes itself
 

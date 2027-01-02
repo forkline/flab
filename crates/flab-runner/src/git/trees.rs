@@ -11,6 +11,7 @@
 //! write again.
 
 mod read;
+mod restore;
 mod show;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -34,6 +35,7 @@ use super::view::{apart, file_named};
 use super::{Place, View, folder, git, start};
 use crate::{Error, Result, at};
 use read::{Copied, Look, Reader, inventory, is_plain};
+pub use restore::Left;
 pub(crate) use show::Difference;
 
 /// The repository, in the folder of the conversation.
@@ -468,7 +470,15 @@ impl Store {
         of: &str,
         sizes: bool,
     ) -> Result<(Files, HashMap<String, u64>)> {
-        let mut list = self.git(borrowed);
+        self.listing_with(self.git(borrowed), of, sizes).await
+    }
+
+    async fn listing_with(
+        &self,
+        mut list: Command,
+        of: &str,
+        sizes: bool,
+    ) -> Result<(Files, HashMap<String, u64>)> {
         list.args(["ls-tree", "-r", "-z", "--full-tree"]);
         if sizes {
             list.arg("-l");
@@ -1080,7 +1090,7 @@ impl Store {
             if pace.is_over() {
                 return Ok(false);
             }
-            if self.move_in(borrowed, some).await.is_err() && some.len() > 1 {
+            if self.move_in(&[borrowed], some).await.is_err() && some.len() > 1 {
                 let (one, other) = some.split_at(some.len() / 2);
                 parts.extend([one, other]);
             }
@@ -1088,9 +1098,10 @@ impl Store {
         Ok(true)
     }
 
-    async fn move_in(&self, borrowed: &Path, some: &[(String, u64)]) -> Result<()> {
+    async fn move_in(&self, borrowed: &[&Path], some: &[(String, u64)]) -> Result<()> {
         let list: String = some.iter().map(|(hash, _)| format!("{hash}\n")).collect();
-        let mut pack = self.git(Some(borrowed));
+        let mut pack = self.git(None);
+        lends(&mut pack, borrowed);
         pack.args(["pack-objects", "--quiet", "--stdout"]);
         let pack = self.fed(pack, list.into_bytes()).await?;
         let mut unpack = self.git(None);

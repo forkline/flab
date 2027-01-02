@@ -11,7 +11,7 @@ export interface Column {
   /** A share of the room. Without any in the workspace, the panels say what they need. */
   width?: number | undefined
   /** What it needs, if no column says a share. */
-  needs: 'talks' | 'wide' | 'narrow' | 'normal' | 'list' | 'board' | 'beside'
+  needs: 'talks' | 'wide' | 'narrow' | 'normal' | 'list' | 'board' | 'beside' | 'queue'
   cells: Cell[]
 }
 
@@ -30,6 +30,7 @@ const room = {
   // For one of Flab's own, as its panels side by side: a list isn't squeezed on a wide screen, and a
   // board has room for three columns.
   list: 'clamp(240px, 23vw, 300px)',
+  queue: 'clamp(240px, 24vw, 336px)',
   board: 'minmax(min(700px, 100%), 2fr)',
   // What one looks at beside the conversation in Flab's own Work. The two share the rest equally. With
   // a list that somebody brought back, all three fit into 1024.
@@ -37,7 +38,7 @@ const room = {
 }
 /** A list beside a conversation, which gets the room. */
 const edge = 'clamp(240px, 18.5vw, 300px)'
-const shares = { talks: 3, wide: 2, board: 2, normal: 1, narrow: 1, list: 1, beside: 3 }
+const shares = { talks: 3, wide: 2, board: 2, normal: 1, narrow: 1, list: 1, queue: 1, beside: 3 }
 /** Lower than this, the workspace scrolls. */
 const lowest = 180
 /** Positions within a column, and within the height, are counted in these. */

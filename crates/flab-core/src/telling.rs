@@ -8,12 +8,13 @@ use std::mem;
 use std::time::Instant;
 
 use flab_runner::harness;
-use flab_runner::talk::{self, State};
+use flab_runner::talk;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 
 use crate::attention::Attended;
 use crate::looking::Looking;
+use crate::queue::Reason;
 use crate::{ConversationSummary, Core, Result};
 
 /// What a notification says of a conversation.
@@ -43,15 +44,11 @@ pub struct Standing {
 
 impl Standing {
     fn of(one: &ConversationSummary, attended: Option<&Attended>) -> Self {
-        let kind = match one.state {
-            _ if one.closing.is_some() => None,
-            Some(State::Asking) => Some(Kind::Asks),
-            _ if one.held.is_some() => Some(Kind::Stuck),
-            None | Some(State::Working) => None,
-            Some(State::Interrupted) => Some(Kind::Stuck),
-            _ if one.failed.is_some() => Some(Kind::Stuck),
-            _ => one.answered.map(|_| Kind::Answered),
-        };
+        let kind = Reason::of(one).map(|reason| match reason {
+            Reason::Asks => Kind::Asks,
+            Reason::Back => Kind::Answered,
+            Reason::Stopped | Reason::Pinned => Kind::Stuck,
+        });
         let done = attended.and_then(|one| one.done.as_ref());
         let later = attended.and_then(|one| one.later.as_ref());
         let dealt = done.map(|done| done.seen).max(later.map(|one| one.seen));
