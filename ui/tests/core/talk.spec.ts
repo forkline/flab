@@ -2359,9 +2359,12 @@ test('how much an engine asks is chosen beside its model, and nothing warns of i
   await page.keyboard.press('Escape')
   await openModes(page)
   await expect(chosenMode(page)).toHaveText('Plan')
-  // What the engine says of it stands in quotes.
   await expect(modeRow(page, 'Plan')).toContainText(
-    '“Looks around and writes a plan, which you allow before it begins”',
+    'Looks around and writes a plan, and asks you before it changes something',
+  )
+  // Of a mode that Flab has no words for, what the engine says of it stands in quotes.
+  await expect(modeRow(page, 'Auto')).toContainText(
+    '“Claude Code decides by itself what it may do without you”',
   )
   await modeRow(page, 'Full access').click()
   await openModes(page)
@@ -2413,7 +2416,7 @@ test('a mode that is chosen for a new conversation is that of the next one too, 
   await openTalk(page, bench)
   await write(page, 'Zero')
   await ended(bench, 1)
-  await expect(modeButton(page)).toContainText(silent('Plan'))
+  await expect(modeButton(page)).toContainText('Plans, asks before changes')
 
   await command(page, 'New conversation')
   await chooseMode(page, 'Full access')
@@ -2551,11 +2554,11 @@ test('a mode that the engine does not go back to holds the message until another
   await expect(modeRow(page, 'Full access')).toHaveCount(1)
   await modeRow(page, 'Plan').click()
   // The message goes with the button that then names the mode.
-  await expect(modeButton(page)).toContainText(silent('Plan'))
+  await expect(modeButton(page)).toContainText('Plans, asks before changes')
   await expect(waiting).toBeVisible()
-  await click(page, 'Send it in “Plan” (unknown how much it asks)')
+  await click(page, 'Send it in “Plan” (plans, asks before changes)')
   await expect(wordsOf(answers(page).last())).toHaveText('Two.')
-  await expect(modeButton(page)).toContainText(silent('Plan'))
+  await expect(modeButton(page)).toContainText('Plans, asks before changes')
 })
 
 /** A repository that starts and uses things, and an installed Claude Code to choose. */
