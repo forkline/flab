@@ -101,6 +101,7 @@ import { toDos } from './setup/todos.ts'
 import { type Adds, actionsOn, isSameRef, rowOf, titleOfKind } from './shared.ts'
 import ThingView from './ThingView.svelte'
 import ToolsRoom from './ToolsRoom.svelte'
+import { addressOf, talkAt } from './talk/address.ts'
 import { Drafts } from './talk/drafts.svelte.ts'
 import Finder from './talk/Finder.svelte'
 import { createGoalCards } from './talk/goal.ts'
@@ -193,6 +194,20 @@ function decoded(path: string[]) {
   }
 }
 const openedAt = location.hash
+/** The pages that read the rest of their address themselves. In all others it names a conversation. */
+const readsItself = (id: string) => isPage(id) || id === 'tools' || id === 'repository'
+/** In the history of the browser: the conversation was closed, or there was none yet. */
+const noneOpen = { conversation: 'none' }
+/**
+ * The conversation that the address names, or `null` for none. Nothing if it only names the workspace,
+ * which is then as you left it.
+ */
+function talkInAddress(): Ref | null | 'nowhere' | undefined {
+  const [, ...rest] = placeInAddress()
+  if (readsItself(findWorkspace())) return
+  if (rest.length > 0) return talkAt(decoded(rest)) ?? 'nowhere'
+  return history.state?.conversation === noneOpen.conversation ? null : undefined
+}
 let current = $state<WorkspaceId>(findWorkspace())
 const visited = $state<WorkspaceId[]>([findWorkspace()])
 /** Where the Tools workspace is. It stays there while you look at another one. */
@@ -239,9 +254,15 @@ const placeOfTalk = 'conversation'
 const work = untrack(() => rooms).find(({ workspace }) => workspace.id === 'work')?.board
 /** The panel with the one that was open. On a phone, it is the one to show first. */
 let restored = $state<number>()
+/** What the address names and isn't shown yet: Flab may not have listed the workspace so far. */
+let toOpen = $state.raw<Ref | null | 'nowhere' | undefined>(talkInAddress() ?? undefined)
 {
   const [slot, id] = [work?.talking(), sessionStorage.getItem(placeOfTalk)]
-  if (slot && id) {
+  const named = untrack(() => (current === 'work' && toOpen !== 'nowhere' ? toOpen : undefined))
+  if (slot && named) {
+    work?.setTalk(slot, named)
+    restored = slot.id
+  } else if (slot && id) {
     // All of the id of the service, which may have spaces.
     const [, connection = 'local', there = id] = /^there (\S+) (.*)$/s.exec(id) ?? []
     work?.setTalk(slot, { connection: connection ?? '', kind: 'flab/conversation', id: there ?? '' })
@@ -287,6 +308,117 @@ function onhashchange() {
   if (current === 'tools') toolsPath = pathInTools()
   if (isPage(current)) inPart = { ...partInAddress(), turn: inPart.turn + 1 }
   if (!visited.includes(current)) visited.push(current)
+  address = location.hash.slice(1)
+  toOpen = talkInAddress()
+  if (toOpen === undefined) void keepTalk()
+}
+
+// The conversation in the address
+
+/** What the address is, for the link to the workspace that is open. */
+let address = $state(location.hash.slice(1))
+function writeAddress(path: string, state: unknown, isNew = false) {
+  // The browser has another address by now, and says so a moment later. That one counts.
+  if (location.hash.slice(1) !== address) return
+  try {
+    history[isNew ? 'pushState' : 'replaceState'](state, '', `#${path}`)
+  } catch {
+    // WebKit takes only so many in a short time. What is shown is right all the same.
+  }
+  address = location.hash.slice(1)
+}
+
+const roomHere = () =>
+  readsItself(current) ? undefined : rooms.find(({ workspace }) => workspace.id === current)
+const isSameTalk = (a: unknown, b: Ref | null | undefined) =>
+  a === b || (!!a && !!b && typeof a === 'object' && isSameRef(a as Ref, b))
+
+let lastInTool = -Infinity
+/** A tool can choose again and again, so only right after a press, and once a second at most. */
+function isStepInTool() {
+  const now = performance.now()
+  if (!navigator.userActivation?.isActive || now - lastInTool < 1_000) return false
+  lastInTool = now
+  return true
+}
+
+/**
+ * Keeps in the address what is shown. What the person chose is a step that the browser goes back
+ * from. All else takes the place of what was there, so no tool can fill the way back. A tool can also
+ * select an id that it made up, so one is only written once Flab has read that conversation. Until
+ * then, the address says the workspace.
+ */
+async function keepTalk(isStep: () => boolean = () => false) {
+  const room = roomHere()
+  // While Flab looks for where it opens, there is no address yet.
+  if (!room || toOpen !== undefined || (!landed && !location.hash)) return
+  const talkNow = () => {
+    const slot = room.board.talking()
+    return slot && room.board.talk(slot)
+  }
+  const [named, shown] = [talkInAddress(), talkNow()]
+  if (isSameTalk(named, shown)) return
+  if (named !== undefined || shown === null)
+    writeAddress(current, shown === null ? noneOpen : null, named !== undefined && isStep())
+  if (!shown || !(await readOnce(shown).then(Boolean, () => false))) return
+  if (roomHere() === room && talkInAddress() === undefined && isSameTalk(talkNow(), shown))
+    writeAddress(addressOf(current, shown), null)
+}
+$effect(() => {
+  const board = roomHere()?.board
+  const slot = board?.talking()
+  void [slot && board?.talk(slot), toOpen, landed]
+  // The word that the person chose it in a tool can come a moment later.
+  const timer = setTimeout(() => void keepTalk(), 200)
+  return () => clearTimeout(timer)
+})
+
+// Opening an address only shows. If there is no such conversation, its panel says so.
+$effect(() => {
+  const [wanted, room] = [toOpen, roomHere()]
+  if (wanted === undefined || !room || !views.get(current)) return
+  untrack(() => {
+    toOpen = undefined
+    void openNamed(wanted, room)
+  })
+})
+async function openNamed(wanted: Ref | null | 'nowhere', { workspace, board }: Room) {
+  const view = views.get(workspace.id)
+  if (wanted === 'nowhere') {
+    said = `This address leads to nothing in ${quoted(workspace.title)}. It may be mistyped.`
+    writeAddress(current, null)
+    return keepTalk()
+  }
+  if (wanted && !board.talking() && workspace.id !== 'work') {
+    // Work always has a place for one.
+    writeAddress(addressOf('work', wanted), null)
+    const words = said
+    onhashchange()
+    said = words
+    return
+  }
+  const slot = wanted ? panelForTalk(board) : board.talking()
+  if (!slot) return
+  const before = board.talk(slot)
+  if (!isSameTalk(before, wanted)) {
+    board.setTalk(slot, wanted)
+    if (wanted) view?.show(slot.id)
+    else view?.leaveTalk()
+  }
+  if (!wanted || isThere(wanted) || !api.edits || !(await isMaking(wanted))) return
+  // Unless the person went on meanwhile.
+  if (current !== workspace.id || !isSameTalk(talkInAddress(), wanted)) return
+  await showMaking(wanted, false, true)
+  board.setTalk(slot, isSameTalk(before, wanted) ? null : before)
+}
+
+/** The panel for the conversation. If the person closed it, it opens again. */
+function panelForTalk(board: Board) {
+  const tool = own.find(({ name }) => name === 'flab/conversation')
+  const slot = board.talking()
+  if (slot || !tool) return slot
+  const id = board.open(tool)
+  return board.slots.find((one) => one.id === id)
 }
 
 /** The same page of Tools goes on under another address, also if the person is elsewhere by now. */
@@ -679,8 +811,9 @@ $effect(() => {
       return
     }
     said = `There is no workspace “${visibly(current)}”.`
+    if (untrack(() => toOpen) === 'nowhere') toOpen = undefined
     history.replaceState(null, '', '#today')
-    current = 'today'
+    address = current = 'today'
     if (!untrack(() => visited.includes('today'))) visited.push('today')
   }
 })
@@ -915,18 +1048,12 @@ async function showTalk(conversation: Ref | null, byTool = false): Promise<HTMLE
   const room = here?.board.talking() ? here : rooms.find(({ workspace }) => workspace.id === 'work')
   if (!room) return
   const { workspace, board } = room
-  await goTo(workspace.id)
-  let slot = board.talking()
-  if (!slot) {
-    // The person closed that panel.
-    const tool = own.find(({ name }) => name === 'flab/conversation')
-    if (!tool) return
-    const id = board.open(tool)
-    slot = board.slots.find((one) => one.id === id)
-    await tick()
-  }
+  const slot = panelForTalk(board)
   if (!slot) return
   board.setTalk(slot, conversation)
+  // Before the page follows, which would take it for something that no person did.
+  if (workspace.id === current) void keepTalk(byTool ? isStepInTool : () => true)
+  await goTo(workspace.id)
   views.get(workspace.id)?.show(slot.id)
   await tick()
   const place = byTool ? `slot-${slot.id}` : `talk-${slot.id}`
@@ -947,9 +1074,15 @@ async function isMaking(conversation: Ref) {
   return Boolean(found?.makes)
 }
 
+/** The conversation that was opened in Tools, with the place in it to go to. */
+let soughtInTools = $state.raw<Ref>()
+
 /** One that makes a tool is in Tools, with the tool beside it. */
-async function showMaking({ id }: Ref, byTool: boolean) {
-  location.hash = `tools/make/${encodeURIComponent(id)}`
+async function showMaking(talk: Ref, byTool: boolean, isSameStep = false) {
+  const path = `tools/make/${encodeURIComponent(talk.id)}`
+  if (isSameStep) writeAddress(path, null)
+  else location.hash = path
+  soughtInTools = talk
   onhashchange()
   await tick()
   await tick()
@@ -1048,8 +1181,11 @@ const hasTools = (id: WorkspaceId) =>
   id !== 'tools' && workspaces.some((workspace) => workspace.id === id)
 
 async function goTo(id: WorkspaceId) {
-  location.hash = id
-  onhashchange()
+  // With a conversation in the address, the person is there already.
+  if (id !== current || talkInAddress() === undefined) {
+    location.hash = id
+    onhashchange()
+  }
   await tick()
   main?.focus()
 }
@@ -1367,13 +1503,13 @@ const reachable = $derived(
     : [...shownOnes, ...workspaces.filter(({ id }) => id === 'tools')],
 )
 const opensOn = $derived(shownOnes[0]?.id ?? 'today')
-let landed = false
+let landed = $state(false)
 $effect(() => {
   if (!taken || !files.value) return
   const first = opensOn
   localStorage.setItem('opens-on', first)
   // Once, if the address said nothing and nobody has gone anywhere.
-  if (!landed && !openedAt && location.hash === '') {
+  if (!untrack(() => landed) && !openedAt && location.hash === '') {
     untrack(() => {
       current = first
       if (!visited.includes(first)) visited.push(first)
@@ -2842,6 +2978,7 @@ $effect(() => {
     live={connection.now === 'live'}
     into={intoWorkspace}
     onReplace={replaceInTools}
+    sought={soughtInTools}
     places={safe || !api.arrange ? [] : placesForTools}
     boards={{
       tools,
@@ -2883,6 +3020,7 @@ $effect(() => {
     {position}
     workspaces={reachable}
     {current}
+    address={address.startsWith(`${current}/`) && !readsItself(current) ? address : current}
     waiting={{ runs: waiting - waitingTools, tools: waitingTools + makingTalks, work: waitingTalks }}
     onNewWork={() => newWork()}
     onCommands={openCommands}
@@ -2943,6 +3081,8 @@ $effect(() => {
               ? { ...workspace, title: partsOf(shownRepository).path }
               : workspace}
             {board}
+            onTalked={(how) =>
+              void keepTalk(how === 'in a tool' ? isStepInTool : () => how === 'chosen')}
             {services}
             {theme}
             phone={phone.current}

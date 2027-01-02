@@ -26,6 +26,8 @@ interface Props {
   slot: number
   /** The id of the conversation. Missing before the first message. */
   id: string | undefined
+  /** The entry in it to go to. */
+  at?: Ref['at']
   /** What the person wrote before that has this name, which no conversation has. */
   draft: string
   /** What the empty field says. */
@@ -55,6 +57,7 @@ let {
   talkTool,
   slot,
   id,
+  at,
   draft,
   asks,
   tool,
@@ -84,7 +87,9 @@ $effect(() => {
 })
 
 const ref = $derived<Ref | null>(
-  id ? { connection: 'local', kind: 'flab/conversation', id } : null,
+  id
+    ? { connection: 'local', kind: 'flab/conversation', id, ...(at !== undefined && { at }) }
+    : null,
 )
 let record = $state.raw<Watched<Conversation>>()
 $effect(() => {

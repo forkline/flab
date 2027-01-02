@@ -1,7 +1,7 @@
 /** The conversation on a phone, in both themes, with other agents, and as a copy of your own. */
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { command, slot } from '../flab.ts'
+import { command, goToRuns, slot } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Step } from './bench.ts'
@@ -70,8 +70,11 @@ test.describe('on a phone', () => {
     await more(page, 'New conversation')
     await expect(slot(page, 'Conversation')).toContainText('New conversation')
     await expect(field(page)).toBeVisible()
-    // Away and back, and in a tab that knows of no conversation.
     await page.goBack()
+    await expect(press(page, 'Allow once')).toBeVisible()
+    await page.goForward()
+    // Away and back, and in a tab that knows of no conversation.
+    await goToRuns(page)
     await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible()
     await work.tap()
     const row = rowOf(page, /^Test it/)

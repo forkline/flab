@@ -46,6 +46,8 @@ interface Props {
   live: boolean
   /** Another page takes the place of this one, so going back leads to the one before both. */
   onReplace(path: string[]): void
+  /** The conversation that was opened here, maybe with the place in it to go to. */
+  sought: Ref | undefined
   /** The workspaces that a tool can go into once it is kept. */
   places: { id: string; title: string; put(made: MadePanel): Promise<void> }[]
   boards: Boards
@@ -76,6 +78,7 @@ const {
   onSaid,
   live,
   onReplace,
+  sought,
   places,
   boards,
   into,
@@ -236,6 +239,7 @@ function change(tool: Tool, edit: 'copy' | 'remove') {
       {product}
       {talkTool}
       id={page === 'make' ? name : undefined}
+      {sought}
       change={page === 'change' ? name : undefined}
       tools={local.value?.tools ?? []}
       hasPlace={local.value && local.value.folder !== undefined && local.value.folder !== null}

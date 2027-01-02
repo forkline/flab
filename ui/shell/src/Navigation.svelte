@@ -6,6 +6,8 @@ interface Props {
   position: 'side' | 'top' | 'narrow' | 'dock' | 'phone'
   workspaces: Workspace[]
   current: WorkspaceId
+  /** All of the address of that one, with the conversation, so that its link adds no step. */
+  address: string
   /** How many things wait for you, by workspace. */
   waiting: Partial<Record<WorkspaceId, number>>
   onNewWork(): void
@@ -16,7 +18,7 @@ interface Props {
   onWorkspaces?: (() => void) | undefined
 }
 
-const { position, workspaces, current, waiting, onNewWork, onCommands, setUp, onWorkspaces }: Props = $props()
+const { position, workspaces, current, address, waiting, onNewWork, onCommands, setUp, onWorkspaces }: Props = $props()
 </script>
 
 <nav class={position} aria-label="Workspaces">
@@ -26,7 +28,7 @@ const { position, workspaces, current, waiting, onNewWork, onCommands, setUp, on
   <ul>
     {#each workspaces as { id, title, icon } (id)}
       <li>
-        <a class="item" href="#{id}" aria-current={id === current ? 'page' : undefined}>
+        <a class="item" href="#{id === current ? address : id}" aria-current={id === current ? 'page' : undefined}>
           {#if icon}
             <Icon path={icon} size={position === 'phone' ? 21 : 18} />
           {:else}

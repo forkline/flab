@@ -201,7 +201,8 @@ let wanted: number | undefined
 function seek() {
   if (wanted === undefined) return
   const entry = main.querySelector<HTMLElement>(`main > div article[data-n="${wanted}"]`)
-  if (!entry) return
+  // A page that isn't on the screen can't be scrolled, and comes here again once it is.
+  if (!entry || !main.clientHeight) return
   wanted = undefined
   setFollowing(false)
   main.querySelector('article.sought')?.classList.remove('sought')
@@ -287,7 +288,6 @@ const hearHead = new Set<(now: Conversation) => void>()
 
 // With a conversation that is known already, this begins at once: what it needs is above.
 flab.watch('conversation', (ref, view) => {
-  const isOther = !isKnown || ref?.id !== current?.id || ref?.connection !== current?.connection
   isKnown = true
   current = ref
   lastOnes.hidden = ref !== null || !hasList
@@ -299,11 +299,12 @@ flab.watch('conversation', (ref, view) => {
     void loadList()
     return
   }
-  if (isOther) begin(ref, view)
-  wanted = ref.at
-  if (wanted !== undefined) {
-    setFollowing(false)
-    seek()
+  // Another one, or another place in this one, which ends what was followed. An update leads nowhere:
+  // the person may have gone on since they were led to the place.
+  if (!view.isUpdate) {
+    begin(ref, view)
+    wanted = ref.at
+    if (wanted !== undefined) setFollowing(false)
   }
   void loadHead(ref, view)
 })

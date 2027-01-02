@@ -43,6 +43,9 @@
 - **The line below the list says how far the search is,** and nothing in it can be pressed: that Flab still looks, how many it found, that it found none, or why it couldn't look. "None" is said only after an answer. What was found for other words goes with the first new letter.
 - **Five are shown, the newest first.** If there are more, the last row leads to the list of all conversations with the same words in its search. "Find or delete conversations" is a command as well.
 - **One that is found by its title opens where it is,** however often the words come later: the search always says that the title has them, beside the last three places. Otherwise its row quotes the newest place with the words and says who wrote it, and it opens at that place.
+- **The words that were found are always in view,** in every script and also among very long words. Before them stands only as much as there is room for, which the page measures. A long title is shown in full, on as many lines as it needs. A title and a quote in Hebrew or Arabic run from right to left.
+- **If Flab doesn't answer within 10 seconds, the palette says so.** What comes later is still shown.
+- **One that makes a tool opens in Tools,** at the place with the words too.
 - **Deleting stays in the list of all conversations.** A palette is for quick presses. One that was deleted while the palette was open says that it isn't there any more when you open it.
 - **No tool learns what you type there or what is found.** The palette is Flab's own dialog, and the search is a request of Flab's page. The conversation that you open reaches tools as any other that you open does.
 
