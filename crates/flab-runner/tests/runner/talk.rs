@@ -125,14 +125,7 @@ impl Chat {
 
     /// What the engine said in all turns, one piece after the other.
     pub fn words(&self) -> Vec<String> {
-        let notified = self.bench.events_of("engine.notified").into_iter();
-        let words = notified.filter_map(|event| {
-            let update = &event["params"]["update"];
-            let is_words = update["sessionUpdate"] == "agent_message_chunk";
-            let text = update["content"]["text"].as_str()?;
-            is_words.then(|| text.to_owned())
-        });
-        words.collect()
+        words_in(&self.bench.events_of("engine.notified"))
     }
 
     /// Looks only at what the engine said. The record also has its command, with the whole script.
@@ -154,6 +147,17 @@ impl Chat {
         let kinds = events.map(|event| event["type"].as_str().unwrap().to_owned());
         kinds.filter(|kind| kind != "engine.notified").collect()
     }
+}
+
+/// The words in these messages of an engine, whether as it wrote them or as the record has them.
+pub fn words_in(messages: &[Value]) -> Vec<String> {
+    let words = messages.iter().filter_map(|message| {
+        let update = &message["params"]["update"];
+        let is_words = update["sessionUpdate"] == "agent_message_chunk";
+        let text = update["content"]["text"].as_str()?;
+        is_words.then(|| text.to_owned())
+    });
+    words.collect()
 }
 
 fn says(text: &str) -> Value {
