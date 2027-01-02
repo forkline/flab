@@ -20,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agents::{AgentState, Agents, Speaker};
 use crate::asker::{self, Asker};
+use crate::git::trees::LeftOut;
 use crate::harness::{self, Description};
 use crate::run::{Branch, Question, RunResult};
 use crate::talk::{Shows, Wide};
@@ -127,6 +128,34 @@ pub enum Event {
         /// Only in a conversation: the ignored files that were copied.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         included: Vec<String>,
+    },
+
+    /// Only in a conversation: what its folder held, as a tree in its `trees.git`.
+    #[serde(rename = "tree.kept")]
+    TreeKept {
+        /// The version of this event, [`TREE_FORMAT`] now.
+        version: u32,
+        /// What it was taken for. The end of a turn and the start of the next one can be the same.
+        moments: Vec<TreeMoment>,
+        tree: String,
+        /// The commit that the folder was on. None if it has no repository, or no commit yet.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit: Option<String>,
+        /// The top folder of what is in the tree.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        top: Option<String>,
+        /// Something still worked while it was taken.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        busy: bool,
+        /// What is in the folder and not in the tree, apart from what Git ignores.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        left_out: Vec<LeftOut>,
+    },
+    /// No tree could be kept there, and why.
+    #[serde(rename = "tree.failed")]
+    TreeFailed {
+        moments: Vec<TreeMoment>,
+        reason: String,
     },
 
     #[serde(rename = "engine.starting")]
@@ -359,6 +388,24 @@ impl Event {
                 | Self::FormAnswering { .. }
         )
     }
+}
+
+/// The version of [`Event::TreeKept`] that this Flab writes, and the latest that it understands.
+pub const TREE_FORMAT: u32 = 1;
+
+/// What a tree was taken for. The turn 0 is the private copy as it was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TreeMoment {
+    pub turn: u32,
+    pub moment: Moment,
+}
+
+/// When a tree was taken: just before a message was sent, or after what it began was over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Moment {
+    Before,
+    After,
 }
 
 /// How an attempt ended.

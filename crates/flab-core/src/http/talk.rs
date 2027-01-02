@@ -34,6 +34,7 @@
 //! | `POST /api/conversations/{id}/put-tool-away` | Says that the person doesn't want a tool that its agent shows, with its `tool` and `revision` |
 //! | `POST /api/conversations/{id}/branch` | Makes a branch out of the private copy, with [`NewBranch`] |
 //! | `GET /api/conversations/{id}/copy` | How much the private copy holds that no branch has: [`crate::InCopy`]. It counts when it's asked |
+//! | `GET /api/conversations/{id}/changes?turn=` | What the folder changed in a turn, or with no `turn` in the conversation: [`crate::Change`], with the patch as evidence. Not for a page that names a tool |
 //! | `GET /api/conversations/{id}/next` | What "Next step" begins with: [`crate::NextLook`] |
 //! | `POST /api/conversations/{id}/next` | Makes a work item, a run or a branch, from [`NewNext`] |
 //! | `POST /api/conversations/{id}/summary` | Asks the engine for a summary, with a `key` |
@@ -113,6 +114,7 @@ pub fn routes() -> Router<Core> {
         .route("/api/conversations/{id}/put-tool-away", post(put_tool_away))
         .route("/api/conversations/{id}/branch", post(branch))
         .route("/api/conversations/{id}/copy", get(in_copy))
+        .route("/api/conversations/{id}/changes", get(changes))
         .route("/api/conversations/{id}/next", get(next_look).post(next))
         .route("/api/conversations/{id}/summary", post(ask_for_summary))
         .route("/api/conversations/{id}/summary/{message}", get(summary))
@@ -182,6 +184,21 @@ async fn tell_blocks(
 ) -> Answer {
     core.tell_agents_about_blocks(tell, &by)?;
     reply(json!({}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Turn {
+    turn: Option<u32>,
+}
+
+async fn changes(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Query(Turn { turn }): Query<Turn>,
+) -> Answer {
+    reply(core.conversation_changes(&id, turn, &by).await?)
 }
 
 async fn list(State(core): State<Core>, Query(filter): Query<ConversationFilter>) -> Answer {

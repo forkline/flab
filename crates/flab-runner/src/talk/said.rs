@@ -93,6 +93,12 @@ pub enum Place {
         commit: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         changed: Vec<String>,
+        /// The top folder of that repository and its Git folder, as they were when the conversation
+        /// began. Without them, Flab keeps no trees of the folder.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        top: Option<PathBuf>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        git: Option<PathBuf>,
         /// It is the person's Flab repository, chosen as such, in a conversation without a product.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         flab: bool,

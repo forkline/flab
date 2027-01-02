@@ -1489,10 +1489,13 @@ async fn own_folder(path: PathBuf, flab: bool) -> Result<Place> {
     let checkout = talk::checkout(&path).await.ok();
     let (commit, changed) = checkout.map(|one| (one.commit, one.changed)).unzip();
     let changed = changed.unwrap_or_default().into_iter();
+    let (top, git) = talk::repository_of(&path).await.unzip();
     Ok(Place::Folder {
         path,
         commit,
         changed: changed.map(|one| one.path).collect(),
+        top,
+        git,
         flab,
     })
 }

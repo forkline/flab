@@ -244,7 +244,7 @@ fn add(text: &mut String, name: &str, value: &str) {
 
 /// The file that a setting names, as Git would find it. Something else than a file would keep Git
 /// waiting, so then there is none.
-fn file_named(value: &str, top: Option<&Path>) -> String {
+pub(super) fn file_named(value: &str, top: Option<&Path>) -> String {
     let value = value.strip_prefix(":(optional)").unwrap_or(value);
     let path = match value.strip_prefix("~/") {
         Some(rest) => std::env::home_dir().map(|home| home.join(rest)),
@@ -829,7 +829,7 @@ impl View {
 
 /// Runs something that blocks in a place where that's fine. Work that hadn't begun when Flab stops
 /// never begins, which is an ordinary error. A panic of the work goes on here.
-pub(super) async fn apart<T: Send + 'static>(
+pub(crate) async fn apart<T: Send + 'static>(
     work: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
     match tokio::task::spawn_blocking(work).await {
