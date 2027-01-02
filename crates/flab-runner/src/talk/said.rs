@@ -195,6 +195,8 @@ pub enum BeginsIn {
     /// They chose none so far: the one that their own settings of the engine name, or else the one
     /// that asks nothing.
     Usual {},
+    /// They may have chosen one, and nobody knows it any more: the engine's own.
+    Own {},
 }
 
 impl Conversation {

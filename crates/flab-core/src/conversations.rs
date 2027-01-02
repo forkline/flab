@@ -23,6 +23,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 use tokio::sync::{OnceCell, watch};
 
+use crate::chosen_modes::LastChoice;
 use crate::definitions::{Settings, checked_model};
 use crate::entries::{EntryFilter, News, Page};
 use crate::error::at;
@@ -684,6 +685,9 @@ pub struct EngineAbout {
     /// at the field before they send anything.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chosen_mode: Option<String>,
+    /// They may have chosen one, and nobody knows which. Then the next one begins in the engine's own.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub choice_lost: bool,
     /// What a conversation that the person begins has before Flab ever heard it, if Flab knows.
     pub at_first: ForPerson,
     /// The program that it needs, if that isn't on this computer, so that the page can say it
@@ -768,6 +772,29 @@ fn given<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
 
 const ONLY_A_PERSON: &str = "only a person can choose the mode that asks nothing, on Flab's page";
 
+/// Fails for a mode that asks nothing, and for one that the engine didn't offer, unless that says
+/// enough.
+fn asks_something(
+    engine: &talk::Engine,
+    mode: &str,
+    offered: impl Iterator<Item = Mode>,
+    is_enough: bool,
+) -> Result<()> {
+    let known = harness::by_command(&engine.command).before_it_is_heard();
+    let all = known.modes.into_iter().chain(offered);
+    let all: Vec<Mode> = all.filter(|one| one.mode == mode).collect();
+    let asks_nothing = |one: &Mode| one.asks.as_deref() == Some("never");
+    if mode == FULL_ACCESS || all.iter().any(asks_nothing) {
+        return Err(Error::NotAllowed(ONLY_A_PERSON.to_owned()));
+    }
+    if all.is_empty() && !is_enough {
+        let message = "Flab doesn't know this mode of the engine yet, so only a person can choose it, \
+                       on Flab's page";
+        return Err(Error::NotAllowed(message.to_owned()));
+    }
+    Ok(())
+}
+
 /// For what only a person on Flab's page can ask for.
 pub(crate) fn only_the_person(by: &Asker) -> Result<()> {
     if by.who == Who::Person && by.through == Some(Through::Page) {
@@ -834,6 +861,7 @@ impl Core {
                         })
                     }),
                     chosen_mode: None,
+                    choice_lost: false,
                     at_first: harness::by_command(command).before_it_is_heard(),
                     missing: harness::by_command(command).missing(),
                     harness: harness::of_command(command),
@@ -856,7 +884,11 @@ impl Core {
         }
         self.add_harnesses(&settings.engines, &mut about)?;
         for (name, about) in &mut about {
-            about.chosen_mode = self.chosen_last(name)?;
+            match self.chosen_last(name)? {
+                LastChoice::Mode(mode) => about.chosen_mode = Some(mode),
+                LastChoice::Never => {}
+                LastChoice::Lost => about.choice_lost = true,
+            }
         }
         let begins = self.begins_with(&settings)?;
         Ok(Engines {
@@ -1294,6 +1326,9 @@ impl Core {
             about.engine.begins = None;
             about.automation = automation;
         }
+        if let Some(mode) = &about.engine.mode {
+            self.may_begin_in(&about.engine, mode, by)?;
+        }
         if about.engine.mode.as_deref() == Some(FULL_ACCESS) && !about.may_ask_nothing() {
             return Err(Error::NotAllowed(ONLY_A_PERSON.to_owned()));
         }
@@ -1323,6 +1358,9 @@ impl Core {
             .add_conversation(&id, &prepared, new.key.as_deref())?;
         if added != id {
             return self.same_conversation(&added, &new).await;
+        }
+        if new.mode.is_some() && only_the_person(by).is_ok() {
+            self.remember_choice(&id);
         }
         self.sent_pictures(&new.pictures);
         let begun = self.have_runner(&id).await;
@@ -1431,10 +1469,11 @@ impl Core {
         if only_the_person(by).is_err() {
             return Ok(None);
         }
-        let last = self.chosen_last(engine)?;
-        Ok(Some(last.map_or(BeginsIn::Usual {}, |mode| {
-            BeginsIn::Last { mode }
-        })))
+        Ok(Some(match self.chosen_last(engine)? {
+            LastChoice::Mode(mode) => BeginsIn::Last { mode },
+            LastChoice::Never => BeginsIn::Usual {},
+            LastChoice::Lost => BeginsIn::Own {},
+        }))
     }
 
     /// Fails for a program that wants the mode that asks nothing, Flab's own or one of the engine, or
@@ -1444,22 +1483,24 @@ impl Core {
             return Ok(());
         }
         let about = talk::Conversation::load(&self.conversation_folder(id)?)?;
-        let known = harness::by_command(&about.engine.command).before_it_is_heard();
         let opened = self.conversation(id)?.summary.opened;
+        // What it doesn't offer here, it refuses itself.
         let is_heard = opened.is_some();
         let offered = opened.into_iter().flat_map(|opened| opened.modes);
-        let all = known.modes.into_iter().chain(offered);
-        let all: Vec<Mode> = all.filter(|one| one.mode == mode).collect();
-        if all.is_empty() && !is_heard {
-            let message = "the engine hasn't said its modes yet, so only a person can choose one, on \
-                           Flab's page";
-            return Err(Error::NotAllowed(message.to_owned()));
+        asks_something(&about.engine, mode, offered, is_heard)
+    }
+
+    /// The same for a new conversation. What the engine offers there is only heard later, so the mode
+    /// has to be one that it had in another conversation.
+    fn may_begin_in(&self, engine: &talk::Engine, mode: &str, by: &Asker) -> Result<()> {
+        if only_the_person(by).is_ok() {
+            return Ok(());
         }
-        let asks_nothing = |one: &Mode| one.asks.as_deref() == Some("never");
-        if mode == FULL_ACCESS || all.iter().any(asks_nothing) {
-            return Err(Error::NotAllowed(ONLY_A_PERSON.to_owned()));
-        }
-        Ok(())
+        let all = self.index()?.conversations()?.into_iter();
+        let with_it = all.filter(|one| one.engine.as_ref() == Some(&engine.name));
+        let opened = with_it.filter_map(|one| one.opened);
+        let offered = opened.flat_map(|opened| opened.modes);
+        asks_something(engine, mode, offered, false)
     }
 
     /// What runs in a new private copy before the first turn. Refused while a person hasn't
@@ -1765,6 +1806,7 @@ impl Core {
         // Another model, effort or mode can be what a message needs that couldn't be sent.
         let tries_again =
             change.model.is_some() || change.effort.is_some() || change.mode.is_some();
+        let is_choice = change.mode.is_some() && only_the_person(by).is_ok();
         let effort = checked_effort(change.effort.as_deref())?;
         let model = match change.model {
             Some(Some(model)) => Some(Some(checked_model(&model)?)),
@@ -1785,6 +1827,9 @@ impl Core {
             return Err(Error::Invalid(message.to_owned()));
         }
         self.say(id, None, &all, by).await?;
+        if is_choice {
+            self.remember_choice(id);
+        }
         let conversation = if tries_again {
             self.after(id).await?
         } else {
@@ -2602,6 +2647,7 @@ mod tests {
             match first.expect("the person begins it") {
                 BeginsIn::Last { mode } => assert_eq!(chosen, Some(mode)),
                 BeginsIn::Usual {} => assert_eq!(chosen, None),
+                BeginsIn::Own {} => panic!("nothing is lost"),
             }
             chosen
         };

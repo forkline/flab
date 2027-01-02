@@ -449,10 +449,92 @@ fn while_nobody_knows_the_modes_of_an_engine_only_a_person_chooses_one() {
     let (status, refused) = server.request("POST", &path, Some(&mode));
     assert_eq!(status, 403, "{refused}");
     let why = refused["error"].as_str().unwrap();
-    assert!(why.contains("hasn't said its modes yet"), "{why}");
+    assert!(why.contains("doesn't know this mode"), "{why}");
     assert_eq!(page.post(&path, Some("board"), &mode).0, 403);
     let (status, answer) = page.post(&path, None, &mode);
     assert_eq!(status, 200, "{answer}");
+}
+
+#[test]
+fn a_program_begins_only_in_a_mode_that_flab_heard_of_and_that_asks_something() {
+    let bench = Bench::simple();
+    add(&bench, "one", &begins_in("ask"));
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let begin = |key: &str, mode: &str| {
+        let new = json!({"text": "Hello", "key": key, "engine": "one", "mode": mode});
+        server.request("POST", "/api/conversations", Some(&new))
+    };
+    let refused = |mode: &str| {
+        let (status, refused) = begin(mode, mode);
+        assert_eq!(status, 403, "{mode}: {refused}");
+        refused["error"].as_str().unwrap().to_owned()
+    };
+    // Flab never heard this engine, so nobody knows what any of them does.
+    for mode in ["yolo", "ask", "free"] {
+        let why = refused(mode);
+        assert!(why.contains("doesn't know this mode"), "{why}");
+    }
+    assert!(refused(FLABS).contains("only a person"));
+    let list = server.get("/api/conversations");
+    assert_eq!(list["conversations"], json!([]), "nothing was made");
+
+    field(&server, &page, "person", json!({"mode": "yolo"}));
+    for (mode, why) in [
+        ("yolo", "doesn't know this mode"),
+        ("free", "only a person"),
+        (FLABS, "only a person"),
+    ] {
+        assert!(refused(mode).contains(why), "{mode}");
+    }
+    let (status, begun) = begin("known", "ask");
+    assert_eq!(status, 200, "{begun}");
+    assert_eq!(settled(&server, &id(&begun))["mode"]["mode"], "ask");
+}
+
+#[test]
+fn what_was_chosen_last_stays_when_its_conversation_is_deleted_and_after_a_restart() {
+    let bench = Bench::simple();
+    add(&bench, "one", &begins_in("ask"));
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let asks = id(&field(&server, &page, "asks", json!({"mode": "ask"})));
+    let path = format!("/api/conversations/{asks}/change");
+    for mode in ["free", "ask"] {
+        let (status, answer) = page.post(&path, None, &json!({"mode": mode}));
+        assert_eq!(status, 200, "{answer}");
+    }
+    let file = bench.path("home/data/flab/chosen-modes.json");
+    let kept: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let one = kept["one"].as_object().unwrap();
+    assert_eq!(one["mode"], "ask");
+    // Nothing of the conversation.
+    assert_eq!(one.len(), 2, "{kept}");
+    assert!(one["at"].is_string(), "{kept}");
+    drop(server);
+
+    fs::remove_dir_all(bench.path("home/data/flab/conversations").join(&asks)).unwrap();
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let now = field(&server, &page, "next", json!({}));
+    assert_eq!(now["mode"]["mode"], "ask");
+
+    // Nobody can tell now what it was, so it isn't full access.
+    fs::remove_dir_all(bench.path("home/data/flab/conversations").join(id(&now))).unwrap();
+    fs::write(&file, "{").unwrap();
+    assert_eq!(
+        server.get("/api/engines")["about"]["one"]["choice_lost"],
+        true
+    );
+    let now = field(&server, &page, "lost", json!({}));
+    assert_eq!(now["mode"]["mode"], "ask");
+    let free = field(&server, &page, "free", json!({"mode": "free"}));
+    assert_eq!(free["mode"]["mode"], "free");
+    let about = server.get("/api/engines")["about"]["one"].clone();
+    assert_eq!(
+        (&about["chosen_mode"], &about["choice_lost"]),
+        (&json!("free"), &Value::Null)
+    );
 }
 
 #[test]

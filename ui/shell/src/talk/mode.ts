@@ -71,7 +71,7 @@ export function ownModeOf(
 /**
  * The same for a conversation that the person begins in the field. It is the order that the core and
  * the runner keep: the mode that they chose last, and else the one of their own settings of the engine or
- * the one that asks nothing. If the engine doesn’t offer the one that they chose, it begins in its own.
+ * the one that asks nothing. If Flab lost what they chose, it is the engine's own. If the engine doesn’t offer the one that they chose, it begins in its own.
  * See `docs/decisions/0057-the-field-is-flabs.md#the-mode-has-a-button-of-its-own`.
  */
 export function firstModeOf(
@@ -81,6 +81,7 @@ export function firstModeOf(
   where: Where | undefined,
 ): OwnMode {
   const own = ownModeOf(engine, about, type, where)
+  if (about?.choice_lost) return own
   const heard = own.begins?.for_person
   // What it had for them in another place says whether it has full access, and not how it begins here.
   const elsewhere = about?.begins?.last.for_person

@@ -1376,7 +1376,7 @@ impl<'a> Runner<'a> {
                 session.modes().into_iter().find(is_it)
             }
             Some(BeginsIn::Usual {}) => session.usual_mode(),
-            None => None,
+            Some(BeginsIn::Own {}) | None => None,
         };
         let first = first.filter(|one| !session.is_in(&one.mode) && self.talk.read_about(one));
         let Some(first) = first else {

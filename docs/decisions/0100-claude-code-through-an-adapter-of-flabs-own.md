@@ -219,7 +219,7 @@ Decided by the owner on 2 January 2027, for the same experience with OpenCode. I
 - **The yes is for this once, never "always".** So nothing of it is written into the engine, and the next request after you chose another mode is a question again, also in the middle of a turn. If an engine offers no yes for once, you are asked.
 - **What you forbid stays forbidden.** A `deny` rule refuses before there is a request.
 - **What you want to be asked isn't asked with full access.** This differs from Claude Code. OpenCode's request is the same for a rule of yours as for one of its own, and it doesn't say which rule it was. Choose "Build" to be asked what your rules name.
-- **Only an approval of a tool is answered.** An agent's questions to you, Flab's own before a push, a pull request or deleting, and everything that isn't clearly an approval still come to you.
+- **Only what the engine sends as an approval is answered.** An agent's questions to you, Flab's own before a push, a pull request or deleting, and everything that isn't clearly an approval still come to you.
 - **The conversation shows the step** with what ran, as in each other mode. Its record says that full access allowed it (`permission.allowed`), where a person's answer has `permission.answered`.
 - **A question that is open when you choose full access stays open** until you answer it.
 - **"End of the day" begins as the engine does,** also when you press its button, because it has no field that would say the mode. That goes for Claude Code too.

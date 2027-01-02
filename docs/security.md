@@ -34,7 +34,7 @@
 
 - **A tool or a connection may change later.** A script that is different after a pull, or that an agent changed, runs with the yes from before. Whoever can write to your Flab repository can run commands with your account.
 - **"Allow … in this conversation" is wide.** After `cargo test`, the agent runs all of its tests, and the tests are files that it can change.
-- **With full access, one sentence in a file can be enough.** An agent that reads a text of a stranger, such as a ticket or a web page, can be talked into a command, and nobody sees it before it runs. Choose “Ask” for such work. OpenCode's “Build” asks for very little, unless your rules there say more.
+- **With full access, one sentence in a file can be enough.** An agent that reads a text of a stranger, such as a ticket or a web page, can be talked into a command, and nobody sees it before it runs. The text of a failure that “Ask the agent to fix it” sends is such a text too: a tool shows what others wrote, and its error can repeat it. Choose “Ask” for such work. OpenCode's “Build” asks for very little, unless your rules there say more.
 - **An engine that asks nothing asks nothing here either,** also in a run, and also for a ticket that a stranger wrote. Only the branch of a stranger always works with "accept edits".
 - **An update of an extension** can bring other scripts under the same commands. Flab says so after your press on "Update", with the way back.
 - **A tool does with your press what it wants,** within its file. A button "Refresh" could answer a run. If a message for the agent goes with the answer, Flab shows it first. Flab says what was done, and it is two things in three seconds at most.

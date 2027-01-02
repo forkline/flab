@@ -336,6 +336,8 @@ test('a conversation of the person begins with what they chose last, their setti
   ])
   // Not offered any more, such as since settings switched full access off: the engine’s own.
   expect(first({ begins: { last: settings }, chosen_mode: 'gone' })).toEqual(['ask', 'usual'])
+  // Nobody knows what they chose, so it isn’t full access.
+  expect(first({ begins: { last: all }, choice_lost: true })).toEqual(['ask', undefined])
 })
 
 test('the name of a mode never passes for what Flab says of it', () => {
