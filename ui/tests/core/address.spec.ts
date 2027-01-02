@@ -166,6 +166,7 @@ const looking = [
   'here',
   'query',
   'connections/look',
+  'automations/look',
   'stored/flab/opened',
   'stored/flab/finished',
   'looking',
