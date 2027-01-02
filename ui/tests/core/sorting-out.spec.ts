@@ -233,6 +233,42 @@ test('a press does nothing to a row that something else just moved there', async
   await expect(isOpen(page)).toHaveCount(0)
 })
 
+test('a press does nothing to a row that moved there, however late it is drawn', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  await answered(bench, 'One', 'Two')
+  await bench.serve()
+  await openTalk(page, bench)
+  await expect(titles(page, 'New')).toHaveText(['Two', 'One'])
+  await settled(page)
+  const other = await page.context().newPage()
+  await openTalk(other, bench)
+  await rowOf(other, /^Two/).hover()
+  // A busy computer: longer than a row waits passes between the change and the frame that shows it.
+  await page.evaluate(() => {
+    const rows = () => document.querySelectorAll('[data-id]').length
+    const before = rows()
+    new MutationObserver((_, watch) => {
+      if (rows() === before) return
+      watch.disconnect()
+      const until = performance.now() + 900
+      while (performance.now() < until);
+    }).observe(document.body, { childList: true, subtree: true })
+  })
+  const hit = await pressAsRowsMove(page, 'Two', () =>
+    list(other).getByRole('button', { name: 'Done with “Two”' }).click(),
+  )
+  expect(hit).toEqual(['One', 'One'])
+  await settled(page)
+  await expect(titles(page, 'New')).toHaveText(['One'])
+  await expect(isOpen(page)).toHaveCount(0)
+  // Later, it counts.
+  await rowOf(page, /^One/).click()
+  await expect(isOpen(page)).toHaveCount(1)
+})
+
 test('a press does nothing to a row that slides there because the list got shorter', async ({
   page,
   create,

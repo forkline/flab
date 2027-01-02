@@ -297,8 +297,11 @@ const short = (title: string) => (title.length > 60 ? `${title.slice(0, 59)}…`
  * It counts for nothing, also from the keyboard, which goes to the next one.
  */
 let quiet = 0
-/** An answer or another tab can move a row under the pointer too. Since when each is where it is. */
-const moved = new Map<string, number>()
+/**
+ * An answer or another tab can move a row under the pointer too. Since when each is seen where it is,
+ * which is not before a frame has shown it there, however busy the page is, and not in a hidden tab.
+ */
+const moved = new Map<string, { since: number }>()
 /** While what moves them is what the person just chose, such as unfolding "Done". */
 let isOwn = false
 function byHand(change: () => void) {
@@ -333,10 +336,16 @@ $effect(() => {
   for (const id of moved.keys()) if (!after.has(id)) moved.delete(id)
   // The first ones have been nowhere else.
   if (isOwn || before.size === 0) return
-  for (const [id, top] of after) if (before.get(id) !== top) moved.set(id, performance.now())
+  const move = { since: Number.POSITIVE_INFINITY }
+  for (const [id, top] of after) if (before.get(id) !== top) moved.set(id, move)
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      move.since = performance.now()
+    }),
+  )
 })
 const isTooSoon = (event: MouseEvent, { one }: Listed) => {
-  const since = moved.get(one.ref.id) ?? -settle
+  const since = moved.get(one.ref.id)?.since ?? -settle
   // The keyboard goes with its row.
   return event.timeStamp < quiet || (event.detail > 0 && event.timeStamp < since + settle)
 }
