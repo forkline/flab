@@ -1170,6 +1170,12 @@ export interface ConversationDetails {
   }
   /** The changes that the copy had, as a patch. */
   kept_diff?: Ref<'flab/evidence'>
+  /**
+   * The private copy isn't prepared, and no agent begins in it before a person says how to go on.
+   * `command` is the one that failed, with the end of what it printed, and `commands` what another
+   * try would run.
+   */
+  unprepared?: { command?: string; reason: string; output?: string; commands?: string[] }
   /** Made out of the copy, when somebody asked for it. */
   branches: { id: string; name?: string; commit?: string; failed?: string }[]
   /** Messages that may have arrived. Nobody knows. */
@@ -1423,6 +1429,8 @@ export type Entry = {
         | 'model'
         | 'branch'
         | 'branch_failed'
+        /** A person chose to go on without the commands that prepare the private copy. */
+        | 'unprepared'
         /** Only elsewhere: what it was given to do. */
         | 'task'
       text?: string

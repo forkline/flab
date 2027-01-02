@@ -33,6 +33,7 @@ use crate::git::checkout::{self, Copied};
 use crate::git::trees::{Pace, Taken};
 use crate::harness::{ENGINE_ENDED, by_command};
 use crate::models::{self, Spot};
+use crate::prepare;
 use crate::record::{
     self, Event, Mode, Moment, Recorder, Settled, Stopped, TREE_FORMAT, TreeMoment,
 };
@@ -232,7 +233,11 @@ impl<'a> Runner<'a> {
         self.recorder.release();
         self.read()?;
         let talk = &self.talk;
-        Ok(talk.next_message().is_some() || talk.next_branch().is_some() || talk.has_to_forget())
+        let chosen = talk.unprepared && talk.prepare_choice().is_some();
+        Ok(talk.next_message().is_some()
+            || talk.next_branch().is_some()
+            || talk.has_to_forget()
+            || chosen && talk.closing().is_none())
     }
 
     /// Everything goes through the file, so that memory never says something else.
@@ -326,7 +331,9 @@ impl<'a> Runner<'a> {
                 self.make_branch().await?;
                 continue;
             }
-            if self.talk.next_message().is_none() {
+            // A choice about the copy is acted on also where no message waits.
+            let chosen = self.talk.unprepared && self.talk.prepare_choice().is_some();
+            if !chosen && self.talk.next_message().is_none() {
                 return Ok(());
             }
             let lines = self.talk.lines();
@@ -347,6 +354,9 @@ impl<'a> Runner<'a> {
                 // Another one in its place would look as if nothing had happened.
                 self.hold(&format!("the folder {} is gone", folder.display()), lines)?;
                 self.finish_stops()?;
+                continue;
+            }
+            if !self.prepare(lines).await? || self.talk.next_message().is_none() {
                 continue;
             }
             self.with_engine(lines).await?;
@@ -469,6 +479,106 @@ impl<'a> Runner<'a> {
             }
             Err(error) => Ok(Some(error.to_string())),
         }
+    }
+
+    /// Runs what the product names to prepare the private copy, before the first engine begins in
+    /// it. False if it didn't go through: then the messages wait, and no engine starts before a
+    /// person says how to go on.
+    async fn prepare(&mut self, lines: usize) -> Result<bool> {
+        if !self.talk.unprepared {
+            return Ok(true);
+        }
+        let mut was_asked = false;
+        if let Some((said, skips)) = self.talk.prepare_choice() {
+            let said = said.to_owned();
+            self.record(Event::PrepareAnswered { said })?;
+            if skips {
+                self.record(Event::PrepareDone { skipped: true })?;
+                return Ok(true);
+            }
+            was_asked = true;
+        } else if let Some(failed) = self.talk.prepare_failed() {
+            let reason = failed.reason.clone();
+            return self.unprepared(lines, &reason);
+        }
+        let Some(preparation) = self.talk.preparation().cloned() else {
+            self.record(Event::PrepareDone { skipped: true })?;
+            return Ok(true);
+        };
+        if let Some(reason) = preparation.ask.filter(|_| !was_asked) {
+            self.record(Event::PrepareFailed {
+                command: None,
+                reason: reason.clone(),
+            })?;
+            return self.unprepared(lines, &reason);
+        }
+        let logs = self.dir.join("prepare");
+        make_dir(&logs).map_err(at(&logs))?;
+        let limit = preparation.timeout_seconds;
+        for command in &preparation.commands {
+            // A new name for each one, also after another try.
+            let output = PathBuf::from(format!("prepare/{}.log", self.talk.recorded() + 1));
+            self.record(Event::PrepareStarting {
+                command: command.clone(),
+                output: output.clone(),
+            })?;
+            let (dir, folder) = (self.dir.clone(), self.folder());
+            let path = dir.join(&output);
+            let shutdown = self.shutdown.clone();
+            let stop = async {
+                tokio::select! {
+                    stopped = self.stop_preparing() => stopped.map(Some),
+                    () = shutdown.cancelled() => Ok(None),
+                }
+            };
+            let (ran, stopped) = prepare::run(command, &dir, &folder, &path, limit, stop).await?;
+            self.record(Event::PrepareFinished {
+                command: command.clone(),
+                exit_code: ran.exit_code,
+                stopped: ran.stopped,
+                output,
+                end: ran.end.clone(),
+            })?;
+            let failure = match stopped.transpose()? {
+                // The runner was told to stop. The next one tries again.
+                Some(None) => return Ok(false),
+                Some(Some(_)) => Some(format!("you stopped `{command}`")),
+                None => ran.failure(command, limit),
+            };
+            if let Some(reason) = failure {
+                self.record(Event::PrepareFailed {
+                    command: Some(command.clone()),
+                    reason: reason.clone(),
+                })?;
+                return self.unprepared(lines, &reason);
+            }
+        }
+        self.record(Event::PrepareDone { skipped: false })?;
+        Ok(true)
+    }
+
+    /// Done once the person stops what prepares the copy, or removes what it is part of.
+    async fn stop_preparing(&mut self) -> Result<()> {
+        loop {
+            self.read()?;
+            if self.talk.closing().is_some() {
+                return Ok(());
+            }
+            if self.talk.open_stops().next().is_some() {
+                if self.talk.next_message().is_none() {
+                    return Ok(());
+                }
+                // "Stop and send" leaves what waits, and no turn is there that it could end.
+                self.finish_stops()?;
+            }
+            sleep(POLL).await;
+        }
+    }
+
+    fn unprepared(&mut self, lines: usize, reason: &str) -> Result<bool> {
+        self.hold(&format!("the copy isn't prepared: {reason}"), lines)?;
+        self.finish_stops()?;
+        Ok(false)
     }
 
     /// Keeps the first tree of the private copy that was just made. Says why if the message doesn't
@@ -1480,6 +1590,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dir = dir.path().join("c");
         let about = Conversation {
+            prepare: None,
             id: "c".into(),
             at: jiff::Timestamp::now(),
             by: None,

@@ -450,6 +450,7 @@ impl<'a> Chat<'a> {
         let data = fs::DirBuilder::new().mode(0o700).create(chat.path("data"));
         data.map_err(|error| error.to_string())?;
         let about = Conversation {
+            prepare: None,
             id: "c1".into(),
             at: "2026-12-24T10:00:00Z".parse().expect("it is a time"),
             by: Some(Asker::page(None)),

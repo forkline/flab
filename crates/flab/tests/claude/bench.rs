@@ -83,6 +83,7 @@ impl Chat {
             chat.claude.to_str().unwrap(),
         ];
         let about = Conversation {
+            prepare: None,
             id: "c1".into(),
             at: "2026-12-24T10:00:00Z".parse().unwrap(),
             by: Some(Asker::page(None)),

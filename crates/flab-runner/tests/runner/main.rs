@@ -5,6 +5,7 @@ mod bench;
 mod opencode;
 mod permissions;
 mod place;
+mod prepare;
 #[path = "../program/mod.rs"]
 mod program;
 mod run;

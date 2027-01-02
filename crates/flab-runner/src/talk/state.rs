@@ -22,6 +22,7 @@ use super::started::{Started, Starts};
 use super::tasks::Tasks;
 use super::title::{first_line, of_message, short};
 use super::wide::Wide;
+use crate::Preparation;
 use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
 use crate::asker::{Asker, Who};
 use crate::engine;
@@ -122,6 +123,10 @@ pub struct Report {
     /// The commit in the private copy that has the files that were taken along.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+    /// The private copy isn't prepared, and no engine begins in it before a person says how to go
+    /// on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unprepared: Option<Unprepared>,
     /// The branches that somebody asked for, in order.
     pub branches: Vec<Asks>,
     /// Messages that may have arrived. Nobody knows, and Flab doesn't send them again.
@@ -387,6 +392,21 @@ const CAME: usize = 1_000;
 /// What the main agent does by itself within this time of the last thing is one burst.
 const BURST: SignedDuration = SignedDuration::from_secs(60);
 
+/// Why a private copy waits for a person before it is prepared.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unprepared {
+    /// The command that failed. Missing if none was started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    pub reason: String,
+    /// The end of what that command printed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub output: String,
+    /// What would run on another try.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Talk {
     pub about: Conversation,
@@ -465,6 +485,16 @@ pub struct Talk {
     /// The private copy or the empty folder is there.
     pub has_place: bool,
     base: Option<String>,
+    /// The private copy is there, and what the product names to prepare it hasn't gone through.
+    pub unprepared: bool,
+    /// A runner runs what prepares it.
+    preparing: bool,
+    /// Why it waits for a person.
+    prepare_failed: Option<Unprepared>,
+    /// The end of what the latest command that prepares it printed.
+    prepare_printed: String,
+    /// The choices of a person about it that the runner acted on.
+    prepare_answered: HashSet<String>,
     /// What came of the branches, in the order in which somebody asked for them.
     branches: Vec<std::result::Result<Branch, String>>,
     /// The one that is about to be created.
@@ -686,6 +716,11 @@ impl Talk {
             engines: 0,
             has_place: false,
             base: None,
+            unprepared: false,
+            preparing: false,
+            prepare_failed: None,
+            prepare_printed: String::new(),
+            prepare_answered: HashSet::new(),
             branches: Vec::new(),
             planned: None,
             starts: Starts::default(),
@@ -787,10 +822,37 @@ impl Talk {
             Event::RunnerStarted { .. } => {
                 self.lose_at("the runner went away", Some(at));
                 self.held = None;
+                self.preparing = false;
             }
             Event::WorktreeCreated { base, .. } => {
                 self.has_place = true;
                 self.base = base;
+                self.unprepared = self.about.prepare.is_some();
+            }
+            Event::PrepareStarting { .. } => {
+                self.preparing = true;
+                self.prepare_failed = None;
+                self.prepare_printed.clear();
+            }
+            Event::PrepareFinished { end, .. } => self.prepare_printed = end,
+            Event::PrepareFailed { command, reason } => {
+                self.preparing = false;
+                let output = command.as_ref().map(|_| self.prepare_printed.clone());
+                self.prepare_failed = Some(Unprepared {
+                    command,
+                    reason,
+                    output: output.unwrap_or_default(),
+                    commands: Vec::new(),
+                });
+            }
+            Event::PrepareAnswered { said } => {
+                self.prepare_answered.insert(said);
+                self.prepare_failed = None;
+            }
+            Event::PrepareDone { .. } => {
+                self.preparing = false;
+                self.unprepared = false;
+                self.prepare_failed = None;
             }
             Event::BranchCreating(branch) => self.planned = Some(branch),
             Event::BranchCreated(branch) => {
@@ -1538,6 +1600,33 @@ impl Talk {
         self.waiting().next().filter(|_| open)
     }
 
+    /// What runs to prepare the private copy: what a person chose last, or else what it began with.
+    pub fn preparation(&self) -> Option<&Preparation> {
+        let mut chosen = self.said().filter_map(|said| match &said.what {
+            What::Prepare { run } => run.as_ref(),
+            _ => None,
+        });
+        chosen.next_back().or(self.about.prepare.as_ref())
+    }
+
+    /// A choice of a person that the runner didn't act on yet: its id, and whether it is to go on
+    /// without the commands.
+    pub fn prepare_choice(&self) -> Option<(&str, bool)> {
+        self.said().find_map(|said| match &said.what {
+            What::Prepare { run } if !self.prepare_answered.contains(&said.id) => {
+                Some((said.id.as_str(), run.is_none()))
+            }
+            _ => None,
+        })
+    }
+
+    /// Why the copy waits for a person before it is prepared.
+    pub fn prepare_failed(&self) -> Option<&Unprepared> {
+        let failed = self.prepare_failed.as_ref();
+        let waits = self.unprepared && self.closing().is_none();
+        failed.filter(|_| waits && self.prepare_choice().is_none())
+    }
+
     /// What somebody asked to remove.
     pub fn closing(&self) -> Option<Closing> {
         let asked = self.said().filter_map(|said| match said.what {
@@ -1624,7 +1713,7 @@ impl Talk {
     pub fn state(&self, alive: bool) -> State {
         if alive && self.open().next().is_some() {
             State::Asking
-        } else if alive && (self.is_busy() || self.next_message().is_some()) {
+        } else if alive && (self.is_busy() || self.preparing || self.next_message().is_some()) {
             State::Working
         } else if self.interrupted.is_some() {
             State::Interrupted
@@ -1649,6 +1738,13 @@ impl Talk {
             }
         }
         match what {
+            What::Prepare { .. } => {
+                if self.prepare_failed().is_none() {
+                    refuse("nothing waits to be prepared")
+                } else {
+                    Ok(())
+                }
+            }
             What::Message {
                 text,
                 along,
@@ -2104,6 +2200,13 @@ impl Talk {
             allowed: allowed.collect(),
             place: self.about.place.clone(),
             base: self.base.clone(),
+            unprepared: self.prepare_failed().map(|failed| {
+                let commands = self.preparation().map(|one| one.commands.clone());
+                Unprepared {
+                    commands: commands.unwrap_or_default(),
+                    ..failed.clone()
+                }
+            }),
             branches: branches.collect(),
             unsure: unsure.map(|turn| turn.message.clone()).collect(),
             agents,

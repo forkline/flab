@@ -26,6 +26,8 @@ use crate::{Error, Result, at};
 
 /// The end of an output with at most so many bytes is in the entry. All of it is evidence.
 const OUTPUT: usize = 8 * 1024;
+/// As much of the output of a command that prepares a copy can be read.
+const WHOLE: u64 = 4_000_000;
 /// A title is a command or a path, and is shown in full unless it is longer than this.
 const TITLE: usize = 4 * 1024;
 /// Nobody reads more in one piece. The record has the rest.
@@ -63,6 +65,18 @@ pub struct Entries {
     asked: Vec<(String, u64)>,
     below: Vec<Below>,
     model: Option<String>,
+    /// The step of what prepares the private copy, while it goes on.
+    #[serde(default)]
+    preparing: Option<Preparing>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Preparing {
+    n: u64,
+    at: Timestamp,
+    commands: Vec<String>,
+    /// The end of what they printed, each under its command.
+    output: String,
 }
 
 /// A text that can still grow.
@@ -177,6 +191,20 @@ impl Entries {
     ) -> Result<()> {
         match event {
             Event::SessionOpened { session } => self.agents.open(&session),
+            Event::PrepareStarting { command, .. } => self.preparing(at, command, out),
+            Event::PrepareFinished {
+                command,
+                exit_code,
+                end,
+                ..
+            } => self.prepared(line, &command, exit_code, &end, out),
+            Event::PrepareFailed { .. } => self.prepare_ended(at, "failed", out),
+            Event::PrepareDone { skipped } => {
+                self.prepare_ended(at, "completed", out);
+                if skipped {
+                    self.note(at, "unprepared", json!({}), out);
+                }
+            }
             Event::MessageSending { message, turn } => {
                 let said = said(&message)?;
                 self.silence(MAIN);
@@ -326,7 +354,12 @@ impl Entries {
                 }
                 self.show_agents(at, out);
             }
-            Event::RunnerStarted { .. } | Event::EngineExited { .. } => self.lose(at, out),
+            Event::RunnerStarted { .. } => {
+                // The runner that ran them went away.
+                self.prepare_ended(at, "unknown", out);
+                self.lose(at, out);
+            }
+            Event::EngineExited { .. } => self.lose(at, out),
             Event::TurnInterrupted { reason, turn, .. } => {
                 self.lose(at, out);
                 let about = json!({"text": reason, "turn": turn});
@@ -361,6 +394,70 @@ impl Entries {
             _ => {}
         }
         Ok(())
+    }
+
+    /// All that prepares the copy is one step.
+    fn preparing(&mut self, at: Timestamp, command: String, out: &mut Vec<Step>) {
+        if self.preparing.is_none() {
+            let entry = json!({
+                "type": "tool", "title": "Prepare the copy", "kind": "execute",
+                "state": "in_progress",
+            });
+            let n = self.begin(at, MAIN, fields(entry), out);
+            self.preparing = Some(Preparing {
+                n,
+                at,
+                commands: Vec::new(),
+                output: String::new(),
+            });
+        }
+        let step = self.preparing.as_mut().expect("it is there");
+        step.commands.push(command);
+        let all = cut(&step.commands.join("\n"), TITLE);
+        let n = step.n;
+        let fields = fields(json!({"command": all}));
+        out.push(Step::Change { n, fields });
+    }
+
+    fn prepared(
+        &mut self,
+        line: u64,
+        command: &str,
+        exit_code: Option<i32>,
+        end: &str,
+        out: &mut Vec<Step>,
+    ) {
+        let evidence = self.evidence(line, "output.txt");
+        let Some(step) = &mut self.preparing else {
+            return;
+        };
+        step.output.push_str("$ ");
+        step.output.push_str(command);
+        step.output.push('\n');
+        step.output.push_str(end);
+        if !step.output.ends_with('\n') {
+            step.output.push('\n');
+        }
+        let start = step.output.len().saturating_sub(OUTPUT);
+        let start = (start..=step.output.len()).find(|at| step.output.is_char_boundary(*at));
+        step.output.drain(..start.unwrap_or_default());
+        let mut entry = fields(json!({"output": step.output}));
+        if let Some(code) = exit_code.filter(|code| *code != 0) {
+            entry.insert("exit".into(), code.into());
+        }
+        // The record has only the end of it, and its file all.
+        if end.len() >= OUTPUT {
+            entry.insert("all_output".into(), evidence);
+        }
+        let n = step.n;
+        out.push(Step::Change { n, fields: entry });
+    }
+
+    fn prepare_ended(&mut self, at: Timestamp, state: &str, out: &mut Vec<Step>) {
+        if let Some(step) = self.preparing.take() {
+            let fields = fields(json!({"state": state, "seconds": seconds(step.at, at)}));
+            out.push(Step::Change { n: step.n, fields });
+        }
     }
 
     /// Begins an entry, and returns its number.
@@ -852,6 +949,20 @@ pub fn evidence(dir: &Path, place: &str, name: &str) -> Result<Long> {
         .and_then(|line| record::parse(&line).next())
         .ok_or_else(missing)?;
     let part = match event {
+        Event::PrepareFinished { output, .. } if name == "output.txt" => {
+            // A name that Flab made, in the folder of the conversation.
+            let path = dir.join(output);
+            let file = std::fs::symlink_metadata(&path);
+            if !file.is_ok_and(|about| about.is_file()) {
+                return Err(missing());
+            }
+            let mut all = Vec::new();
+            let file = File::open(&path).map_err(at(&path))?;
+            file.take(WHOLE).read_to_end(&mut all).map_err(at(&path))?;
+            let text = String::from_utf8_lossy(&all).into_owned();
+            let name = "output".to_owned();
+            return Ok(Long::Text { name, text });
+        }
         Event::EngineNotified { mut params, .. } => params["update"].take(),
         Event::PermissionWaiting { mut request, .. } => request["toolCall"].take(),
         _ => return Err(missing()),

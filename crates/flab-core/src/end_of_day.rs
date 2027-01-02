@@ -719,6 +719,7 @@ impl Core {
                 // Those that the person saw and that are still there, and no others.
                 let included = now.included.into_iter().map(|one| one.path);
                 NewPlace::Copy {
+                    unprepared: false,
                     repository,
                     commit: None,
                     taken: Vec::new(),

@@ -60,7 +60,9 @@ pub use note::{
 };
 pub use plan::{Does, Plan, PlanRoute, PlanStage, read_plan};
 pub use problem::{Problem, closest};
-pub use product::{Automation, Check, Declared, FactoryVersion, Overlap, Product, Trigger};
+pub use product::{
+    Automation, Check, Declared, FactoryVersion, Overlap, Prepare, Product, Trigger,
+};
 pub use query::{
     BlockChoice, Choices, Column, FieldChoice, Group, Holds, KindChoice, MOST_ROWS, Measure, Note,
     NotePart, Only, Options, Panel, Query, RUN_STATES, Rule, Show, Since, SinceSaid, Step, choices,

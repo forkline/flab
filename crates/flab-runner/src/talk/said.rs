@@ -21,6 +21,9 @@ pub(super) const SAID: &str = "said.jsonl";
 /// What doesn't change about a conversation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Conversation {
+    /// What prepares its private copy before the first turn, as a person allowed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepare: Option<crate::Preparation>,
     pub id: String,
     pub at: Timestamp,
     #[serde(
@@ -184,6 +187,11 @@ pub enum What {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pictures: Vec<Picture>,
     },
+    /// How to go on with a private copy that isn't prepared: run these commands, or none.
+    Prepare {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<crate::Preparation>,
+    },
     /// A message that waits isn't sent.
     TakeBack {
         message: String,
@@ -271,6 +279,7 @@ impl What {
             Self::Message { .. } => 'm',
             Self::Stop { .. } => 's',
             Self::Branch { .. } => 'b',
+            Self::Prepare { .. } => 'p',
             Self::RemoveCopy {} | Self::Delete {} => 'd',
             Self::Answer { .. } | Self::Form { .. } => 'a',
             Self::TakeBack { .. }
@@ -285,7 +294,7 @@ impl What {
     pub(super) fn tries_again(&self) -> bool {
         matches!(
             self,
-            Self::Message { .. } | Self::Model { .. } | Self::Mode { .. }
+            Self::Message { .. } | Self::Model { .. } | Self::Mode { .. } | Self::Prepare { .. }
         )
     }
 }

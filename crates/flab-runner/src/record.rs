@@ -130,6 +130,39 @@ pub enum Event {
         included: Vec<String>,
     },
 
+    /// A command that prepares the private copy. The product names it, and a person allowed it.
+    #[serde(rename = "prepare.starting")]
+    PrepareStarting { command: String, output: PathBuf },
+    #[serde(rename = "prepare.finished")]
+    PrepareFinished {
+        command: String,
+        /// Missing if a signal ended it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit_code: Option<i32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stopped: Option<Stopped>,
+        output: PathBuf,
+        /// The end of what it printed.
+        end: String,
+    },
+    /// The copy isn't prepared, and no engine begins in it before somebody says how to go on.
+    #[serde(rename = "prepare.failed")]
+    PrepareFailed {
+        /// Missing if none was started.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        command: Option<String>,
+        reason: String,
+    },
+    /// Only in a conversation: the runner acts on this line of what a person said.
+    #[serde(rename = "prepare.answered")]
+    PrepareAnswered { said: String },
+    /// All commands went well, or a person chose to go on without them.
+    #[serde(rename = "prepare.done")]
+    PrepareDone {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        skipped: bool,
+    },
+
     /// Only in a conversation: what its folder held, as a tree in its `trees.git`.
     #[serde(rename = "tree.kept")]
     TreeKept {
@@ -771,7 +804,9 @@ impl History {
                     ..Self::default()
                 }
             }
-            Event::WorktreeCreated { .. } => self.has_worktree = true,
+            // A copy that isn't prepared is made again.
+            Event::WorktreeCreated { .. } | Event::PrepareDone { .. } => self.has_worktree = true,
+            Event::PrepareStarting { .. } => self.has_worktree = false,
             Event::SessionOpened { session } => {
                 self.agents.open(&session);
                 self.session = Some(session);

@@ -42,7 +42,28 @@ export interface Where {
   starts?: RepositoryStarts[]
   /** How the latest new session of each engine began here, by the name of the engine. */
   begins?: Record<string, { copy?: Begins; folder?: Begins }>
+  /** Those that a private copy can start from. A `remote` one is only there, as last fetched. */
+  branches?: { name: string; commit: string; remote?: boolean }[]
+  /** What the product names to prepare a private copy. */
+  prepare?: Preparing
 }
+
+/** Commands that run in a new private copy, once a person has allowed them as they are. */
+export interface Preparing {
+  /** The repository of the product that this is about. */
+  repository: string
+  commands: string[]
+  /** How long each may take. */
+  timeout_seconds: number
+  /** Stands for all of this. Allowing names it. */
+  content: string
+  allowed: boolean
+  /** What was allowed there before, if it was something else. */
+  before?: { commands: string[]; timeout_seconds: number }
+}
+
+/** What became of the choice how to go on with a copy that isn't prepared. */
+export type Chosen = { result: 'goes' } | { result: 'asks'; prepare: Preparing }
 
 export interface RepositoryStarts {
   /** As the `kind` of an engine. */
@@ -82,6 +103,8 @@ export type NewPlace =
       taken: string[]
       included: string[]
       seen: string
+      /** Without the commands that the product names to prepare it. */
+      unprepared?: boolean
     }
   | { type: 'folder'; repository: string; seen: string }
   /** Your Flab repository itself. Which folder that is, only Flab says. */
@@ -411,7 +434,13 @@ export interface Talks {
   engines(): Promise<Engines>
   /** Nothing for an engine that Flab can't ask. */
   engine(name: string): Promise<EngineCheck | null>
-  where(product: string, repository?: string): Promise<Where>
+  where(product: string, repository?: string, from?: string): Promise<Where>
+  /** Allows what prepares a private copy, as the person saw it. */
+  allowPreparing(product: string, repository: string, content: string): Promise<Outcome<Preparing>>
+  /** Takes that back. */
+  withdrawPreparing(product: string, repository: string): Promise<Outcome<unknown>>
+  /** Runs the commands on a copy that isn't prepared, or goes on without them. */
+  prepare(id: string, without: boolean): Promise<Outcome<Chosen>>
   /** The same for your Flab repository, for a conversation without a product. */
   flabPlace(): Promise<Where>
   begin(talk: NewTalk): Promise<Talked>
@@ -507,10 +536,19 @@ export function talksOf({ get, post, give, picture, pathOf }: Core): Talks {
   return {
     engines: () => get('engines') as ReturnType<Talks['engines']>,
     engine: (name) => get(pathOf('engines', name)) as ReturnType<Talks['engine']>,
-    where(product, repository) {
-      const query = repository ? `?${new URLSearchParams({ repository })}` : ''
-      return get(pathOf('products', product, 'place') + query) as Promise<Where>
+    where(product, repository, from) {
+      const asked = new URLSearchParams({
+        ...(repository && { repository }),
+        ...(from && { from }),
+      }).toString()
+      const path = pathOf('products', product, 'place')
+      return get(asked ? `${path}?${asked}` : path) as Promise<Where>
     },
+    allowPreparing: (product, repository, content) =>
+      outcome(pathOf('products', product, 'prepare', 'allow'), { repository, content }),
+    withdrawPreparing: (product, repository) =>
+      outcome(pathOf('products', product, 'prepare', 'withdraw'), { repository }),
+    prepare: (id, without) => outcome(of(id, 'prepare'), { without }),
     flabPlace: () => get('flab-place') as Promise<Where>,
     async along(things) {
       try {
@@ -693,4 +731,7 @@ export const noTalks: Talks = {
   keepDraft: () => Promise.reject(new Error(reason)),
   takeBackDraft: () => Promise.reject(new Error(reason)),
   press: async () => ({ result: 'refused', reason }),
+  allowPreparing: async () => ({ result: 'refused', reason }),
+  withdrawPreparing: async () => ({ result: 'refused', reason }),
+  prepare: async () => ({ result: 'refused', reason }),
 }

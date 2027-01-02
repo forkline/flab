@@ -822,6 +822,7 @@ mod tests {
         // With the folder in which it works, inside its own.
         let conversation = |id: &str, works_in: talk::Place| {
             let about = talk::Conversation {
+                prepare: None,
                 id: id.to_owned(),
                 at: Timestamp::now(),
                 by: Some(Asker::page(None)),
