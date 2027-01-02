@@ -86,6 +86,13 @@ const scenes: Record<string, { talk: typeof talk; show(page: Page): Promise<void
       await page.waitForTimeout(1_500)
     },
   },
+  keep: {
+    talk,
+    async show(page) {
+      await strip(page).getByRole('button', { name: 'Keep…' }).click()
+      await expect(page.getByRole('dialog').locator('.row').first()).toBeVisible()
+    },
+  },
   large: {
     talk: [[large(10_000), { say: 'The rates are in ten files now.' }]],
     show: open,
