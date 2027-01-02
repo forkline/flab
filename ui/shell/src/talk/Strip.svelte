@@ -1957,7 +1957,7 @@ $effect(() => {
           {/key}
         {/if}
         {#if inCopy}
-          <div class="one">
+          <div class={['one', !inCopy.problem && !inCopy.blocked && 'calm']}>
             <p>
               {#if inCopy.problem}
                 <b>Flab can’t count what changed</b> in the private copy: {visibly(inCopy.problem)}
@@ -1973,7 +1973,6 @@ $effect(() => {
             </p>
             {#if inCopy.isNow}
               <button
-                class="main"
                 aria-disabled={!asks.ready}
                 onclick={(event) => {
                   if (!asks.allows(event)) return
@@ -2740,6 +2739,17 @@ $effect(() => {
     color: var(--flab-text-quiet);
     font-size: 13px;
     font-weight: 500;
+  }
+
+  /* What the copy holds. The button in the bar above the conversation leads, and says the same. */
+  .calm {
+    color: var(--flab-text-quiet);
+    font-size: 13px;
+
+    :global(:is(b, .inline)) {
+      color: inherit;
+      font-weight: 500;
+    }
   }
 
   .point:hover {
