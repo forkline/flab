@@ -933,6 +933,7 @@ function togglePins() {
       {conversation}
       selected={picked}
       asksBelowTool={idsAsked}
+      isAlone={settings?.list === 'beside'}
       {making}
       onChoose={onTalk}
       {onChange}

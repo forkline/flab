@@ -60,7 +60,7 @@ test('“Make a factory with an agent” puts words into the field and sends not
   await expect(field(page)).toHaveValue(
     /^This folder is my Flab repository\. Help me make a factory/,
   )
-  await expect(about(page)).toHaveText('About: Your Flab repository')
+  await expect(about(page)).toHaveText('About: your Flab repository')
   await expect(strip(page)).toContainText('From Flab')
   expect(await conversations(bench)).toEqual([])
 
@@ -106,7 +106,7 @@ test('“Ask an agent” leaves your words and where they would work', async ({ 
   await expect(about(page)).toHaveText('About: shop')
   await field(page).fill('')
   await command(page, 'Make a factory with an agent')
-  await expect(about(page)).toHaveText('About: Your Flab repository')
+  await expect(about(page)).toHaveText('About: your Flab repository')
   await expect(field(page)).toHaveValue(/Help me make a factory/)
 })
 
@@ -131,7 +131,7 @@ test.describe('on a phone', () => {
     await bench.open(page)
     await command(page, 'Set up a product’s checks with an agent')
     await expect(field(page)).toHaveValue(/Help me set up the checks/)
-    await expect(about(page)).toHaveText('About: Your Flab repository')
+    await expect(about(page)).toHaveText('About: your Flab repository')
     expect(await sticksOut(page)).toEqual(fits)
     expect(await lowControls(page)).toEqual([])
     await expect(field(page)).toBeInViewport()

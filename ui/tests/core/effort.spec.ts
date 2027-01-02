@@ -3,7 +3,18 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './base.ts'
 import { Bench, type Turns } from './bench.ts'
 import { withModels } from './setup-states.ts'
-import { choice, chooseEngine, menu, modeButton, openChoice, openTalk, status, strip, talk, write } from './talking.ts'
+import {
+  choice,
+  chooseEngine,
+  menu,
+  modeButton,
+  openChoice,
+  openTalk,
+  status,
+  strip,
+  talk,
+  write,
+} from './talking.ts'
 
 const levels = {
   'openai/middle': ['low', 'medium', 'high', 'xhigh'],

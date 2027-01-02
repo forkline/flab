@@ -38,6 +38,7 @@ import Made from './Made.svelte'
 import ModeChoice from './ModeChoice.svelte'
 import type { Making } from './making.ts'
 import { ownModeOf, sendsIn, shownOf } from './mode.ts'
+import NewAbout from './NewAbout.svelte'
 import NewTalk from './NewTalk.svelte'
 import NewWhere from './NewWhere.svelte'
 import NextStep from './NextStep.svelte'
@@ -93,6 +94,8 @@ interface Props {
   selected: readonly Ref[]
   /** Flab asks something below the tool, outside this part. */
   asksBelowTool?: boolean
+  /** Its tool shows nothing without a conversation, because the list of them is beside it. */
+  isAlone?: boolean
   /** It is on the page that makes a tool, which shows beside it what was made. */
   making?: Making | undefined
   /** Shows another one, or the form for a new one. */
@@ -112,6 +115,7 @@ let {
   conversation,
   selected,
   asksBelowTool = false,
+  isAlone = false,
   making,
   onChoose,
   onChange,
@@ -621,6 +625,8 @@ const pictures = createFieldPictures({
   isBusy: () => isBusy,
   send: () => go(),
 })
+/** An empty field sends nothing. */
+const canSend = $derived(hasWords || pictures.list.length > 0)
 /** The name after a `/` that the engine didn't list. A path has more than one `/`. */
 const unknown = $derived.by(() => {
   const name = /^\/([^\s/]+)(\s|$)/.exec(text)?.[1]
@@ -1072,7 +1078,7 @@ function send(event: Event, waits = false) {
   // The one that nobody answered comes first.
   if (phase === 'unknown' && outgoing && isStill(outgoing) && !changedSince(outgoing))
     return void deliver()
-  if (!hasWords && pictures.list.length === 0) return focusField()
+  if (!canSend) return focusField()
   letsWait = waits
   // The line about the field says why.
   if (!isKnown || pictures.keeps()) return
@@ -1231,6 +1237,17 @@ async function hadArrived(mine: Outgoing, there: string) {
   lookAgain()
 }
 
+/** From the middle to its place below the conversation, so that the eye can follow it. */
+function comeDown(from: number) {
+  if (!box || !below || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const way = from - box.getBoundingClientRect().top
+  if (Math.abs(way) < 2) return
+  below.animate([{ translate: `0 ${way}px` }, { translate: '0 0' }], {
+    duration: 150,
+    easing: 'ease-out',
+  })
+}
+
 async function deliver() {
   const mine = outgoing
   if (!mine) return
@@ -1264,6 +1281,7 @@ async function deliver() {
     // Unless the person went somewhere else meanwhile.
     const goes = !conversation
     const hadKeyboard = goes && root?.contains(document.activeElement)
+    const wasAt = box?.getBoundingClientRect().top
     if (goes) onChoose(made, true)
     if (conversation?.id === made.id) {
       written = result.conversation
@@ -1274,6 +1292,7 @@ async function deliver() {
     if (said) report(made.id, said)
     await tick()
     if (hadKeyboard) focusField()
+    if (goes && wasAt !== undefined) comeDown(wasAt)
     return
   }
   if (mine.begins && result.result === 'refused' && result.conversation)
@@ -1679,7 +1698,7 @@ $effect(() => {
   class={[
     'strip',
     !conversation && !making && 'new',
-    !conversation && isFirst && 'first',
+    !conversation && !making && (isAlone || isFirst) && 'middle',
     open.length > 0 && 'asking',
     isBrief && 'brief',
   ]}
@@ -1770,12 +1789,22 @@ $effect(() => {
       {:else if !conversation && making}
         <!-- What there is to say before it is in the place of the messages. -->
       {:else if !conversation}
+        <NewAbout
+          id="{id}-new"
+          {wish}
+          {products}
+          {product}
+          closeOn={draftId}
+          refuses={guard.refuses}
+          onProduct={(name) => {
+            wish.chosen = name
+            lookSaid = ''
+          }}
+          onLook={look}
+        />
         <NewTalk
           {wish}
           {product}
-          {isFirst}
-          isWritten={text !== ''}
-          onLook={look}
           onSetUp={services.openSetup}
           looked={looking && !product && services.productsRead
             ? 'Choose below which product, and Flab goes on.'
@@ -2022,7 +2051,6 @@ $effect(() => {
         class={[
           'field',
           isCompact && 'compact',
-          pictures.list.length > 0 && 'full',
           pictures.isOver && 'over',
         ]}
         data-field
@@ -2178,10 +2206,10 @@ $effect(() => {
             </button>
           {/if}
           <button
-            class={['round send', instead && text.trim() && 'says']}
+            class={['round send', canSend && 'can', instead && text.trim() && 'says']}
             aria-label={instead && text.trim() ? undefined : 'Send'}
             title={instead && text.trim() ? undefined : addsIt ? 'Add to this turn (Enter)' : 'Send (Enter)'}
-            aria-disabled={phase === 'sending' || adding || isAnswering || !sends.ready || (!hasWords && pictures.list.length === 0) || pictures.waits || !isKnown}
+            aria-disabled={phase === 'sending' || adding || isAnswering || !sends.ready || !canSend || pictures.waits || !isKnown}
             aria-describedby={cards.length + pictures.list.length > 0 ? `${id}-along-count` : undefined}
             onclick={send}
           >
@@ -2228,21 +2256,24 @@ $effect(() => {
         <NewWhere
           id="{id}-new"
           {wish}
-          {products}
           {product}
           closeOn={draftId}
           refuses={guard.refuses}
-          onProduct={(name) => {
-            wish.chosen = name
-            lookSaid = ''
-          }}
-          onLook={look}
         />
+        <!-- It is below the field, so that nothing moves once somebody writes. -->
+        {#if isFirst && text === '' && !services.workOn}
+          <section class="offer" aria-label="To begin with">
+            <p>An agent works on it, in a copy of your files.</p>
+            <button type="button" onclick={look}>
+              {product && !inFlab ? `Look at ${visibly(product)} with me` : 'Look at a repository with me'}
+            </button>
+          </section>
+        {/if}
       {:else if whereIs}
         <div class="where">
           <Icon path={isOwn ? 'M3 6h6l2 3h10v10H3z' : 'M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z'} size={14} />
           <span title={whereIs}><span class="words">Where it works: </span>{whereIs}</span>
-          {#if addsIt && (hasWords || pictures.list.length > 0)}
+          {#if addsIt && canSend}
             <button
               class="later"
               title="Send it when this turn is over (Ctrl+Enter)"
@@ -2382,21 +2413,39 @@ $effect(() => {
     max-height: max(78%, min(90%, 480px));
   }
 
-  /* Nothing was ever said, so there is nothing above it. */
-  .first {
+  /* Nothing is above a new one, so its field is in the middle until the first message. */
+  .middle {
     flex: 1000 1 auto;
+    gap: 10px;
     max-height: none;
     border: 0;
   }
 
-  .first .above {
+  /* What is said there grows upwards, and the field stays. */
+  .middle .above {
     display: flex;
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     flex-direction: column;
+    min-height: 42%;
   }
 
-  .first .content {
-    flex: 1;
+  .middle .content {
+    margin-top: auto;
+  }
+
+  @media (height < 560px) {
+    .middle .above {
+      min-height: 0;
+    }
+  }
+
+  .offer {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    padding-top: 22px;
+    color: var(--flab-text-quiet);
+    text-align: center;
   }
 
   .top {
@@ -2707,7 +2756,13 @@ $effect(() => {
     border-radius: min(50%, calc(var(--flab-shape-button) + 1px));
   }
 
+  /* It leads as soon as there is something to send: words, a comment or a picture. */
   .send {
+    background: var(--flab-quiet);
+    color: var(--flab-text-quiet);
+  }
+
+  .send.can {
     background: var(--flab-accent-fill);
     color: var(--flab-accent-text);
   }
@@ -2721,12 +2776,6 @@ $effect(() => {
     font-size: 13px;
   }
 
-  /* One thing leads. While Flab asks or offers something, that is it, and not an empty field. */
-  .strip:has(:global(.content .main)) .field:not(.full):has(textarea:placeholder-shown) .send {
-    background: var(--flab-quiet);
-    color: var(--flab-text-quiet);
-  }
-
   .stop i {
     width: 11px;
     height: 11px;
@@ -2734,7 +2783,7 @@ $effect(() => {
     background: currentColor;
   }
 
-  .send[aria-disabled='true']:not(.field:not(.full):has(textarea:placeholder-shown) .send),
+  .send.can[aria-disabled='true'],
   .stop[aria-disabled='true'],
   :is(.waiting, .content) [aria-disabled='true'] {
     opacity: 0.6;
@@ -2882,7 +2931,7 @@ $effect(() => {
   /* A question counts most, and there is little room. So the field is one line until somebody goes
      there, and what stops the engine stays beside it. */
   @media (width < 760px), (height < 560px) {
-    .strip:not(.first) {
+    .strip:not(.middle) {
       gap: 6px;
     }
 

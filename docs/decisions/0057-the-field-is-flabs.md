@@ -59,6 +59,17 @@ Without a conversation, the same strip starts one.
 
 **A known limit:** a filter of yours runs on every file that it is for, also an unchanged one, each time. Git LFS would copy all of its files for each count, into the folder that goes with it.
 
+### A new one begins in the middle
+
+Decided on 2 January 2027. Until then a new conversation was an empty page with a field at its lower edge, and the one thing to do there was the last that the eye found.
+
+- **The heading asks what is to be done, and the field is right below it,** in the middle: "What should be done in shop?" The product in it is the button that chooses another. Without one, the heading is only the question.
+- **With the first message the field goes down** to its place below the conversation, within 150 ms. Who wants less motion sees none of it.
+- **What Flab has to say before it begins stands between the two,** such as that nobody is signed in. It grows upwards, so the field stays where it is. What is there only for the first conversation ever, "An agent works on it, in a copy of your files", is below the field, and goes once you write.
+- **That is so where the list of them is beside the conversation.** Where there is none, the conversation tool has the last ones in its own page, so the field stays below that.
+
+**"Send" leads as soon as there is something to send,** and has the colour of the accent only then: words, a comment or a picture. Beside an empty field it is grey. Until then it was the other way round for a comment alone.
+
 ### The engine and the model are in the field
 
 **Beside "Send" the field says where a message goes,** such as “Claude Code · Sonnet”, and a press opens the list to choose from. A new conversation and one that is there have it at the same place. In a wide panel the choice and "Send" stand [after what is written](0018-layouts-and-themes.md#where-a-button-stands), and else below it.
@@ -130,7 +141,7 @@ The page can change in the moment in which you press something: an answer from a
 - Holding `Enter` sends once.
 - **The wait begins with what was seen to change, not at the next press.** Where a part can move after its buttons are there, such as when the tool's frame arrives above the field, a dialog grows or you scroll to it, its wait starts again as soon as it moved. A button that looks ready counts. It doesn't start again for what changes nothing about it, such as the same conversation named once more, the notes read again, or a tool that Flab has built after a question took the place of its card.
 
-**A message is never sent with a choice that you couldn't see.** Below the field of a new conversation stand the product and the place, and in it the engine and its model, with what Flab chose from them by itself. Until all are there (that there is no product, because there is no Flab repository, is an answer too), "Send" and `Enter` do nothing and the text stays. The line below the field says that Flab is loading, or why it can't. The same holds for "Start the run" until Flab knows what the repository starts by itself. A press isn't kept and carried out later: what arrives with the choices, such as that list, is what you have to see first, and pressing again costs less than knowing when Flab would send by itself. In a conversation that is there, "Send" waits until Flab has read which engine and model it has, and while another model is on its way to it.
+**A message is never sent with a choice that you couldn't see.** Above the field of a new conversation stands the product, below it the place, and in it the engine and its model, with what Flab chose from them by itself. Until all are there (that there is no product, because there is no Flab repository, is an answer too), "Send" and `Enter` do nothing and the text stays. The line below the field says that Flab is loading, or why it can't. The same holds for "Start the run" until Flab knows what the repository starts by itself. A press isn't kept and carried out later: what arrives with the choices, such as that list, is what you have to see first, and pressing again costs less than knowing when Flab would send by itself. In a conversation that is there, "Send" waits until Flab has read which engine and model it has, and while another model is on its way to it.
 
 The same rule holds for the other places that start an engine. "Ask an agent" in Tools has the same field, and begins with the engine and the model of `tool_maker`. "Start the run" of "Next step" waits until the products, the factory and what the repository starts by itself are there. A button that becomes available by itself, such as "Start the run", then waits for a moment as "Send" does ([below](#no-button-counts-right-after-it-appeared)).
 

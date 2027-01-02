@@ -9,13 +9,7 @@ import type { Wish } from './wish.svelte.ts'
 interface Props {
   wish: Wish
   product: string
-  /** Nothing was ever said to an engine here. */
-  isFirst: boolean
-  /** Something is written already. */
-  isWritten: boolean
-  /** “Look at this repository with me” was pressed. */
-  onLook(): void
-  /** What Flab has to say about that, if it couldn’t do it. */
+  /** What Flab has to say about “Look at this repository with me”, if it couldn’t do it. */
   looked: string
   /** To where Flab is set up, if it has such a page. */
   onSetUp: (() => void) | undefined
@@ -27,9 +21,6 @@ interface Props {
 const {
   wish,
   product,
-  isFirst,
-  isWritten,
-  onLook,
   looked,
   onSetUp,
   workOn,
@@ -48,15 +39,6 @@ const preparing = $derived(wish.preparing(product))
 const id = $props.id()
 </script>
 
-{#if isFirst && !isWritten && !workOn}
-  <section class="hello" aria-labelledby="hello">
-    <h3 id="hello">What should be done?</h3>
-    <p>An agent works on it, in a copy of your files.</p>
-    <button type="button" onclick={onLook}>
-      {product ? `Look at ${visibly(product)} with me` : 'Look at a repository with me'}
-    </button>
-  </section>
-{/if}
 {#if looked}<p class="one" role="status"><span>{looked}</span></p>{/if}
 {#if workOn}
   <div class="one">
@@ -125,29 +107,6 @@ const id = $props.id()
 {/if}
 
 <style>
-  .hello {
-    display: grid;
-    flex: 1;
-    place-content: center;
-    justify-items: center;
-    gap: 6px;
-    padding: 30px 10px;
-    color: var(--flab-text-quiet);
-    text-align: center;
-  }
-
-  h3 {
-    margin: 0;
-    color: var(--flab-text);
-    font: inherit;
-    font-size: 17px;
-    font-weight: 600;
-  }
-
-  .hello button {
-    margin-top: 10px;
-  }
-
   code {
     font: var(--flab-type-size-code) var(--flab-type-code);
   }

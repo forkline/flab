@@ -199,7 +199,7 @@ test('empty places say what belongs there, and one button fills them', async ({ 
   await expect(tool(page, 'Needs you').getByRole('button')).toHaveCount(0)
 
   await command(page, 'Go to Work')
-  await expect(strip(page).getByRole('heading', { name: 'What should be done?' })).toBeVisible()
+  await expect(strip(page).getByRole('heading', { name: 'What should be done in shop?' })).toBeVisible()
   await expect(strip(page).getByRole('button', { name: look })).toBeVisible()
   await command(page, 'Open Work items')
   await expect(items(page).getByText('No work items yet.')).toBeVisible()
@@ -355,7 +355,7 @@ test('before the first conversation, all of the offer is seen on a phone', async
   await page.setViewportSize({ width: 390, height: 800 })
   await openTalk(page, bench)
   for (const part of [
-    strip(page).getByRole('heading', { name: 'What should be done?' }),
+    strip(page).getByRole('heading', { name: 'What should be done in shop?' }),
     strip(page).getByText('An agent works on it, in a copy of your files.'),
     press(page, look),
     field(page),
@@ -363,16 +363,11 @@ test('before the first conversation, all of the offer is seen on a phone', async
   ]) {
     await expect(part).toBeInViewport({ ratio: 1 })
   }
-  // Nothing of the offer is cut by what scrolls around it.
-  await expect(async () => {
-    const hidden = await strip(page)
-      .getByText('An agent works on it, in a copy of your files.')
-      .evaluate((hint) => {
-        const box = hint.closest('.above')?.getBoundingClientRect()
-        return hint.getBoundingClientRect().bottom - (box?.bottom ?? 0)
-      })
-    expect(hidden).toBeLessThanOrEqual(0)
-  }).toPass()
+  // The offer is below the field, so that the field stays when the offer goes.
+  const before = await field(page).boundingBox()
+  await field(page).fill('Hello')
+  await expect(press(page, look)).toHaveCount(0)
+  expect((await field(page).boundingBox())?.y).toBe(before?.y)
   // One heading is enough.
   await expect(strip(page).getByRole('heading')).toHaveCount(1)
 })

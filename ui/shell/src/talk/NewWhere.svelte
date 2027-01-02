@@ -1,7 +1,5 @@
 <script lang="ts">
-/** Below the field of a new conversation: what it is about, and where it works. */
-import type { Product } from '@forkline/flab-tool'
-import Icon from '../Icon.svelte'
+/** Below the field of a new conversation: where it works. `NewAbout.svelte` has what it is about. */
 import { exactly, visibly } from '../visibly.ts'
 import FromBranch from './FromBranch.svelte'
 import Popped from './Popped.svelte'
@@ -14,35 +12,27 @@ import { sizeOf } from './words.ts'
 interface Props {
   id: string
   wish: Wish
-  products: Product[]
   product: string
   closeOn: string
   refuses(event: Event): boolean
-  onProduct(name: string): void
-  onLook(): void
 }
 
 const {
   id,
   wish,
-  products,
   product,
   closeOn,
   refuses,
-  onProduct,
-  onLook,
 }: Props = $props()
 
 const where = $derived(wish.at(wish.chosen === FLAB ? FLAB : product))
 const type = $derived(wish.type(product))
 const inFlab = $derived(wish.chosen === FLAB)
-const repositories = $derived(wish.repositories(product))
 const flab = $derived(inFlab ? where : undefined)
 const about = $derived(wish.about[wish.engine])
 const count = $derived(where?.changed.length ?? 0)
 const left = $derived(count - wish.taken.size)
 const folder = $derived(inFlab ? flab?.folder : type === 'folder' ? where?.folder : undefined)
-const isOwn = $derived(inFlab || type === 'folder')
 
 const files = (count: number) => (count === 1 ? '1 file' : `${count} files`)
 const placeIs = $derived.by(() => {
@@ -85,79 +75,9 @@ const stays = {
   filter:
     'only the settings of the repository name the program that Git sends it through, and Flab doesn’t run that',
 } as Record<string, string>
-const subjects = $derived([
-  ...products.map(({ name }) => ({ value: name, title: visibly(name), about: '' })),
-  { value: '', title: 'No product', about: '' },
-  {
-    value: FLAB,
-    title: 'Your Flab repository',
-    about: 'Factories, products and connections',
-  },
-])
-const chosen = $derived(inFlab ? FLAB : product)
-const subject = $derived(subjects.find(({ value }) => value === chosen))
 </script>
 
 <div class="wheres">
-  <Popped id="{id}-about" label="What it is about" about="About" chooses look="line" {closeOn} {refuses}>
-    {#snippet words()}
-      <Icon path={isOwn ? 'M3 6h6l2 3h10v10H3z' : 'M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z'} />
-      <span>{subject?.title ?? 'No product'}</span>
-    {/snippet}
-    {#snippet children(close)}
-      <fieldset>
-        <legend>What it is about</legend>
-        {#each subjects as { value, title, about } (value)}
-          <label class="pop-row">
-            <span>{title}{#if about}<small>{about}</small>{/if}</span>
-            <input
-              type="radio"
-              name="{id}-product"
-              checked={value === chosen}
-              onchange={() => onProduct(value)}
-              onclick={(event) => {
-                // An arrow key goes through them, and only a press has chosen. Once the list is
-                // closed, the browser no longer says that the choice changed.
-                if (event.detail === 0) return
-                onProduct(value)
-                close()
-              }}
-            >
-          </label>
-        {/each}
-      </fieldset>
-      {#if repositories.length > 1 && !inFlab}
-        <fieldset>
-          <legend>Repository</legend>
-          {#each repositories as name (name)}
-            <label class="pop-row">
-              <span>{visibly(name)}</span>
-              <input
-                type="radio"
-                name="{id}-repository"
-                checked={wish.isRepository(name)}
-                onchange={() => void wish.look(product, name)}
-              >
-            </label>
-          {/each}
-        </fieldset>
-      {/if}
-      <hr>
-      <button
-        type="button"
-        class="pop-row"
-        onclick={() => {
-          close()
-          onLook()
-        }}
-      >
-        <span>
-          Look at this repository with me
-          <small>Writes a first message, for you to read and send</small>
-        </span>
-      </button>
-    {/snippet}
-  </Popped>
   <Popped
     id="{id}-place"
     label="Where it works"
