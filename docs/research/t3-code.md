@@ -216,8 +216,8 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 
 | # | T3 Code | Flab at `c0f37a9` | Value | Part |
 | --- | --- | --- | --- | --- |
-| 53 | "Edit from here", with or without the files ([composer](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/composer.md)) | **Lacks**: in "my folder" Flab can take nothing back, [0055](../decisions/0055-where-a-conversation-works.md) | High: after a wrong turn | W14 |
-| 54 | Fork a thread | **Lacks** | Medium | H12 |
+| 53 | "Edit from here", with or without the files ([composer](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/composer.md)) | **Has**: "Go back to here", with the files and "Undo", [0061](../decisions/0061-a-conversation.md#going-back-and-going-on-aside). Not in "my folder". | High: after a wrong turn | W14, built |
+| 54 | Fork a thread | **Has**: "Go on from here in a new conversation", [0061](../decisions/0061-a-conversation.md#going-back-and-going-on-aside) | Medium | H12, built |
 | 55 | Another agent in the middle ([portable-handoffs](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/portable-handoffs.md)) | **Lacks**: accepted in [0061](../decisions/0061-a-conversation.md), not built | Medium: at a limit | H14 |
 | 56 | Go on elsewhere with a summary | **Has**: "Next step" makes a run, a work item, a note or a branch, `ui/shell/src/talk/NextStep.svelte` | High | Has |
 

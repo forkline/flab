@@ -594,9 +594,22 @@ article + .message {
   stroke-linejoin: round;
 }
 
-/* Only where a line is longer than its room, for whoever is at it. */
-.piece:not(.wide:is(:hover, :focus-within)) .break {
+/* Only where a line is longer than its room, and for whoever is at it. A finger is never just at it. */
+.piece:not(.wide) .break {
   display: none;
+}
+
+@media (hover: hover) {
+  .piece:not(:hover, :focus-within) .break {
+    display: none;
+  }
+}
+
+/* A finger can't look below the buttons, so they have a row of their own. */
+@media (hover: none) {
+  .piece:has(.break) > :first-child {
+    padding-top: 40px;
+  }
 }
 
 /* Its last column stays free of the button. */
@@ -665,6 +678,10 @@ article + .message {
 }
 
 :is(.message, .answer) > p:empty {
+  display: none;
+}
+
+:is(.fold, .run) > button > .quiet:empty {
   display: none;
 }
 

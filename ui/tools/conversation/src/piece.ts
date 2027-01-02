@@ -37,6 +37,14 @@ function piece(inside: HTMLElement, ...buttons: HTMLElement[]) {
   return element
 }
 
+/** Without a pointer that could be at it, code is measured when it comes into view. */
+const seen = matchMedia('(hover: none)').matches
+  ? new IntersectionObserver((all) => {
+      for (const { target, isIntersecting } of all)
+        if (isIntersecting) target.dispatchEvent(new Event('pointerenter'))
+    })
+  : undefined
+
 export function codePiece(code: HTMLElement, source: () => string) {
   const { element: toggle } = small('breaks', 'Break lines')
   toggle.classList.add('break')
@@ -56,6 +64,7 @@ export function codePiece(code: HTMLElement, source: () => string) {
   const look = () => element.classList.toggle('wide', breaks || code.scrollWidth > code.clientWidth)
   element.addEventListener('pointerenter', look)
   element.addEventListener('focusin', look)
+  seen?.observe(element)
   return element
 }
 

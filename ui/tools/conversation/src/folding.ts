@@ -199,6 +199,7 @@ export function foldings({ goesOn, hold, isReading }: Reading): Folding {
     const more = make('span', 'quiet')
     const press = button('', () => {
       turn.isOpen = !turn.isOpen
+      press.setAttribute('aria-expanded', String(turn.isOpen))
       hold(() => show(turn), { place: element })
     })
     press.append(words, ' ', more)

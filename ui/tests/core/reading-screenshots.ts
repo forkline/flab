@@ -175,6 +175,8 @@ for (const [width, height, theme] of [
     await ended(bench, 3)
     await page.waitForTimeout(5_500)
     await talk(page).getByRole('link', { name: 'src/receipt.ts' }).first().click()
+    // The change is read and drawn in a panel of its own.
+    await page.waitForTimeout(2_000)
     await picture('file')
     await page.close()
   } finally {
