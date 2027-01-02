@@ -6,7 +6,7 @@ import { expectReadable, fits, lowControls, sticksOut, unseen } from '../look.ts
 import { expect, test } from './base.ts'
 import { Bench, type Step } from './bench.ts'
 import { all, begin, button, dialog, giveRemote, open, press, view, way } from './outward.ts'
-import { strip, talk } from './talking.ts'
+import { field, strip, talk } from './talking.ts'
 
 const change: Step = { run: 'echo changed > greeting.txt' }
 const wish = 'Round once, at the total'
@@ -328,7 +328,7 @@ test('everything is there and can be read at every width, and the keyboard is en
       await resize(page, { width: 1360, height: 820 })
       await page.keyboard.press('Escape')
       await expect(dialog(page)).toHaveCount(0)
-      await expect(button(page)).toBeFocused()
+      await expect(field(page)).toBeFocused()
     }
   }
   const allOfIt = dialog(page).getByRole('button', { name: all })
