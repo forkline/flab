@@ -58,6 +58,7 @@ test('a turn that works leaves the last change there, and says so', async ({ pag
       turns[0] ?? [],
       [Bench.until('go'), { run: 'echo more >> README.md' }, { say: 'More.' }],
       [{ say: 'Nothing to do.' }],
+      [{ run: 'echo again >> README.md' }, { say: 'Again.' }],
     ],
   })
   await ready(page, bench, 1)
@@ -69,10 +70,16 @@ test('a turn that works leaves the last change there, and says so', async ({ pag
   bench.let('go')
   await expect(file(page, 'README.md')).toContainText('more')
   await expect(files(page)).toHaveCount(1)
+  // A turn that changed nothing shows what there is of the conversation, and the next one itself.
   await write(page, 'Message 3')
-  await expect(change(page).getByText('This turn changed no file.')).toBeVisible()
-  await press(page, 'See all changes')
   await expect(files(page)).toHaveCount(3)
+  await expect(change(page).getByRole('button', { name: 'All', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await write(page, 'Message 4')
+  await expect(files(page)).toHaveCount(1)
+  await expect(file(page, 'README.md')).toContainText('again')
 })
 
 test('one reads it in two columns, without white space, and finds words', async ({

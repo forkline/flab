@@ -278,7 +278,7 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 **Built with W6.** The words "2 files changed" at the field are a button. It opens the tool **Change** directly after the conversation, and a second press leads to the one that is open. It is a tool like any other, in `ui/tools/change`: it reads `flab/conversation` and `flab/evidence`, and has nothing that a tool of yours can't have.
 
 - **The files are open at first.** What one came for are the lines. A press on a file folds it, and its head stays in view while one reads it.
-- **"This turn" follows the newest one.** While that one works, the change of the turn before stays there, with a sentence that says so. An earlier turn is in a list beside "All".
+- **"This turn" follows the newest one.** While that one works, the change of the turn before stays there, with a sentence that says so. An earlier turn is in a list beside "All". If the newest turn changed no file, "All" is shown by itself, and the next turn that changes one takes its place again. What somebody chose stays as they chose it.
 - **One or two columns, broken lines and white space** are buttons, and stay as somebody chose them. In two columns, a line stands beside the one that replaced it, which is the one that has most words in common, and the words that differ are marked.
 - **Without white space** the tool itself compares the lines. So it holds for the change that is there, and nothing is read again.
 - **What was added has a solid edge and what was removed a broken one,** so nobody has to tell the two by their colour.
@@ -286,6 +286,10 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 - **Lines that are as before are left out,** with how many. They can't be unfolded: the patch has three of them around each change, and the tool gets no whole files.
 
 **Only the lines near the ones in view are on the page.** The rest has its place and no content, so 10,000 lines can be read 0.15 to 0.18 s after the press, and 100 after 0.10 s ([measured](../experiments/0164-a-change-of-10000-lines.md)).
+
+**What is open beside a conversation belongs to it:** the change, and [the page of a local server](0111-the-page-of-a-server-on-this-computer.md). The next conversation begins without them, and they are there again when one comes back. Flab remembers the change over a reload, and for the last 50 conversations that had something open. Before, the change stayed beside every other conversation, and was empty there. Whoever wants it beside all of them pins it, or arranges it as a panel.
+
+**A conversation is never narrower than 480 px because something opened beside it.** If another panel stands beside it, such as a tool of yours, what opens shares its column as a tab, and the panel is there again when it closes. What you arranged stays as it is. Only with the list and nothing else there, the conversation can get narrower.
 
 ### Comments on lines, and what you have seen
 

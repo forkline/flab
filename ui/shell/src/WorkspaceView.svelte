@@ -13,7 +13,7 @@ import { frameIn } from './frames.ts'
 import Held from './Held.svelte'
 import Icon from './Icon.svelte'
 import LocalPage from './LocalPage.svelte'
-import { type Cell, type Column, panelsIn, place, type Spot, stack } from './layout.ts'
+import { type Cell, type Column, panelsIn, place, type Spot, stack, wideAt } from './layout.ts'
 import Overlay from './Overlay.svelte'
 import type { Wired } from './Preview.svelte'
 import ProblemList from './ProblemList.svelte'
@@ -402,9 +402,34 @@ const grid = $derived.by(() => {
     }
     // After the one that asked for it, if it did.
     const from = columns.findIndex((one) =>
+/** A conversation isn't read in less than this, if something can give way. */
+const readable = 480
+/** How much room the panels have. */
+let room = $state(0)
+/**
+ * Whether the conversation would be too narrow with one more column after this one. Then what is
+ * opened beside it shares the column of another panel, and the one whose cell it gets is said.
+ */
+function sharesWith(columns: Column[], from: number, added: Column, slotsIn: (cell: Cell) => Opened[]) {
+  const talks = columns.findIndex(({ cells }) =>
+    cells.flatMap(slotsIn).some(({ tool }) => tool.talks),
+  )
+  if (talks < 0 || room === 0) return
+  const all = columns.toSpliced(from + 1, 0, added)
+  if (wideAt(all, all.indexOf(columns[talks] as Column), room, gap) >= readable) return
+  const isOther = (slot: Opened) => !slot.tool.talks && slot.tool.name !== 'flab/conversations'
+  // The nearest after the conversation, or else before it.
+  return [...columns.slice(talks + 1), ...columns.slice(0, talks).reverse()]
+    .flatMap(({ cells }) => cells.flatMap(leaves))
+    .find((cell) => slotsIn(cell).some(isOther))
+}
+
       one.cells.flatMap(inside).some(({ id }) => id === slot.from),
     )
-    columns.splice(from < 0 ? columns.length : from + 1, 0, column(undefined, [cell]))
+    const added = column(undefined, [cell])
+    const shared = sharesWith(columns, from < 0 ? columns.length - 1 : from, added, inside)
+    if (shared) shared.ids.push(slot.id)
+    else columns.splice(from < 0 ? columns.length : from + 1, 0, added)
   }
   if (after && flows) {
     const cell: Cell = { height: 1, ids: [afterId] }
@@ -462,6 +487,13 @@ $effect(() => {
   })
   const timer = setTimeout(() => (marked = []), 2_500)
   return () => clearTimeout(timer)
+// What one arranges or keeps is what one sees.
+$effect(() => {
+  for (const slot of board.slots) {
+    const ids = slot.panel || slot.over !== undefined ? [] : (cells.get(slot.id)?.ids ?? [])
+    slot.shares = ids.find((id) => id !== slot.id && board.slots.some((one) => one.id === id && one.panel))
+  }
+})
 })
 // The one that somebody looks at stays when another one comes before it.
 $effect(() => {
@@ -839,6 +871,7 @@ $effect(() => {
               if (slot.panel) await onOpenIt(slot.panel.key)
               else slot.yes = board.wiring
             }}
+    bind:clientWidth={room}
             onClose={() => close(slot)}
           />
         {:else}

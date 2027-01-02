@@ -34,6 +34,8 @@ let isLate = false
 
 /** The newest turn, one of the earlier ones, or the whole conversation. */
 let scope: 'newest' | 'all' | number = 'newest'
+/** Nobody chose the whole conversation: the newest turn changed nothing, and others did. */
+let isAllByItself = false
 let conversation: Conversation | undefined
 let view: View | undefined
 /** What Flab said last, and for which turn. */
@@ -75,6 +77,7 @@ const top = bar({
   onScope(next) {
     if (isWriting()) return form?.focus()
     scope = next
+    isAllByItself = false
     void load()
   },
   onFiles: () => {
@@ -126,6 +129,8 @@ async function load(tries = 0) {
   isLate = false
   const mine = ++asked
   const { turns } = conversation
+  if (isAllByItself) scope = 'newest'
+  isAllByItself = false
   showBar()
   if (turns === 0) return say('Nothing was said here yet.')
   const slow = setTimeout(() => {
@@ -138,6 +143,17 @@ async function load(tries = 0) {
     if (scope === 'newest' && changes.missing && works() && turns > 1) {
       turn = turns - 1
       changes = await reader.changes(ref, { turn })
+    }
+    // Somebody who came for what the conversation changed isn't told that its last turn changed nothing.
+    if (scope === 'newest' && !changes.missing && changes.files.length === 0 && turns > 1) {
+      const all = await reader.changes(ref, {})
+      if (mine !== asked) return
+      if (all.files.length > 0) {
+        changes = all
+        turn = undefined
+        scope = 'all'
+        isAllByItself = true
+      }
     }
     if (mine !== asked) return
     if (changes.missing && !works() && tries < again.length)
@@ -233,6 +249,7 @@ function sayWhatIsMissing() {
   button.type = 'button'
   button.onclick = () => {
     scope = 'all'
+    isAllByItself = false
     void load()
   }
   say(words, !isAll && (conversation?.turns ?? 0) > 1 ? button : undefined)
@@ -970,6 +987,7 @@ flab.watch('conversation', async (ref, next) => {
     conversation = undefined
     shown = undefined
     scope = 'newest'
+    isAllByItself = false
     folded.clear()
     foldedBySeen.clear()
     form = undefined

@@ -684,7 +684,7 @@ $effect(() => {
       })
     }
     const now = board.forNow()
-    if (now.closed.length || now.opened.length || now.inputs.length) {
+    if (now.closed.length || now.opened.length || now.inputs.length || now.beside) {
       sessionStorage.setItem(key, JSON.stringify(now))
     } else sessionStorage.removeItem(key)
   }
