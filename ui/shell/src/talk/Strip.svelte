@@ -2624,6 +2624,14 @@ $effect(() => {
     }
   }
 
+  /* What a preview would do is a question too. Where a phone is short, its buttons need the room of
+     the engine’s line. */
+  @media (width < 760px) and (height < 640px) {
+    .strip:has(:global(.content .over:not(.empty) > .would)) .row :global(.chooser) {
+      display: none;
+    }
+  }
+
   /* A question counts most, and there is little room. So the field is one line until somebody goes
      there, and what stops the engine stays beside it. */
   @media (width < 760px), (height < 560px) {
