@@ -40,14 +40,28 @@ A version such as `0.2.0-rc.1` goes to the npm tag `next`, any other to `latest`
 
 The workflow ["Check"](../.github/workflows/check.yml) runs for every pull request, for a merge queue and for every push to `main`. The ruleset of `main` requires one of its checks, `All checks`.
 
-A pull request that changes only documents skips the slow jobs: `rust`, `window`, `ui` and `webkit`. `lint` still runs, with the tests that check the links of all documents. Documents are:
+A push to `main` and a merge queue run everything. A pull request always runs `lint`, and of the slow jobs those that its change needs:
 
-- Markdown and pictures below `docs/`,
-- Markdown files at the root.
+| What changed | `rust` | `window` | `ui` | `webkit` |
+| --- | --- | --- | --- | --- |
+| Only documents | no | no | no | no |
+| Rust (`crates/`, `Cargo.toml`, `Cargo.lock`) | yes | yes | yes | no |
+| `ui/tests/`, `ui/bench/`, `ui/shell/src/` | no | no | yes | yes |
+| Anything else | yes | yes | yes | yes |
 
-The tests or the release read some of them, so these count as code: `docs/blocks-in-answers.md`, `docs/connectors.md`, `docs/design/README.md`, `docs/extensions.md` and `CHANGELOG.md`. [`only-documents.sh`](../.github/only-documents.sh) sorts the files, and whatever comes to read another document adds it there. Everything else is code, Markdown in other folders too.
+Documents beside one of these change nothing, and a change of several kinds needs what each of them needs.
 
-A push to `main` and a merge queue always run everything, so what is released has passed all of them. `All checks` fails if a job failed or was cancelled, and if one was skipped, except for those four after the files were sorted and were all documents.
+- **Documents** are Markdown and pictures below `docs/`, and Markdown files at the root. The tests or the release read some of them, so these need everything: `docs/blocks-in-answers.md`, `docs/connectors.md`, `docs/design/README.md`, `docs/extensions.md` and `CHANGELOG.md`. Markdown in other folders counts as what its folder is.
+- **WebKit is left to `main` for a change of Rust.** The page is the same, and Chromium tries it with the change. What only WebKit finds shows after the merge, as a failed "Check" on `main`.
+- **The three folders of the page** are read by no Rust test, build script or `include_*`, only by the tests of the links, which `lint` runs for every change. Rust reads other parts of `ui/`, so the rest of it needs everything.
+
+[`needed-checks.sh`](../.github/needed-checks.sh) sorts the files, and whatever comes to read one of them changes it there. [Its tests](../.github/needed-checks-test.sh), which `lint` runs, also fail if Rust names one of the three folders in a path.
+
+`All checks` fails if a job failed or was cancelled. One of the four slow jobs may be skipped, but only if the files were sorted and the answer for that job was `not-needed`.
+
+A new commit on a pull request stops the run of the one before. On `main` a run that is going on finishes, and of those that wait only the newest is kept. So **a release is only made of a commit that passed everything:** it starts from "Check" of a push to `main`, which leaves nothing out.
+
+**On GitHub, a page test that fails is tried once more.** If it passes then, the job doesn't fail, but the run gets a warning, the job's summary names the test with its file and line, and what the first try saw is kept as an artifact.
 
 ## Updates of dependencies
 

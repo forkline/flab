@@ -20,6 +20,7 @@ use super::form;
 use super::pictures::{PICTURES, Picture, WithBytes, get as get_picture};
 use super::said::{self, Pen, Place, Prompt, What, prompt};
 use super::same;
+use super::shows::Shows;
 use super::state::{Answer, Closing, Talk};
 use super::wide::Wide;
 use crate::access::{self, Access, Server};
@@ -27,7 +28,7 @@ use crate::engine::{
     self, Asked, Connected, Deletion, End, Engine, NoSession, Session, TurnEnd, Wanted, internal,
 };
 use crate::git::checkout::{self, Copied};
-use crate::harness::ENGINE_ENDED;
+use crate::harness::{ENGINE_ENDED, by_command};
 use crate::models;
 use crate::record::{self, Event, Mode, Recorder, Settled, Stopped};
 use crate::rest::Live;
@@ -988,11 +989,13 @@ impl<'a> Runner<'a> {
         self.record(match what {
             Wanted::Permission => {
                 let folder = self.folder();
+                let command = self.talk.about.engine.command.clone();
                 let leads_away = same::leads_away(&params, &folder);
                 Event::PermissionWaiting {
                     id,
                     leads_away,
                     wide: Wide::of(&params, &folder).filter(|_| !leads_away),
+                    shows: Some(Shows::of(&params, &folder, by_command(&command))),
                     request: params,
                 }
             }

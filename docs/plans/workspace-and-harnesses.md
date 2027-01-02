@@ -139,7 +139,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | H3 | One set of tests for all harnesses. What a description promises has to pass, and what it denies has to be refused. The checks on GitHub install OpenCode, and there a test that is skipped fails. The real `claude` takes part without an account, with a scripted model that speaks `/v1/messages`. That changes [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md), whose tests never used the real one. | 500 | H1 | Merged |
 | H4 | Version and sign-in of every engine, and how well that version was tried. Setup tries every engine that it finds, and not only one. | 380 | H1 | Merged |
 | H15 | The mode is in view before the first message, also in the first conversation with an engine. "As in its settings" says what it means there. | 200 | H2 | Open |
-| H16 | An approval that reads easily: the path once and from the repository on, no words that only the engine uses, a limited height, and its buttons always in view. The number of the line is the real one, and a missing line break at the end is named only where it is missing. | 200 | 0b | Open |
+| H16 | An approval that reads easily: the path once and from the repository on, no words that only the engine uses, a limited height, and its buttons always in view. The number of the line is the real one, and a missing line break at the end is named only where it is missing. | 200 | 0b | Merged |
 
 **You can:** leave five agents working, look away, and be called to the right one.
 
@@ -168,7 +168,7 @@ W21 left these for later:
 | H8 | Effort beside the model, and the mode, as far as `conversation-window` left something open | 250 | H2 | Open |
 | H9 | Pictures in a message, and the field takes them. OpenCode doesn't say which models take pictures. Flab and both engines take them ([0061](../decisions/0061-a-conversation.md#pictures-in-a-message)). You paste, drop or choose them at [the field](../decisions/0057-the-field-is-flabs.md#pictures), and see them in the message. For later: go on without a picture that a model refused, in a new session of the engine. | 500 | H2. Real | Merged |
 | W17 | A menu at `/` for commands and at `@` for files and then conversations, also in the middle of a text, and a file that you drop or choose | 300 | H5 for the words at `/` | Open |
-| W13 | An address in what a command printed is a link, such as that of a server that it started. In an answer it is one already, and it opens in your browser, also from the window. | 100 | 0b | Open |
+| W13 | An address in what a command printed is a link, such as that of a server that it started. In an answer it is one already, and it opens in your browser, also from the window. | 100 | 0b | Merged |
 | W24 | The page of a server on this computer, beside the conversation, in the place of the change. A press on an address on this computer then opens it here, with a button for your browser. All other addresses open in your browser, as before. It can be loaded again, and shown as wide as a phone or a desktop. | 400 | W6, W13 | Open |
 | W7 | The queue: what W2 leaves of parts 10 to 12 of making by talking | 3 parts, 1,750 | W2. After H9 and W17 | Open |
 

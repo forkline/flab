@@ -1257,6 +1257,31 @@ export interface Allows {
   rule: string
 }
 
+/** A file or a folder that a request names. The runner looked where it is when the request came. */
+export interface Named {
+  /** As the engine wrote it. */
+  path: string
+  /** From the folder of the conversation on, and empty for that folder. Only if it surely is there. */
+  short?: string
+  /** It is outside of that folder, or leads out of it. */
+  outside?: boolean
+  /** Where it really is, if that isn't what its text says. */
+  leads_to?: string
+  /** Nobody can say where it leads. */
+  unsure?: boolean
+}
+
+/** What there is to know about a request beside its text, only for showing it. */
+export interface Shows {
+  files?: Named[]
+  /** Where a command runs, if the engine says it. */
+  folder?: Named
+  /** What the settings of the tool mean, as sentences. */
+  notes?: string[]
+  /** The fields of the input that say nothing beyond all this. */
+  said?: string[]
+}
+
 export interface OpenRequest {
   id: string
   at: string
@@ -1270,6 +1295,8 @@ export interface OpenRequest {
   covers?: Covers
   /** What it would cover then. */
   allows?: Allows
+  /** Missing from a runner from before that wrote it down. */
+  shows?: Shows
   /** A form with a field that Flab doesn't know. */
   only_skip?: boolean
 }

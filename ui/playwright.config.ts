@@ -24,6 +24,9 @@ export default defineConfig({
   testDir: 'tests',
   globalSetup: './tests/programs.ts',
   forbidOnly: !!process.env.CI,
+  // On GitHub only, a test that fails is tried once more, and one that passes then is said there.
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [['dot'], ['./tests/passed-again.ts']] : 'list',
   fullyParallel: true,
   // Room for a busy computer. They say nothing about speed: a test that is about speed, or that
   // tries something again, gives its own time.

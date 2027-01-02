@@ -9,6 +9,7 @@ import {
   plain,
   type Ref,
   sayOperation,
+  setPrinted,
   type TextOptions,
   text,
   type View,
@@ -378,7 +379,8 @@ function toolCall(first: Entry, uses: Uses): Drawn {
       own !== undefined ||
       (plain(whatExactly) === plain(title) && !title.includes('\n') && title.length < 60)
     const text = entry.output ? plain(entry.output) : ''
-    setText(output, text)
+    // Where only the end of it is here, or more may come, an address there may be a part of one.
+    setPrinted(output, text, uses.open, { start: Boolean(all_output), end: works })
     output.hidden = text === ''
     // Something that scrolls has to be reachable with the keyboard.
     output.tabIndex = text.split('\n', 16).length > 15 ? 0 : -1
@@ -398,7 +400,7 @@ function toolCall(first: Entry, uses: Uses): Drawn {
   async function showAll(ref: Ref<'flab/evidence'>) {
     all.replaceChildren()
     output.hidden = true
-    const lines = log(all, { label: 'All that it printed' })
+    const lines = log(all, { label: 'All that it printed', onLink: uses.open })
     try {
       let next: number | undefined = 0
       while (next !== undefined && next < mostOutput) {
@@ -409,6 +411,9 @@ function toolCall(first: Entry, uses: Uses): Drawn {
         next = part.next
       }
       if (next !== undefined) all.append(make('p', 'small quiet', 'The rest is too long for here.'))
+      else if (latest.type === 'tool') {
+        lines.change({ ended: latest.state !== 'pending' && latest.state !== 'in_progress' })
+      }
     } catch (error) {
       lines.fail(`It can’t be read. ${(error as Error).message}`, '', () => void showAll(ref))
     }

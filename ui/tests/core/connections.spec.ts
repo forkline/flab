@@ -445,6 +445,38 @@ test('an address with a name before its host is no link in what a connector says
   await expect(added.getByText('https://a.example@evil.example/x')).toHaveCount(2)
 })
 
+test('the keyboard stays on its “Copy” when a note before it goes away', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  await openWithout(page, bench)
+  await command(page, 'Connections')
+  await add(page, 'GitHub')
+  await saysWhatItMayDo(page)
+  await main(page).getByRole('button', { name: 'Add', exact: true }).click()
+  const added = line(page, 'Issues assigned to me')
+  await expect(added).toContainText('1 found')
+  let notes = ['Run `first-one`', 'Run `second-one`', 'Run `third-one`']
+  await page.route('**/api/connections/look', async (route) => {
+    const response = await route.fetch()
+    const look = await response.json()
+    for (const one of look.connections) Object.assign(one, { notes })
+    await route.fulfill({ response, json: look })
+  })
+  await page.clock.install()
+  await page.reload()
+  await openLine(page, 'Issues assigned to me')
+  const copy = added.getByRole('button', { name: 'Copy second-one' })
+  await copy.focus()
+  await expect(copy).toBeFocused()
+  notes = notes.slice(1)
+  // Flab looks again after a while.
+  await page.clock.fastForward(30_000)
+  await expect(added.getByRole('button', { name: 'Copy first-one' })).toHaveCount(0)
+  await expect(copy).toBeFocused()
+})
+
 /** Flab does what it is asked, and the answer to the yes never arrives. */
 async function loseTheReply(page: Page) {
   await page.route('**/api/**', async (route) => {

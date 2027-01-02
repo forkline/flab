@@ -140,6 +140,14 @@ impl Harness for Claude {
         Some(("mcp__", "__"))
     }
 
+    fn number(&self, tool: &str, field: &str, value: u64) -> Option<String> {
+        match (tool, field) {
+            ("Bash", "timeout") => super::waits(value),
+            ("Read", _) => super::reads(field, value),
+            _ => None,
+        }
+    }
+
     /// The `claude` that the adapter runs, and not the adapter.
     fn program(&self, command: &[String]) -> Option<String> {
         if command.first().is_some_and(|one| one == CLAUDE) {

@@ -24,7 +24,7 @@
 
 **Publishing.** GitHub Actions builds each processor on its own machine, installs the packed packages in clean containers and uses them, and only then publishes. It signs in to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers), so there is no token, and npm records where each package was built. A GitHub release has the programs as archives, with checksums. The version is in one place, the Cargo workspace.
 
-**A release is a merged pull request.** `just release <version>` writes the version and the changelog and opens it. When "Check" has passed for a push to `main` whose version has no tag yet, the release workflow releases that commit, and its last job makes the tag. A tag starts nothing. A pull request that changes only documents skips [the slow checks](../releasing.md#the-checks), but a push to `main` never does, so a release is still of a commit that passed all of them.
+**A release is a merged pull request.** `just release <version>` writes the version and the changelog and opens it. When "Check" has passed for a push to `main` whose version has no tag yet, the release workflow releases that commit, and its last job makes the tag. A tag starts nothing. A pull request runs only [the checks that its change needs](../releasing.md#the-checks), but a push to `main` runs all of them, so a release is still of a commit that passed all of them.
 
 **Only `main` can publish.** npm trusts `release.yml` in the environment `npm`, and only the branch `main` may use that environment. So what publishes is a workflow that was reviewed and merged, whoever can push a branch or a tag. There is no secret in GitHub.
 
