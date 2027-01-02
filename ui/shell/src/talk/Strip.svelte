@@ -612,6 +612,8 @@ const fresh = $derived(making?.draft ?? newOne)
 const draftId = $derived(conversation?.id ?? fresh)
 const draft = $derived(drafts.of(draftId))
 const text = $derived(draft?.text ?? '')
+/** What to begin with, before the first conversation. */
+const offers = $derived(isFirst && text === '' && !services.workOn)
 const cards = $derived(draft?.along ?? [])
 /** A message can be only pictures, or comments on something. A card alone asks for nothing. */
 const hasWords = $derived(
@@ -742,6 +744,10 @@ const countSign = $derived(
 let counts = $state.raw<Record<string, { sign: string; turn: number; found: InCopy } | undefined>>({})
 /** Grows when the person comes back, who may have changed a file in the copy meanwhile. */
 let cameBack = $state(0)
+/** How high the field is with what is below it, which all stays in sight in a new conversation. */
+let belowHeight = $state(0)
+/** The offer is no part of that: it goes with the first letter, and the field stays where it is. */
+let offerHeight = $state(0)
 /** It reads every file of the copy, so this page asks once at a time for each conversation. */
 const counting = new Set<string>()
 async function count() {
@@ -1787,6 +1793,7 @@ $effect(() => {
     isBrief && 'brief',
   ]}
   bind:this={root}
+  style:--below="{belowHeight - (offers ? offerHeight : 0)}px"
   aria-label="Write to the engine"
   onpointerdowncapture={guard.pointed}
   onkeydowncapture={guard.keyboard.touch}
@@ -2076,7 +2083,7 @@ $effect(() => {
   </div>
   {#if !isGone}
     <p class="words" role="status">{goesNow}</p>
-    <div class="below" bind:this={below}>
+    <div class="below" bind:this={below} bind:offsetHeight={belowHeight}>
       {#if draft?.from}
         <p class="one">
           <span class="quiet">From {draft.from.replace(/^The /, 'the ')}</span>
@@ -2362,8 +2369,8 @@ $effect(() => {
           refuses={guard.refuses}
         />
         <!-- It is below the field, so that nothing moves once somebody writes. -->
-        {#if isFirst && text === '' && !services.workOn}
-          <section class="offer" aria-label="To begin with">
+        {#if offers}
+          <section class="offer" bind:offsetHeight={offerHeight} aria-label="To begin with">
             <p>An agent works on it, in a copy of your files.</p>
             <button type="button" onclick={look}>
               {product && !inFlab ? `Look at ${visibly(product)} with me` : 'Look at a repository with me'}
@@ -2531,12 +2538,12 @@ $effect(() => {
     border: 0;
   }
 
-  /* What is said there grows upwards, and the field stays. */
+  /* What is said there grows upwards, and the field stays, unless a long text needs the room. */
   .middle .above {
     display: flex;
     flex: 0 1 auto;
     flex-direction: column;
-    min-height: 39%;
+    min-height: clamp(0px, 100% - var(--below) - 24px, 39%);
   }
 
   @media (height < 560px) {

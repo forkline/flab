@@ -115,7 +115,7 @@ test('another model takes the same effort if it has it, and else its own', async
   await menu(page)
     .getByRole('option', { name: /^Anthropic Large/ })
     .click()
-  await expect(choice(page)).toHaveText('Engine and model: OpenCode · Anthropic Large')
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · Anthropic Large · High')
   await write(page, 'Third')
   await expect(talk(page).getByText('Three.')).toBeVisible()
   const now = await only(bench)

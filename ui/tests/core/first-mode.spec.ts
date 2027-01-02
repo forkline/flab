@@ -861,7 +861,7 @@ test('the list fades where more is below, in a low window', async ({ page, creat
   await bench.serve()
   await openTalk(page, bench)
   await ask(page)
-  await resize(page, { width: 320, height: 600 })
+  await resize(page, { width: 320, height: 540 })
   await openChoice(page)
   const last = menu(page).getByRole('button', { name: 'Ask again' })
   await expect(last).not.toBeInViewport()
@@ -1121,6 +1121,10 @@ test('the list has the engine, the context, the models and the commands in this 
   ] as const) {
     await resize(page, { width, height })
     await openChoice(page)
+    // What is known of the engine is a press away.
+    await menu(page)
+      .getByRole('button', { name: /^What OpenCode can’t do/ })
+      .click()
     const tops: number[] = []
     for (const part of parts) tops.push((await part.boundingBox())?.y ?? Number.NaN)
     expect(tops, `${width}`).toEqual([...tops].sort((a, b) => a - b))

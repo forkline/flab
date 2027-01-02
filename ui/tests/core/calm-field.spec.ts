@@ -86,6 +86,50 @@ test('“Send” has its colour only when there is something to send', async ({ 
   await leads(send)
 })
 
+test('a long text leaves what is below the field in sight', async ({ page, create }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const bench = await create({ talk: [], products: ['shop'] })
+  await bench.serve()
+  await openTalk(page, bench)
+  const where = strip(page).getByText(/^In a private copy/)
+  await expect(where).toBeInViewport({ ratio: 1 })
+  await field(page).fill('One line\n'.repeat(12))
+  await expect(where).toBeInViewport({ ratio: 1 })
+  await expect(strip(page).getByRole('heading')).toBeInViewport({ ratio: 1 })
+  expect(await sticksOut(page)).toEqual(fits)
+})
+
+test('what changed is said quietly, and “Commit…” doesn’t lead', async ({ page, create }) => {
+  const two: Step = { run: "echo a > one.txt; printf 'a\\nb\\n' > two.txt" }
+  const bench = await create({
+    talk: [
+      [two, { say: 'Done.' }],
+      [{ say: 'I look.' }, 'until_cancelled'],
+    ],
+    products: ['shop'],
+  })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Add two files')
+  await expect(strip(page).getByText('2 files changed')).toBeVisible()
+  await leads(press(page, 'Commit…'), false)
+  await write(page, 'Look at them')
+  await expect(press(page, 'Stop')).toBeVisible()
+  const words = strip(page).getByText('2 files changed')
+  await expect(words).toBeVisible()
+  const colours = await words.evaluate((one) => {
+    const quiet = document.createElement('i')
+    quiet.style.color = 'var(--flab-text-quiet)'
+    one.parentElement?.append(quiet)
+    const found = [getComputedStyle(one).color, getComputedStyle(quiet).color]
+    quiet.remove()
+    return found
+  })
+  expect(colours[0]).toBe(colours[1])
+  await press(page, 'Stop').click()
+  await ended(bench, 2)
+})
+
 test('a question about one file names it, and says its rule without taking much of the window', async ({
   page,
   create,

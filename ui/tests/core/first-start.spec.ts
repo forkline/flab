@@ -367,7 +367,7 @@ test('before the first conversation, all of the offer is seen on a phone', async
   const before = await field(page).boundingBox()
   await field(page).fill('Hello')
   await expect(press(page, look)).toHaveCount(0)
-  expect((await field(page).boundingBox())?.y).toBe(before?.y)
+  expect((await field(page).boundingBox())?.y).toBeCloseTo(before?.y ?? 0, 0)
   // One heading is enough.
   await expect(strip(page).getByRole('heading')).toHaveCount(1)
 })

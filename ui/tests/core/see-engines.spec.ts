@@ -437,6 +437,14 @@ test('Settings asks again when somebody comes back to it, and keeps no answer th
   await expect(row).not.toContainText('Somebody is signed in.')
 })
 
+/** Opens the popup, and all that is known of OpenCode in it. */
+async function openSays(page: Page) {
+  await openChoice(page)
+  await menu(page)
+    .getByRole('button', { name: /More about OpenCode$/ })
+    .click()
+}
+
 test('the popup doesn’t show an earlier answer when Flab can’t ask', async ({ page, create }) => {
   const bench = await create({ talk: [] })
   let fails = false
@@ -447,11 +455,11 @@ test('the popup doesn’t show an earlier answer when Flab can’t ask', async (
   )
   await bench.serve()
   await openTalk(page, bench)
-  await openChoice(page)
+  await openSays(page)
   await expect(menu(page)).toContainText('Nobody is signed in.')
   await page.keyboard.press('Escape')
   fails = true
-  await openChoice(page)
+  await openSays(page)
   await expect(menu(page)).toContainText('aren’t known: Flab couldn’t ask just now.')
   await expect(menu(page)).not.toContainText('Nobody is signed in.')
 })
@@ -530,11 +538,11 @@ test('the popup asks what is known anew, and one that is being asked not twice',
   await bench.serve()
   await openTalk(page, bench)
   await expect.poll(() => asked).toBe(1)
-  await openChoice(page)
+  await openSays(page)
   await expect(menu(page)).toContainText('Flab asks for its version…')
   await page.keyboard.press('Escape')
   const before = lists
-  await openChoice(page)
+  await openSays(page)
   await expect.poll(() => lists).toBeGreaterThan(before)
   expect(asked).toBe(1)
   release()
@@ -543,7 +551,7 @@ test('the popup asks what is known anew, and one that is being asked not twice',
 
   // The latest answer counts, also if it is that there is nothing to ask any more.
   next = null
-  await openChoice(page)
+  await openSays(page)
   await expect.poll(() => asked).toBeGreaterThan(1)
   release()
   await expect(menu(page)).toContainText('aren’t known: Flab can’t ask it.')
