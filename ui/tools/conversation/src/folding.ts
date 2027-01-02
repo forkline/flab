@@ -3,7 +3,8 @@
  * message and its answer stand below each other, however many steps there were between them.
  *
  * Each step stays an entry at its place, and is only not drawn. What still works, asks, failed or was
- * decided by the person stays in view, and so does the last thing that the agent said.
+ * decided by the person stays in view, and so does the last thing that the agent said. A message that
+ * the person added while it worked belongs to the turn, and stays at its place too.
  */
 import type { Entry } from '@forkline/flab-tool'
 import { button, make, setText } from './make.ts'
@@ -61,6 +62,9 @@ export interface Reading {
   isReading(elements: ReadonlySet<Element>): boolean
 }
 
+/** A message that began its turn, and wasn't added to one that worked. */
+const begins = (entry: Entry) => entry.type === 'message' && !entry.added
+
 const isStep = ({ entry: { type } }: Item) =>
   type === 'tool' || type === 'agent' || type === 'thought'
 
@@ -82,11 +86,23 @@ export function foldings({ goesOn, hold, isReading }: Reading): Folding {
     return (first?.type === 'message' && first.seconds !== undefined) || !goesOn()
   }
 
+  /** The last one, and the one before each message that got an answer of its own. */
+  function answers(turn: Turn) {
+    const all = new Set<Item>()
+    let latest: Item | undefined
+    for (const item of turn.items) {
+      const { entry } = item
+      if (entry.type === 'answer') latest = item
+      else if (latest && entry.type === 'message' && entry.added === 'next') all.add(latest)
+    }
+    return latest ? all.add(latest) : all
+  }
+
   /** What isn't worth a line of its own once the turn has ended. */
   function foldable(turn: Turn) {
     const folded = new Set<Item>()
     const wrong: Item[] = []
-    const answer = turn.items.findLast(({ entry }) => entry.type === 'answer')
+    const kept = answers(turn)
     for (const item of turn.items) {
       const { entry, element } = item
       const has = (name: string) => element.classList.contains(name)
@@ -109,7 +125,7 @@ export function foldings({ goesOn, hold, isReading }: Reading): Folding {
           break
         case 'answer':
           // What it drew for the person is part of the answer, wherever it stands.
-          if (item !== answer && !element.querySelector('.flab-answered')) folded.add(item)
+          if (!kept.has(item) && !element.querySelector('.flab-answered')) folded.add(item)
           break
       }
     }
@@ -211,9 +227,12 @@ export function foldings({ goesOn, hold, isReading }: Reading): Folding {
       if (where === 'after') {
         // What was the last turn has ended with this one.
         const before = turns.at(-1)
-        if (entry.type === 'message' && before) changed.add(before)
-        if (entry.type === 'message' || !before) turns.push(begin())
-      } else if (!turns[0] || turns[0].items[0]?.entry.type === 'message') turns.unshift(begin())
+        if (begins(entry) && before) changed.add(before)
+        if (begins(entry) || !before) turns.push(begin())
+      } else {
+        const next = turns[0]?.items[0]
+        if (!next || begins(next.entry)) turns.unshift(begin())
+      }
       const turn = (where === 'after' ? turns.at(-1) : turns[0]) as Turn
       if (where === 'after') turn.items.push(item)
       else turn.items.unshift(item)

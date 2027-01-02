@@ -67,7 +67,7 @@ const OPENCODE: Harness = Harness {
             arguments: json!({"todos": all.iter().map(one).collect::<Vec<_>>()}),
         }
     },
-    denies: &[],
+    denies: &["take_back_added"],
     tried_in: "TRIED in crates/flab-runner/src/harness/opencode.rs",
     quiet: |_| Vec::new(),
     // It has models that need no sign-in, so it can't say that nobody is signed in.

@@ -112,6 +112,62 @@ test('steps are seen while a turn works, and fold when it ends, until somebody o
   await expect(line(page, /step/)).toHaveCount(1)
 })
 
+for (const became of ['read', 'next'] as const) {
+  test(`a message that was added and became "${became}" is never folded away`, async ({
+    page,
+    create,
+  }) => {
+    const steered = { message: 'm2', state: became }
+    const update = { sessionUpdate: 'session_info_update', _meta: { 'flab/steered': steered } }
+    const [one, two, three, ...later] = steps(5) as [Step, Step, Step, ...Step[]]
+    const script = [
+      { busy: true },
+      ...[one, two, three],
+      { say: 'The first words.' },
+      { until_added: 1 },
+      { send: ['session/update', { sessionId: 's1', update }] } satisfies Step,
+      ...later,
+      Bench.until('go'),
+      { say: 'The last words.' },
+    ]
+    const bench = await create({ talk: [script] })
+    await bench.serve()
+    await openTalk(page, bench)
+    await write(page, 'Do it')
+    await expect(talk(page).getByText('The first words.')).toBeVisible()
+    // The field can't say this yet.
+    await page.route('**/api/conversations/*/messages', (route) =>
+      route.continue({ postData: { ...route.request().postDataJSON(), add: true } }),
+    )
+    await write(page, 'Mind the door')
+    await expect(step(page, 'cat part-4.txt')).toBeVisible()
+    await expect(talk(page).getByText('Mind the door')).toBeVisible()
+    // The turn goes on, also above the message.
+    await expect(step(page, 'cat part-0.txt')).toBeVisible()
+    await expect(line(page, /steps/)).toHaveCount(0)
+    bench.let('go')
+
+    for (const again of [false, true]) {
+      if (again) {
+        await ended(bench, 1)
+        await page.reload()
+        await choose(page, /Do it/)
+      }
+      // With the one that waited.
+      await expect(line(page, /^6 steps/)).toHaveAttribute('aria-expanded', 'false')
+      for (const words of ['Do it', 'Mind the door', 'The last words.']) {
+        await expect(talk(page).getByRole('article').getByText(words)).toBeVisible()
+      }
+      await expect(step(page, 'cat part-0.txt')).toBeHidden()
+      await expect(step(page, 'cat part-4.txt')).toBeHidden()
+      // It was the answer to the message before.
+      const first = talk(page).getByText('The first words.')
+      if (became === 'next') await expect(first).toBeVisible()
+      else await expect(first).toBeHidden()
+    }
+  })
+}
+
 test('what somebody reads stays where it is when the steps above it fold', async ({
   page,
   create,

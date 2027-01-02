@@ -124,6 +124,7 @@ impl Chat {
             text,
             along,
             pictures: Vec::new(),
+            add: false,
         });
     }
 
@@ -153,6 +154,7 @@ impl Chat {
             text,
             along: vec![card],
             pictures: Vec::new(),
+            add: false,
         });
     }
 

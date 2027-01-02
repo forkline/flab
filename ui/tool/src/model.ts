@@ -1406,8 +1406,13 @@ export type Entry = {
       said?: string
       by?: Asker
       text: string
-      /** How long its turn took. Not there while the turn goes on, and never elsewhere. */
+      /**
+       * How long its turn took. Not there while the turn goes on, and never elsewhere or in one that
+       * was added to a turn.
+       */
       seconds?: number
+      /** Somebody added it to a turn that worked, and this is what became of it. */
+      added?: 'added' | 'read' | 'next' | 'taken_back' | 'kept' | 'unsure'
       along?: {
         title: string
         about: Ref | null
