@@ -160,7 +160,7 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | 14 | Titles that a model writes ([text-generation](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/text-generation.md)) | **Lacks**: the first words are the title | Medium: for scanning | W18 |
 | 15 | Archive, delete | **In part**: delete, or remove only the copy, `ui/shell/src/talk/Finder.svelte`. No archive. Deleting is final, [0088](../decisions/0088-finding-and-deleting.md). | Medium | W2 |
 | 16 | Groups of threads (beta) | **In part**: a conversation belongs to a work item or a goal, [0104](../decisions/0104-a-goal-and-its-notes.md) | Low | Otherwise |
-| 17 | A side chat that doesn't disturb the thread | **Lacks** | Medium | H12 |
+| 17 | A side chat that doesn't disturb the thread | **Has**: "Ask on the side", [0061](../decisions/0061-a-conversation.md#going-back-and-going-on-aside) | Medium | H12 |
 | 18 | A thread in a window of its own (beta) | **In part**: one window for each folder, `crates/flab-app/src/window.rs` | Medium: a second screen | No |
 | 19 | Several machines in one sidebar ([remote-access](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/remote-access.md)) | **Lacks**: only the agents of connections are listed | Low for one desktop | Later: V3 |
 

@@ -551,6 +551,17 @@ Flab has one small reader for code, `@forkline/flab-tool/syntax`, and one set of
 - After "Remove the copy" there is nothing to go back to.
 - A conversation from before this may not have noted enough to cut its history. Then it is refused.
 
+**On the page,** both stand at each message of yours that began a turn, in a row that is there with the pointer, the keyboard or a finger. If one can't be done, its button is pale and says why.
+
+- **"Go back to here" asks nothing,** because it can be undone. The words of the message come back into the field. If something is there already, they are only offered.
+- **What was left is one line, "3 turns left behind",** at the place where you went back, with "Undo" beside it for as long as that works. It opens to all of it, paler and with nothing to press at the messages. The same line names the files that had changed outside of the turns, and those that stayed, each with its reason.
+- **"Go on from here in a new conversation" opens in the same panel,** with the words of the message in its field.
+- **"Ask on the side" is at the field while the agent works,** and in the menu of the conversation. It opens a second Conversation panel beside the first one, and takes along what you had written. The next question on the side takes that panel's place. You can put it elsewhere, keep it or close it as any other panel.
+- A conversation that came from another one says so above its first message, with a link. In the list it stands below that one, as long as both are in the same group. The first one shows nothing.
+- All three are also among the commands, for the conversation in front and your last message in it.
+- **Conversation asks for them with `flab/conversation.back` and `flab/conversation.aside`,** as any tool can. Flab does them at a press in its own tool. For any other tool it asks you first, and names the tool.
+- The pictures and cards of the message don't come back into the field yet.
+
 ## Alternatives
 
 | Option | Why not |
@@ -560,6 +571,8 @@ Flab has one small reader for code, `@forkline/flab-tool/syntax`, and one set of
 | One OpenCode server for everything | It ties Flab to one engine, and everything stops together |
 | Going back with the engine's own undo | It loses what you changed later, or knows only some changes |
 | Going back by resetting the private copy with Git | It removes what is ignored or not committed, and moves its branch |
+| Ask before going back | It can be undone, and a question each time teaches you to press "Yes" |
+| A place of its own for a question on the side | It would be a second way to show a conversation. A panel can be moved and replaced. |
 | Going back also in your own folder | Nothing else stops there, and the trees don't have all that is in it |
 | Trees as commits or refs in your repository | You would see them, and Git would keep them after you delete the conversation |
 | `git add` with an index of Flab's own in the folder's repository | It runs the filters that the folder's configuration names, and writes objects there |

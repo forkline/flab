@@ -15,7 +15,7 @@ export interface Goes {
 const svg = 'http://www.w3.org/2000/svg'
 const pictures = {
   back: 'M9 14l-4-4 4-4M5 10h9a5 5 0 0 1 0 10h-3',
-  aside: 'M7 4v16M7 14c0-4 10-2 10-8M14 8l3-3 3 3',
+  aside: 'M6 4v16M6 15h7a4 4 0 0 0 4-4V5M13.5 8.5L17 5l3.5 3.5',
 }
 
 /** Words for the person from what a request came to. Nothing if all is well. */

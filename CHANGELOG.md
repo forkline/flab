@@ -25,6 +25,8 @@ The first release.
 - When a turn has ended, its steps are one line, such as “5 steps 12 s”, which opens. What failed stays in view, and so does a question with your answer. What you read doesn't move. A conversation opens where your last message begins.
 - Code has colours in every theme, the same ones in an answer and wherever Flab shows the lines of a change.
 - `Ctrl+F` finds words in the conversation that you read, also in folded steps, in thoughts, in what other agents did and far above. It opens what it finds, and `Esc` leads back to where you were.
+- “Go back to here” at a message of yours takes the conversation and its files back to before it, and the words come into the field again. What was left behind is one line that opens, with “Undo” until your next message. “Go on from here in a new conversation” leaves everything as it is, and goes on in a second one with its own copy.
+- “Ask on the side” opens a second conversation beside the one that works, with the same history and a copy of its files. The first one isn't disturbed.
 - Select a passage of an answer, and “Quote” puts it at the field as a card, and “Comment” does with a word of your own. A press on the card leads back to the passage. With the keyboard: `q` and `c`.
 - A comment on a line that you didn't add yet stays with its conversation, also after a reload. The keyboard stays on its line of a change when the lines are drawn again.
 - An address in what a command printed, such as that of a server that it started, is a link, in the steps of a conversation and in the logs of a run. The link says exactly what opens, and an address that may be shortened or read as another one stays text.
