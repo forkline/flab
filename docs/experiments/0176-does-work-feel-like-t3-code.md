@@ -69,7 +69,7 @@ Two smaller things of round 1 were repaired too: a line about your arrangement s
 | | Found | Since then |
 | --- | --- | --- |
 | 1 | The keyboard left the field after finding with `Ctrl+F` and `Esc` (every try), and after a click into the conversation (4 of 4, as decided until then) | Repaired |
-| 2 | "New" within about 0.2 s after Enter put the next message into the conversation before it, and nothing said so: 4 of 4. From 0.3 s on: 0 of 10. At a load of 50 to 60 it also happened at 0.5 and 0.6 s. T3 Code kept them apart 6 of 6 times. | Open |
+| 2 | "New" within about 0.2 s after Enter put the next message into the conversation before it, and nothing said so: 4 of 4. From 0.3 s on: 0 of 10. At a load of 50 to 60 it also happened at 0.5 and 0.6 s. T3 Code kept them apart 6 of 6 times. | Repaired: where you go after Enter wins |
 | 3 | "In my own folder" has to be chosen again for every conversation | Open. Somebody has to decide it. |
 | 4 | After "Commit" in a private copy, nothing said how the change gets into your folder | Repaired: the dialog has the command |
 | 5 | Small: code in an answer was cut beside the change, a conversation that you stopped said "New" after a reload, the list didn't follow the open conversation, and one model stood three times | Repaired |
@@ -86,7 +86,7 @@ Both rounds said so of these: each conversation has a private copy and so its ow
 
 ## What follows
 
-- A third round, after what is open here is repaired or has its reason.
+- A third round, which compares the repairs again, once what is open here is repaired or has its reason.
 - It should do what [the last step](../plans/workspace-and-harnesses.md#the-last-step-side-by-side-until-it-feels-the-same) asks and these two didn't: both engines, all tasks of the tables, and at least ten conversations with a long one.
 
 ## Repeat it
