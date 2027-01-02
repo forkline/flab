@@ -183,6 +183,9 @@ async function check(page: Page, title: string) {
   const card = tool(page, people).locator('li').filter({ hasText: title })
   const button = card.getByRole('button', { name: 'Check it here' })
   await expect(button).toBeVisible()
+  // Who goes back into the board with keys leaves the field first. Without a key, this would look like
+  // a tool that takes the keyboard right after Flab put it into the field.
+  await page.keyboard.press('Shift+Tab')
   await button.focus()
   await page.keyboard.press('Enter')
   await expect(form(page)).toBeVisible()
