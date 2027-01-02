@@ -197,7 +197,7 @@ W21 left these for later:
 
 | Part | What | Size | Needs | State |
 | --- | --- | --- | --- | --- |
-| W12 | A terminal in the folder of the conversation | 3 parts, 1,000 | D11 | The core is built, the page isn't |
+| W12 | A terminal in the folder of the conversation | 3 parts, 1,000 | D11 | Built: the core and the page |
 | H11 | Stop one agent of several. Both engines can, and ACP is enough. In OpenCode the agents below it are stopped first, because one that ends wakes it again. | 250 | H3. Real | Open |
 | H12 | Go on from here in a second conversation, with its own private copy, also for a question on the side. OpenCode needs `fork` and `move` over HTTP for it. Never `session/fork` with the folder of the copy: it succeeds, and works in the first folder. | 500 | 0c, W5, and the exception in [0007](../decisions/0007-acp-for-engines.md). Real | Open |
 | H13 | `flab opencode-acp`, an adapter over OpenCode's HTTP | – | – | Dropped: nearly all that we expected only there works over ACP. What is left happens between turns, and is in H12 ([96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)). |
