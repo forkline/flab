@@ -482,6 +482,10 @@ let asking: View | undefined
 let blocks: Lives | undefined
 /** The steps that say something that is only in the conversation, such as the title of a tool. */
 const hearHead = new Set<(now: Conversation) => void>()
+/** The names of files in the answers, which lead to their change. */
+let links: ReturnType<typeof fileLinks> | undefined
+/** When the change was read last, which is once for each turn and once at its end. */
+let changedIn: string | undefined
 
 /** The names of files in the answers, which lead to their change. */
 let links: ReturnType<typeof fileLinks> | undefined

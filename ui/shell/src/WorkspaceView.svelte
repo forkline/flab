@@ -190,7 +190,8 @@ function focusArrange() {
 
 /**
  * A joined one is one page: a line between its panels, and no row above them. What that row has is in
- * the list of conversations and in the menu of each panel. A phone and arranging have the row.
+ * the list of conversations and in the menu of each panel. A phone and arranging have the row, and so
+ * does one without a conversation: nothing else there has a menu and a head in every case.
  */
 const joined = $derived(
   workspace.layout?.joined === true &&
@@ -199,7 +200,7 @@ const joined = $derived(
     !ownHeading &&
     !instead &&
     !crumb &&
-    board.slots.length > 0,
+    board.slots.some(({ tool }) => tool.talks),
 )
 /** What can be done with all of the workspace, for the menus of its panels. */
 const acts = $derived.by((): Act[] | undefined => {
