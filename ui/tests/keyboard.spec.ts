@@ -49,6 +49,7 @@ test('every control can be reached with Tab, and shows it', async ({ page }) => 
     'Start a run',
     'Skip the navigation',
     'Today',
+    'Queue',
     'Work',
     'Runs 1 needs you',
     'Factories',
@@ -111,7 +112,7 @@ test('a run can be found and a theme chosen without a mouse', async ({ page }) =
   await expect(search).toBeFocused()
   await page.keyboard.type('go to')
   for (const key of ['ArrowDown', 'ArrowDown', 'ArrowUp', 'Enter']) await page.keyboard.press(key)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Work')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Queue')
   await expect(page.getByRole('main')).toBeFocused()
 
   await page.keyboard.press('Control+k')

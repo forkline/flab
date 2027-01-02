@@ -235,7 +235,7 @@ A person makes a workspace in the page, empty, as a copy of one that they have, 
 
 ### The list of workspaces
 
-New ones come after Flab's own, before Tools. **"Workspaces"** in the navigation and in the commands changes the order, hides one, copies one and removes one. The order and what is hidden are yours, in `workspace-order.json` of the data folder, with a turn for two tabs. **Flab opens on the first one that isn't hidden,** which is Today until you change it. A phone shows the first three, and the others are in the commands. A hidden one is in the commands too.
+New ones come after Flab's own, before Tools. **"Workspaces"** in the navigation and in the commands changes the order, hides one, copies one and removes one. The order and what is hidden are yours, in `workspace-order.json` of the data folder, with a turn for two tabs. **Flab opens on the first one that isn't hidden,** which is Today until you change it. A phone shows the first three, and the others are in the commands. A hidden one is in the commands too. If something needs you in one of those that the bar of a phone has no room for, the button of the commands says how many and where, and so does the line that leads there.
 
 - **One has to stay** to land on. If the only one that is shown is gone, Today is shown.
 - **Flab's own can't be removed,** only hidden.

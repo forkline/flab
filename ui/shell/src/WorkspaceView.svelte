@@ -8,6 +8,8 @@ import type { FileColumn, FilePlace, Problem } from './api.ts'
 import { type Arranger, idOf } from './arranging.svelte.ts'
 import { type Board, type Opened, type Tool, titleOf, waits } from './board.svelte.ts'
 import Cover from './Cover.svelte'
+import Elsewhere from './Elsewhere.svelte'
+import { elsewhere } from './elsewhere.svelte.ts'
 import ForNow from './ForNow.svelte'
 import { frameIn } from './frames.ts'
 import Held from './Held.svelte'
@@ -679,8 +681,9 @@ $effect(() => {
     </button>
   {/if}
   {#if phone}
-    <button aria-label="Commands" onclick={onCommands}>
+    <button aria-label={elsewhere.commands} onclick={onCommands}>
       <Icon path="M11 5a6 6 0 100 12 6 6 0 000-12M15.500 15.500L20 20" />
+      <Elsewhere />
     </button>
   {/if}
   <!-- They stand after the title, so one that came late would push those after it. They are seen
