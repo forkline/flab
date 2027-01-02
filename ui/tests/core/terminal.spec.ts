@@ -10,8 +10,8 @@ import { begin, button, keys, pane, rows, run, show, still, tabs } from './termi
 const hide = 'Control+`'
 const inFrame = (page: Page) =>
   expect
-    .poll(() => page.evaluate(() => document.activeElement instanceof HTMLIFrameElement))
-    .toBe(true)
+    .poll(() => page.evaluate(() => document.activeElement?.shadowRoot?.activeElement?.tagName))
+    .toBe('IFRAME')
 
 test('a shell in the folder of the conversation, typed into and read, also after a reload', async ({
   page,
