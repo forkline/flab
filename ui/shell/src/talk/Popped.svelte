@@ -53,16 +53,18 @@ function place() {
   const own = button.getBoundingClientRect()
   const field = button.closest('.strip')?.querySelector('[data-field]')?.getBoundingClientRect()
   const isUnder = field && own.top >= field.bottom - 1
-  const top = isUnder ? field.top : own.top
+  const isIn = field && button.closest('[data-field]')
+  const top = isUnder || isIn ? field.top : own.top
+  const bottom = isIn ? field.bottom : own.bottom
   const above = top - 12
-  const below = innerHeight - own.bottom - 12
+  const below = innerHeight - bottom - 12
   const isBelow = above < Math.min(320, below)
   const wide = Math.min(width, innerWidth - 16)
   panel.style.width = `${wide}px`
   const left = own.left + own.width / 2 > innerWidth / 2 && !isUnder ? own.right - wide : own.left
   panel.style.left = `${Math.max(8, Math.min(left, innerWidth - wide - 8))}px`
   panel.style.maxHeight = `${Math.max(0, Math.min(520, isBelow ? below : above))}px`
-  panel.style.top = isBelow ? `${own.bottom + 6}px` : 'auto'
+  panel.style.top = isBelow ? `${bottom + 6}px` : 'auto'
   panel.style.bottom = isBelow ? 'auto' : `${innerHeight - top + 6}px`
 }
 
@@ -80,7 +82,8 @@ $effect(() => {
       if (!panel) return
       if (!panel.matches(':popover-open')) panel.showPopover()
       place()
-      panel.focus({ preventScroll: true })
+      const first = panel.querySelector<HTMLElement>('[data-first]')
+      ;(first ?? panel).focus({ preventScroll: !first })
     })
   })
 })
@@ -182,7 +185,7 @@ $effect(() => {
     box-shadow: none;
   }
 
-  .opener > :global(span:not(.hidden)) {
+  .opener > :global(span:not(.hidden, .wraps)) {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

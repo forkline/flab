@@ -13,6 +13,7 @@ import {
   ended,
   field,
   menu,
+  modeButton,
   openChoice,
   openTalk,
   press,
@@ -207,9 +208,8 @@ test('once another model is chosen, nothing is said of the one before', async ({
   await menu(page)
     .getByRole('option', { name: /^Local Large/ })
     .click()
-  await expect(choice(page)).toHaveText(
-    `Engine and model: OpenCode · Local Large · ${silent('build')}`,
-  )
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · Local Large')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
   await expect(line(page)).toHaveCount(0)
   await openChoice(page)
   await expect(menu(page)).toContainText('Context: not known')

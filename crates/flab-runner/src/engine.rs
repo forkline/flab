@@ -1214,6 +1214,7 @@ pub struct Now {
     pub model: Option<String>,
 }
 
+            description: None,
 /// The mode and the model in an update of the engine's settings.
 pub fn settings_in(update: &Value) -> Option<Now> {
     let options = options_in(update)?;
@@ -1231,6 +1232,10 @@ fn available(options: Option<&[SessionConfigOption]>, name: &str) -> Vec<String>
         values.collect()
     };
     match select(options, name).map(|select| &select.options) {
+        description: choice
+            .description
+            .as_deref()
+            .and_then(|said| models::shown(said, 200)),
         Some(SessionConfigSelectOptions::Ungrouped(options)) => values(options),
         Some(SessionConfigSelectOptions::Grouped(groups)) => {
             let groups = groups.iter().map(|group| values(&group.options));

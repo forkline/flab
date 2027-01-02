@@ -30,6 +30,7 @@ import { goAlong, mostPictures, nameOf } from './kept-pictures.ts'
 import LargePicture from './LargePicture.svelte'
 import lookPrompt from './look.md?raw'
 import Made from './Made.svelte'
+import ModeChoice from './ModeChoice.svelte'
 import type { Making } from './making.ts'
 import { ownModeOf, sendsIn, shownOf } from './mode.ts'
 import NewTalk from './NewTalk.svelte'
@@ -240,15 +241,22 @@ const fromNext = $derived.by(() => {
 /** A message that couldn’t go. Another mode or model would try it again at once. */
 const isHeld = $derived(Boolean(talk?.held && !talk.lost && waiting.length > 0))
 /**
- * The mode that was chosen while it waits, and the model that was chosen after it. An arrow key on the
- * closed list can already choose a mode, so Flab hears both only with a press: on the button that names
- * the mode, or on “Send”.
+ * The mode that was chosen while it waits, and the model that was chosen after it. It is the message’s
+ * too, which goes at once when Flab hears it. So that is only with a press: on the button that names the
+ * mode, or on “Send”.
  */
 let picked = $state<{ id: string; mode: string; model?: string | undefined }>()
 const pickedMode = $derived(isHeld && picked?.id === conversation?.id ? picked?.mode : undefined)
 const pickedModel = $derived(pickedMode && picked?.model)
 /** The model that counts for the next message. Empty for the one that the engine has. */
 const nextModel = $derived(pickedModel ?? talk?.chosen_model)
+/** What is known of the models and the engines is read anew, when somebody is about to choose. */
+function learnAnew() {
+  void models?.read()
+  wish.learn()
+  for (const name of conversation ? [engine] : wish.engines)
+    if (!wish.about[name]?.missing) wish.check(name)
+}
 /** Another model has another size, which nobody knows before it answers. */
 const context = $derived(!nextModel || nextModel === talk?.model ? talk?.usage.context : undefined)
 const isOld = $derived(talk !== undefined && isOldIn(talk))
@@ -327,6 +335,10 @@ const unshown = $derived(
 )
 /** Which engine it is, and the usual model of each. */
 const hasEngine = $derived(wish.learned && (models === undefined || models.heard))
+/** Flab hasn’t said yet which engine, model and mode it is. */
+const loading = $derived(
+  conversation ? !talk || !(wish.learned || wish.unlearned) : !hasEngine,
+)
 const isShown = $derived(
   hasEngine && (making !== undefined || (services.productsRead && !services.notesLoading)),
 )
@@ -1930,51 +1942,59 @@ $effect(() => {
           <span class="space"></span>
           <!-- It comes back with the whole field. -->
           {#if !isCompact && open.length === 0 && (!conversation || !talk || talk.engine)}
-            <EngineModel
-              bind:this={chooser}
-              id="{id}-engine"
-              engine={wish.shown(engine, talk?.harness)}
-              engines={conversation
-                ? undefined
-                : wish.engines.map((name) => wish.shown(name))}
-              {known}
-              chosen={conversation ? nextModel : wish.model || undefined}
-              conversation={conversation
-                ? {
-                    model: talk?.model,
-                    context,
-                    isOld,
-                    commands: talk?.commands ?? [],
-                    descriptions: talk?.command_descriptions,
-                  }
-                : undefined}
-              loading={conversation ? !talk || !(wish.learned || wish.unlearned) : !hasEngine}
-              refused={needsModel}
-              closeOn={`${draftId} ${questions}`}
-              refuses={guard.refuses}
-              onEngine={(name) => {
-                wish.engine = name
-              }}
-              onModel={chooseModel}
-              modes={conversation ? modes : wish.modes(product)}
-              {shownMode}
-              isHere={!conversation && wish.ownMode(product).isHere}
-              mode={conversation ? talk?.mode : undefined}
-              chosenMode={(conversation ? (pickedMode ?? talk?.chosen_mode) : wish.mode) || undefined}
-              isHeld={sendMode !== undefined}
-              {isStarting}
-              isSending={phase === 'sending' && outgoing?.id === draftId}
-              onMode={chooseMode}
-              onOpen={() => {
-                void models?.read()
-                wish.learn()
-                for (const name of conversation ? [engine] : wish.engines)
-                  if (!wish.about[name]?.missing) wish.check(name)
-              }}
-              onAsk={models && !(conversation ? undefined : wish.missing)
-                ? () => void models.ask(engine).then(() => wish.learn())
-                : undefined}
-            />
+            <div class="choosing">
+              <EngineModel
+                bind:this={chooser}
+                id="{id}-engine"
+                engine={wish.shown(engine, talk?.harness)}
+                engines={conversation
+                  ? undefined
+                  : wish.engines.map((name) => wish.shown(name))}
+                {known}
+                chosen={conversation ? nextModel : wish.model || undefined}
+                conversation={conversation
+                  ? {
+                      model: talk?.model,
+                      context,
+                      isOld,
+                      commands: talk?.commands ?? [],
+                      descriptions: talk?.command_descriptions,
+                      paid: talk?.mode?.paid === true,
+                    }
+                  : undefined}
+                {loading}
+                refused={needsModel}
+                closeOn={`${draftId} ${questions}`}
+                refuses={guard.refuses}
+                onEngine={(name) => {
+                  wish.engine = name
+                }}
+                onModel={chooseModel}
+                onOpen={learnAnew}
+                onAsk={models && !(conversation ? undefined : wish.missing)
+                  ? () => void models.ask(engine).then(() => wish.learn())
+                  : undefined}
+              />
+              {#if !loading}
+                <ModeChoice
+                  id="{id}-mode"
+                  engine={wish.shown(engine, talk?.harness).title}
+                  isThere={conversation !== null}
+                  modes={conversation ? modes : wish.modes(product)}
+                  mode={conversation ? talk?.mode : undefined}
+                  {shownMode}
+                  isHere={!conversation && wish.ownMode(product).isHere}
+                  chosen={(conversation ? (pickedMode ?? talk?.chosen_mode) : wish.mode) || undefined}
+                  isHeld={sendMode !== undefined}
+                  {isStarting}
+                  isSending={phase === 'sending' && outgoing?.id === draftId}
+                  closeOn={`${draftId} ${questions}`}
+                  refuses={guard.refuses}
+                  onMode={chooseMode}
+                  onOpen={learnAnew}
+                />
+              {/if}
+            </div>
           {/if}
           {#if isWorking}
             <button
@@ -2451,6 +2471,12 @@ $effect(() => {
     flex: 1;
   }
 
+  .choosing {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
   .point {
     flex: none;
     min-height: 32px;
@@ -2592,10 +2618,30 @@ $effect(() => {
       padding: 8px 10px 10px;
     }
 
-    /* The engine, the model and the mode have the first line, and all of the buttons the second. */
     .row {
       flex-wrap: wrap;
       row-gap: 0;
+    }
+
+    .choosing {
+      flex-basis: 100%;
+      order: -1;
+      margin-left: -8px;
+    }
+  }
+
+  /* The model and the mode have the first line, and all of the buttons the second. That goes by the
+     width of the field and never by what stands in it, so nothing that comes or goes moves it. */
+  @container strip (width < 440px) {
+    .row {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+
+    .choosing {
+      flex-basis: 100%;
+      order: -1;
+      margin-left: -8px;
     }
   }
 

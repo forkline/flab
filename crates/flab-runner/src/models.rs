@@ -486,7 +486,7 @@ mod tests {
         let modes = json!([
             mode("ask", "Ask", json!({"flab/asks": "changes"})),
             mode("free", "Free", json!({"flab/asks": "never"})),
-            mode("odd", "Odd", Value::Null),
+            {"value": "odd", "name": "Odd", "description": "Does\n odd things"},
         ]);
         let option = json!({
             "id": "mode", "name": "Mode", "type": "select",
@@ -584,14 +584,21 @@ mod tests {
     }
 
     #[test]
-    fn the_name_of_a_mode_has_nothing_that_cannot_be_seen() {
-        let mode = json!({"value": "x", "name": "Asks\u{200b} \u{202e}before\nchanges"});
+    fn the_words_of_a_mode_have_nothing_that_cannot_be_seen() {
+        let mode = json!({
+            "value": "x",
+            "name": "Asks\u{200b} \u{202e}before\nchanges",
+            "description": format!("Plans\u{200b}\nonly{}", ".".repeat(300)),
+        });
         let option = json!({
             "id": "mode", "name": "Mode", "type": "select", "currentValue": "x", "options": [mode],
         });
         let options: Vec<SessionConfigOption> = serde_json::from_value(json!([option])).unwrap();
-        let name = mode_of(Some(&options)).unwrap().name;
-        assert_eq!(name.as_deref(), Some("Asks before changes"));
+        let mode = mode_of(Some(&options)).unwrap();
+        assert_eq!(mode.name.as_deref(), Some("Asks before changes"));
+        let described = mode.description.unwrap();
+        assert!(described.starts_with("Plans only..."), "{described}");
+        assert_eq!(described.chars().count(), 200);
     }
 
     #[test]

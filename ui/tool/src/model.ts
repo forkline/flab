@@ -943,6 +943,8 @@ export interface ConversationSummary {
     /** The engine's own word for it. */
     mode: string
     name?: string
+    /** What the engine says that it does, in one line. */
+    description?: string
     /** How much it asks, if the engine says it in Flab's words. */
     asks?: string
     /** It uses an API key, so the person pays for what is used. */
@@ -1114,7 +1116,11 @@ export interface ConversationDetails {
    * The mode that its latest session was opened with, and what it can be changed to. `modes` is only
    * for Flab's own tools.
    */
-  opened?: { at: string; mode: string; modes?: { mode: string; name?: string }[] }
+  opened?: {
+    at: string
+    mode: string
+    modes?: { mode: string; name?: string; description?: string }[]
+  }
   /**
    * The messages that weren't sent yet. They become entries when they are. Their cards by name only:
    * who takes a message back gets all of them. `text` and `along` are only for Flab's own tools.

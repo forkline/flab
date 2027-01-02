@@ -306,10 +306,10 @@ test('the name of a mode never passes for what Flab says of it', () => {
 
 test('what helps with a mode never names a list that isn’t there', () => {
   const refused = "the engine doesn't take the mode “Plan” (it has none)"
-  expect(helpFor(refused, true, false)).toContain('Choose a mode where the model is')
+  expect(helpFor(refused, true, false)).toContain('Choose a mode beside the model')
   expect(helpFor(refused, false, false)).toBe('Take it back, and begin a new conversation with it.')
   const other = "the engine began in the mode “Plan”, and the field couldn't say it"
-  expect(helpFor(other, true, false)).toContain('choose another one where the model is')
+  expect(helpFor(other, true, false)).toContain('choose another one beside the model')
   expect(helpFor(other, false, false)).toBe('The button says in which mode it goes.')
 })
 

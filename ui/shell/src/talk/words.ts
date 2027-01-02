@@ -42,12 +42,12 @@ export const hasJustSaid = (reason: string | undefined) =>
 
 /**
  * What a person can do about an engine that doesn't start, lets nobody in or lacks a model.
- * `hasModes`: there is a list of modes where the model is. `isPicked`: they chose one for what waits,
+ * `hasModes`: there is a list of modes beside the model. `isPicked`: they chose one for what waits,
  * which a model doesn't send then.
  */
 export function helpFor(reason: string, hasModes: boolean, isPicked: boolean) {
   if (beganOtherwise(reason))
-    return `The button says in which mode it goes.${hasModes ? ' You can first choose another one where the model is.' : ''}`
+    return `The button says in which mode it goes.${hasModes ? ' You can first choose another one beside the model.' : ''}`
   if (hasNoModesNow(reason) || (refusesMode(reason) && !hasModes))
     return 'Take it back, and begin a new conversation with it.'
   if (refusesModel(reason))
@@ -55,7 +55,7 @@ export function helpFor(reason: string, hasModes: boolean, isPicked: boolean) {
       ? 'Choose another model in the field, and then press the button that names the mode.'
       : 'Choose another model in the field, and your message goes with that one.'
   if (refusesMode(reason))
-    return 'Choose a mode where the model is, and then send your message in that one.'
+    return 'Choose a mode beside the model, and then send your message in that one.'
   if (/could not start/i.test(reason))
     return 'Flab starts the engine with a command from settings.json. Is it installed, and does the command work in a terminal?'
   if (/sign(ed)?.?in|log(ged)?.?in|auth|credential|api.?key|unauthor|\b401\b/i.test(reason))

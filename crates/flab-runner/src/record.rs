@@ -48,6 +48,9 @@ pub struct Mode {
     pub mode: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// What the engine says that it does, in one line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     /// How much it asks, if the engine says it in Flab's words: `changes`, `files` or `never`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asks: Option<String>,
