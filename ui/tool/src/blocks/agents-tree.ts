@@ -1,8 +1,7 @@
 /** Which agents belong to whom, what is folded, and what a person has to know at once. */
 
-import { visibly } from '../visibly.ts'
-
 import type { AgentStop } from '../model.ts'
+import { visibly } from '../visibly.ts'
 
 export type AgentRowState =
   | 'queued'

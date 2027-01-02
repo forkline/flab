@@ -230,7 +230,9 @@ const holdBack = (page: Page) =>
           if (asks && keyboard === 'before') return setTimeout(() => hear.call(this, event), 30)
           hear.call(this, event)
           if (!asks || keyboard !== 'late') return
-          const frame = document.querySelector<HTMLElement>('iframe[title="Now"]')
+          const frame = [...document.querySelectorAll('.framed')]
+            .map((place) => place.shadowRoot?.querySelector<HTMLElement>('iframe[title="Now"]'))
+            .find((one) => one)
           setTimeout(() => frame?.focus(), 30)
         })
       },

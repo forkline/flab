@@ -112,8 +112,8 @@ const scenes: Record<string, { talk: typeof talk; show(page: Page): Promise<void
   keep: {
     talk,
     async show(page) {
-      await strip(page).getByRole('button', { name: 'Keep…' }).click()
-      await expect(page.getByRole('dialog').locator('.row').first()).toBeVisible()
+      await strip(page).getByRole('button', { name: 'Commit…' }).click()
+      await expect(page.getByRole('dialog').getByRole('region', { name: 'Files' })).toBeVisible()
     },
   },
   large: {

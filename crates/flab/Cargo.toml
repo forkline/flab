@@ -21,6 +21,11 @@ path = "../flab-runner/tests/fake_agent/agent.rs"
 name = "fake-claude"
 path = "../flab-claude/tests/fake_claude/claude.rs"
 
+# Keeps what a real engine says, and says it again. See `tests/recordings`.
+[[example]]
+name = "tape"
+path = "tests/recordings/tape.rs"
+
 # A stand-in for `flab-app`, the program of Flab's window, without any window.
 [[example]]
 name = "fake-app"

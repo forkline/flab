@@ -1008,6 +1008,8 @@ export interface ConversationSummary {
    * Flab’s own gets `yes`.
    */
   failed?: string
+  /** A limit of the engine is why it failed, until this time if the engine named one. */
+  limit?: { until?: string }
   /**
    * A message of yours waits and can’t be sent, and why. In a list and a query, a tool that isn’t
    * Flab’s own gets `yes`.
@@ -1537,12 +1539,18 @@ export type Entry = {
         | 'model'
         | 'branch'
         | 'branch_failed'
+        /** The engine shortened what it remembers. */
+        | 'summary'
+        /** The turn ran into a limit of the engine. */
+        | 'limit'
         /** A person chose to go on without the commands that prepare the private copy. */
         | 'unprepared'
         /** Only elsewhere: what it was given to do. */
         | 'task'
       text?: string
       by?: Asker
+      /** When the limit counts until, if the engine named a time. */
+      until?: string
     }
 )
 

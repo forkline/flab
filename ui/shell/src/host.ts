@@ -29,6 +29,7 @@ import {
   type Theme,
 } from '@forkline/flab-tool/protocol'
 import { type ActionAsks, type FlabApi, type Reader, Refusal } from './api.ts'
+import { withKeyboard } from './frames.ts'
 import { createGate } from './gate.ts'
 import { parseMessage } from './messages.ts'
 import { createPresses } from './press.ts'
@@ -103,7 +104,7 @@ const goesThroughPage = [
 /** These put something at the field of a conversation. */
 const ofField = ['flab/conversation.comment', 'flab/conversation.draft']
 /** These are about a conversation, which the tool has to read. */
-const ofConversation = [...ofField, 'flab/conversation.stop_agent']
+const needsConversation = [...ofField, 'flab/conversation.stop_agent']
 /** The one thing that Flab asks about, for every tool: nothing brings back the work that ends. */
 export const asksFirst = 'flab/run.cancel'
 
@@ -279,8 +280,10 @@ interface Options {
 export interface Link {
   /** It is in a ticket that Flab gave the tool, exactly like this. */
   isGiven(href: string): boolean
-  /** Opens it with the press in the tool. False if it's too late for that. */
-  open(href: string): boolean
+  /**
+   * Opens it with the press in the tool, in a window or by `go`. False if it's too late for that.
+   */
+  open(href: string, go?: (href: string) => void): boolean
   /** They pressed something in the tool for it. Otherwise it may have been a press on Flab's page. */
   isSure: boolean
   hold?: Hold | undefined
@@ -676,7 +679,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     if (action === 'flab/branch.check' && !reads('flab/ticket')) return notCheckedHere
     if (action === 'flab/work.create' && ref?.kind === 'flab/ticket' && !reads(ref.kind))
       return outOfReach(ref.kind)
-    if (ofConversation.includes(action ?? '') && !reads('flab/conversation'))
+    if (needsConversation.includes(action ?? '') && !reads('flab/conversation'))
       return '“reads” in extension.yaml doesn’t have flab/conversation.'
     if (ref?.kind !== 'flab/conversation' || !isThere(ref)) return
     const may = isShown(ref) || reads('flab/connection')
@@ -932,7 +935,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
    * Whether the person is in this tool. Otherwise a tool could open dialogs while you do something
    * else. The focus comes from the tool's process by another way, sometimes after the message.
    */
-  async function hasKeyboard(isHere = () => document.activeElement === frame) {
+  async function hasKeyboard(isHere = () => withKeyboard() === frame) {
     const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
     if (!isHere()) await wait(150)
     // Flab takes the keyboard back one task after a tool got it, or when it heard of no press for a
@@ -1237,6 +1240,7 @@ const ofAgent = {
   folded: true,
   seen: true,
   can: true,
+  stop: { state: true, why: true },
   cannot: { message: true, answer: true, stop: true, wake: true },
 } as const satisfies Fields<Agent> & { [K in OfAConnection]: true }
 /** With what belongs to a conversation, so it needs the right to read those too. */

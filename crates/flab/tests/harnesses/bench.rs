@@ -65,6 +65,9 @@ pub struct Harness {
     pub signed_out: Option<bool>,
     /// A variable from which it takes a key.
     pub key: &'static str,
+    /// Changes the variables of `settings` so that the engine is signed in as somebody whose limit
+    /// it names.
+    pub with_limits: fn(&mut Vec<(&'static str, String)>),
     /// For one that only says after a press whether somebody is signed in: a file that its server
     /// makes in the home, and so shows that one has run.
     pub on_press: Option<&'static str>,
@@ -87,7 +90,7 @@ impl Harness {
         let dir = folder();
         let model = Model::new([])?;
         let mut command = Command::new((self.program)());
-        environment(&mut command, self, dir.path(), &model.model);
+        environment(&mut command, self, dir.path(), &model.model, false);
         // A file, so that nothing that holds a pipe open can keep the test waiting.
         let said = dir.path().join("version");
         let out = fs::File::create(&said).map_err(|error| error.to_string())?;
@@ -128,9 +131,19 @@ pub fn folder() -> TempDir {
 }
 
 /// All that the engine gets, and whatever starts it.
-fn environment(command: &mut Command, harness: &Harness, dir: &Path, model: &FakeModel) {
+fn environment(
+    command: &mut Command,
+    harness: &Harness,
+    dir: &Path,
+    model: &FakeModel,
+    limits: bool,
+) {
     empty_environment(command, dir);
-    command.envs((harness.settings)(dir, model));
+    let mut variables = (harness.settings)(dir, model);
+    if limits {
+        (harness.with_limits)(&mut variables);
+    }
+    command.envs(variables);
 }
 
 /// The same without anything of one engine.
@@ -424,6 +437,10 @@ pub struct Chat<'a> {
     turns: Cell<usize>,
     /// How many messages were held back, as far as a check expected it.
     held: Cell<usize>,
+    /// The engine is signed in as somebody whose limit it names.
+    limits: Cell<bool>,
+    /// More variables for the runner, which its engine inherits.
+    variables: Vec<(&'static str, String)>,
 }
 
 impl<'a> Chat<'a> {
@@ -447,6 +464,8 @@ impl<'a> Chat<'a> {
             model: Model::new(script)?,
             turns: Cell::new(0),
             held: Cell::new(0),
+            limits: Cell::new(false),
+            variables: Vec::new(),
         };
         // Flab's server, which the engine gets, opens this as its data folder.
         let data = fs::DirBuilder::new().mode(0o700).create(chat.path("data"));
@@ -483,7 +502,13 @@ impl<'a> Chat<'a> {
         &self.model.model
     }
 
-    fn run_dir(&self) -> PathBuf {
+    /// The other model of this harness, and its mode in which it doesn't ask.
+    #[allow(dead_code)] // The recordings use it.
+    pub fn others(&self) -> (&'static str, &'static str) {
+        (self.harness.other_model.0, self.harness.free_mode)
+    }
+
+    pub fn run_dir(&self) -> PathBuf {
         self.path("data/conversations/c1")
     }
 
@@ -573,8 +598,34 @@ impl<'a> Chat<'a> {
 
     fn command(&self, program: &Path) -> Command {
         let mut command = Command::new(program);
-        environment(&mut command, self.harness, self.dir.path(), self.model());
+        let limits = self.limits.get();
+        environment(
+            &mut command,
+            self.harness,
+            self.dir.path(),
+            self.model(),
+            limits,
+        );
+        command.envs(self.variables.iter().map(|(name, value)| (name, value)));
         command
+    }
+
+    /// Has Flab start this command as the engine of the conversation, with these variables.
+    #[allow(dead_code)] // The recordings use it.
+    pub fn with_engine(
+        mut self,
+        engine: Vec<String>,
+        variables: Vec<(&'static str, String)>,
+    ) -> Result<Self, String> {
+        self.set_engine(|_| engine)?;
+        self.variables = variables;
+        Ok(self)
+    }
+
+    /// See [`Harness::with_limits`].
+    pub fn with_limits(self) -> Self {
+        self.limits.set(true);
+        self
     }
 
     /// Starts a runner, which keeps its engine until it is stopped.
@@ -636,22 +687,26 @@ impl<'a> Chat<'a> {
 
     /// Has Flab start the engine through a file that keeps all that Flab sends to it.
     pub fn tapped(self) -> Result<Self, String> {
-        let file = self.run_dir().join("conversation.json");
-        let about = fs::read(&file).map_err(|error| error.to_string())?;
-        let about = serde_json::from_slice::<Value>(&about);
-        let mut about = about.map_err(|error| error.to_string())?;
-        let engine = about["engine"]["command"].as_array().cloned();
         let tap = [
             "/bin/sh".to_owned(),
             "-c".to_owned(),
             r#"tee -a "$0" | "$@""#.to_owned(),
             self.path("to-engine").display().to_string(),
         ];
-        let command = tap.into_iter().map(Value::from);
-        let command = command.chain(engine.unwrap_or_default());
-        about["engine"]["command"] = command.collect();
-        fs::write(file, about.to_string()).map_err(|error| error.to_string())?;
+        self.set_engine(|engine| tap.into_iter().chain(engine).collect())?;
         Ok(self)
+    }
+
+    /// Changes the command of the engine in what the conversation was started with.
+    fn set_engine(&self, change: impl FnOnce(Vec<String>) -> Vec<String>) -> Result<(), String> {
+        let file = self.run_dir().join("conversation.json");
+        let about = fs::read(&file).map_err(|error| error.to_string())?;
+        let about = serde_json::from_slice::<Value>(&about);
+        let mut about = about.map_err(|error| error.to_string())?;
+        let engine = serde_json::from_value(about["engine"]["command"].clone());
+        let engine = engine.map_err(|error| error.to_string())?;
+        about["engine"]["command"] = change(engine).into();
+        fs::write(file, about.to_string()).map_err(|error| error.to_string())
     }
 
     /// The methods of all that a tapped engine got, without the answers to its own requests.

@@ -82,9 +82,7 @@ fn library_files(library: &Path) -> io::Result<Vec<PathBuf>> {
             return Ok(Vec::new());
         }
     }
-    for folder in [source.clone(), source.join("blocks")] {
-        files.extend(entries(&folder)?.into_iter().filter(|file| file.is_file()));
-    }
+    add_all(&source, &mut files)?;
     Ok(files)
 }
 

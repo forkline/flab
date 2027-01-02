@@ -401,6 +401,16 @@ While a turn works, after one that was cut off or failed, and after one that end
 
 **By itself Flab says it only from 80% on,** in [one quiet line below the field](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field). Engines make a summary of what was said earlier before the context is full: Claude Code at 92 to 97% of it in [experiment 133](../experiments/0133-how-full-an-engine-says-its-context-is.md). Details can get lost then, so the line says that, and names the engine as the one that does it. There is no line from an unsure size. A screen reader hears once that the context gets full, and gets the numbers as the description of the list.
 
+### A summary and a limit
+
+**Built on 2 January 2027.** Two things that happen to a conversation get one quiet line each, like "You stopped it": no card, and the same after a reload, because both follow from the record.
+
+- **"Summarized here"** stands where the engine shortened what it remembers, under the agent that it did this for. Only a summary that went through gets one.
+- **"Limit until 15:00"** stands where a turn ended at a limit, if the engine said until when. It is your clock, with the day if that is another one than the limit was met. Without a time it says "Limit reached". The line takes the place of "It failed", and the record has it as `limit.reached`. The list of conversations says the same words instead of "Failed", from `limit` beside `failed`, until the next turn.
+- **What you wrote stays, and isn't sent again by itself.** Nothing of Flab's waits for the time to pass.
+- **Only what an engine says in so many words.** Flab reads no time and no limit out of the text of an error. OpenCode names the limit in the error of the turn, with how long to wait. Claude Code names it [to somebody with a subscription](0100-claude-code-through-an-adapter-of-flabs-own.md#what-building-it-settled). With a key, a limit is an error like any other, with the engine's own sentence.
+- **Each harness says whether it can tell them,** as `tell_summaries` and `tell_limits` of [its description](0007-acp-for-engines.md#a-harness-describes-itself). The page asks that, and never an engine's name.
+
 ### The agent's list of tasks
 
 **Built on 1 January 2027.** An agent can keep a list of what it has to do, where its engine has one ([0007](0007-acp-for-engines.md#a-harness-describes-itself)). A conversation gives it as `tasks`: `entries` with `text` and `status`, and `left_out` for those that are too many. It is missing while there is none. It follows from the record, so it is the same after a reload and after a restart. A tool of your own doesn't get it. Flab switches the engine's list on for its conversations, unless you [switched that off in Settings](0007-acp-for-engines.md#a-harness-describes-itself).

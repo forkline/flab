@@ -970,9 +970,9 @@ fn what_the_copy_holds_is_counted_until_it_is_kept_or_gone() {
     bench.git("shop", &["branch", "mine", &commit]);
     assert_eq!(in_copy(&server, &own), held(0, 0, 0));
 
-    // More was changed, and the next branch has all of it, also what the first one has.
+    // More was changed, and a commit on top of the branch has only that. A new branch has all of it.
     turn(&server, &own, 3);
-    assert_eq!(in_copy(&server, &own), held_and(2, 4, 1, "partly", true));
+    assert_eq!(in_copy(&server, &own), held_and(1, 1, 0, "partly", true));
     assert_eq!(shown_files(&server, &own), 2);
 
     // All is as it was at the start.

@@ -66,8 +66,8 @@ pub use same::Covers;
 pub use shows::{Named, Shows};
 pub use started::Started;
 pub use state::{
-    Allowed, Allows, Asks, Became, Closing, ContextUse, Kind, Look, MAIN, Open, Report, RunsOn,
-    State, Unprepared, Usage, Watch, has_runner,
+    Allowed, Allows, Asks, Became, Closing, ContextUse, Kind, Limited, Look, MAIN, Open, Report,
+    RunsOn, State, Unprepared, Usage, Watch, has_runner,
 };
 pub use tasks::{Task, Tasks};
 pub use turns::{ChangedFile, Changes, changes, repository_of};

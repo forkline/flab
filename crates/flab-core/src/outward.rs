@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use flab_runner::asker::{Asker, Through, Who};
-use flab_runner::git::outward::{self, Differs, Heads, NewCommit, Outgoing, Outward, Remote};
+use flab_runner::git::outward::{
+    self, Differs, Heads, NewCommit, Outgoing, Outward, Remote, Starts,
+};
 use flab_runner::talk::{self, Card, Place};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -75,6 +77,9 @@ fn may_push(by: &Asker) -> Result<()> {
 pub struct NewGitLook {
     /// By default the one of the last step, and else one that Flab proposes.
     pub branch: Option<String>,
+    /// Asks neither the remote nor `gh`, so that a page can do it by itself. It names the remote
+    /// as the settings have it. With what it says, only a commit can be pressed.
+    pub only_here: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -167,7 +172,12 @@ pub struct GitLook {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub identity: Option<String>,
     pub signs: bool,
+    /// What a commit and a push would start.
     pub hooks: Vec<HookAbout>,
+    /// Settings of the repository, not of the person, whose program takes part, such as
+    /// `core.sshcommand`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub programs: Vec<String>,
     /// Why there is no commit, no push or no pull request to press. Missing where there is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub no_commit: Option<String>,
@@ -187,11 +197,25 @@ pub struct RemoteAbout {
     /// `owner/name` on GitHub. Missing for another host.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub github: Option<String>,
+    /// The settings send a push to `address`, which isn't the repository in `github`.
+    #[serde(skip_serializing_if = "is_false")]
+    pub pushes_elsewhere: bool,
+    /// It has no branch, so the first one that is pushed becomes its default.
+    #[serde(skip_serializing_if = "is_false")]
+    pub is_empty: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes it so")]
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct HookAbout {
     pub name: &'static str,
+    /// The setting that it stands in, such as `hook.lint`. Missing for a file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setting: Option<String>,
     /// It is a file of the folder that the agent worked in.
     pub of_the_work: bool,
 }
@@ -371,11 +395,7 @@ struct Far {
 
 impl Far {
     fn is_default(&self, branch: &str) -> bool {
-        match &self.base {
-            Some(base) => base == branch || self.heads.default.as_deref() == Some(branch),
-            // Nobody says which it is, so the usual names count.
-            None => branch == "main" || branch == "master",
-        }
+        self.base.as_deref() == Some(branch)
     }
 }
 
@@ -384,9 +404,19 @@ fn stamp(of: &Value) -> String {
     hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// What a press would start, so that one that changed since the look isn't started.
+fn started(starts: &Starts) -> Value {
+    let hooks = starts.hooks.iter();
+    let hooks = hooks.map(|one| json!([one.name, one.setting, one.hash]));
+    let programs = starts.programs.iter();
+    let programs = programs.map(|one| json!([one.setting, one.hash]));
+    hooks.chain(programs).collect()
+}
+
 fn changed_since() -> Error {
     Error::Conflict(
-        "something changed since you looked: the branch, the remote or the files. Look again"
+        "something changed since you looked: the branch, the remote, a hook or the files. Look \
+         again"
             .to_owned(),
     )
 }
@@ -612,20 +642,29 @@ impl Core {
         }))
     }
 
-    fn commit_seen(local: &Local) -> String {
+    fn commit_seen(local: &Local, starts: &Starts) -> String {
         stamp(&json!([
             local.branch,
             local.parent,
             local.current,
             local.status.tree,
             local.status.files,
+            started(starts),
         ]))
     }
 
-    fn push_seen(branch: &str, tip: Option<&str>, far: Option<&Far>) -> String {
-        let far =
-            far.map(|far| json!([far.remote.name, far.remote.url, far.base, far.heads.branch]));
-        stamp(&json!([branch, tip, far]))
+    fn push_seen(branch: &str, tip: Option<&str>, far: Option<&Far>, starts: &Starts) -> String {
+        let far = far.map(|far| {
+            let (remote, heads) = (&far.remote, &far.heads);
+            json!([
+                remote.name,
+                remote.url,
+                far.base,
+                heads.branch,
+                heads.is_empty
+            ])
+        });
+        stamp(&json!([branch, tip, far, started(starts)]))
     }
 
     fn request_seen(branch: &str, tip: Option<&str>, github: Option<&str>, far: &Far) -> String {
@@ -640,10 +679,16 @@ impl Core {
         if let Some(problem) = &far.problem {
             return Some(format!("the remote couldn't be asked: {problem}"));
         }
+        let name = &far.remote.name;
         if far.is_default(branch) {
             return Some(format!(
-                "{branch} is the default branch of {}, which Flab never pushes to",
-                far.remote.name
+                "{branch} is the default branch of {name}, which Flab never pushes to"
+            ));
+        }
+        if far.base.is_none() && !far.heads.is_empty {
+            return Some(format!(
+                "{name} doesn't say which branch is its default, and Flab never pushes to that \
+                 one. Push {branch} in a terminal"
             ));
         }
         let Some(tip) = &local.tip else {
@@ -663,9 +708,23 @@ impl Core {
         let of = self.outward_of(id).await?;
         let branch = self.proposed(&of, new.branch.as_deref()).await?;
         let local = Self::local(&of, branch.clone()).await?;
-        let far = Self::far(&of, &branch).await?;
-        let github = match &far {
-            Some(far) => outward::on_github(&far.remote).await,
+        let far = match new.only_here {
+            true => None,
+            false => Self::far(&of, &branch).await?,
+        };
+        let (remote, base) = match &far {
+            Some(far) => (Some(far.remote.clone()), far.base.clone()),
+            None if new.only_here => match of.git.remote(&branch).await? {
+                Some(remote) => {
+                    let base = of.git.last_default(&remote).await;
+                    (Some(remote), base)
+                }
+                None => (None, None),
+            },
+            None => (None, None),
+        };
+        let github = match &remote {
+            Some(remote) => outward::on_github(remote).await,
             None => None,
         };
         let outgoing = match (&local.tip, &far) {
@@ -680,8 +739,8 @@ impl Core {
                 );
                 of.git.outgoing(tip, &known, of.copy.as_deref()).await?
             }
-            (Some(tip), None) => of.git.outgoing(tip, &[], None).await?,
-            (None, _) => Outgoing::default(),
+            (Some(tip), None) if !new.only_here => of.git.outgoing(tip, &[], None).await?,
+            _ => Outgoing::default(),
         };
         let behind = match (
             far.as_ref().and_then(|far| far.heads.branch.as_ref()),
@@ -699,13 +758,19 @@ impl Core {
             _ => false,
         };
         let (pull_request, pull_request_problem) = match &github {
-            Some(repository) => match self.pull_request_of(repository, &branch).await {
-                Ok(found) => (found, None),
-                Err(error) => (None, Some(error.to_string())),
-            },
-            None => (None, None),
+            Some(github) if !new.only_here => {
+                match self.pull_request_of(&github.repository, &branch).await {
+                    Ok(found) => (found, None),
+                    Err(error) => (None, Some(error.to_string())),
+                }
+            }
+            _ => (None, None),
         };
-        let no_push = Self::no_push(&local, far.as_ref());
+        let not_asked = || Some("the remote wasn't asked".to_owned());
+        let no_push = match new.only_here {
+            true => not_asked(),
+            false => Self::no_push(&local, far.as_ref()),
+        };
         let no_pull_request = match (&github, &far) {
             (Some(_), Some(far)) => {
                 if pull_request.as_ref().is_some_and(|one| one.state == "open") {
@@ -720,19 +785,32 @@ impl Core {
                     None
                 }
             }
+            _ if new.only_here => not_asked(),
             _ => Some("the remote isn't on GitHub. Push, and open it there".to_owned()),
         };
+        let at_commit = of.git.commit_starts().await?;
+        let at_push = of.git.push_starts().await?;
         let seen = Seen {
-            commit: Self::commit_seen(&local),
-            push: Self::push_seen(&branch, local.tip.as_deref(), far.as_ref()),
+            commit: Self::commit_seen(&local, &at_commit),
+            push: Self::push_seen(&branch, local.tip.as_deref(), far.as_ref(), &at_push),
             pull_request: far.as_ref().map_or_else(String::new, |far| {
-                Self::request_seen(&branch, local.tip.as_deref(), github.as_deref(), far)
+                let github = github.as_ref().map(|one| one.repository.as_str());
+                Self::request_seen(&branch, local.tip.as_deref(), github, far)
             }),
         };
-        let hooks = of.git.hooks().await?.into_iter().map(|hook| HookAbout {
-            name: hook.name,
-            of_the_work: hook.of_the_work,
-        });
+        let mut hooks = Vec::new();
+        for hook in at_commit.hooks.into_iter().chain(at_push.hooks) {
+            let hook = HookAbout {
+                name: hook.name,
+                setting: hook.setting,
+                of_the_work: hook.of_the_work,
+            };
+            if !hooks.contains(&hook) {
+                hooks.push(hook);
+            }
+        }
+        let programs = at_commit.programs.into_iter().chain(at_push.programs);
+        let programs: BTreeSet<_> = programs.map(|one| one.setting).collect();
         let identity = of.git.identity().await;
         let no_commit = local.no_commit.clone().or_else(|| {
             identity.is_none().then(|| {
@@ -744,11 +822,13 @@ impl Core {
             place: if of.copy.is_some() { "copy" } else { "folder" },
             new_branch: local.tip.is_none(),
             current: local.current,
-            base: far.as_ref().and_then(|far| far.base.clone()),
-            remote: far.as_ref().map(|far| RemoteAbout {
-                name: far.remote.name.clone(),
-                address: outward::address(&far.remote.url),
-                github: github.clone(),
+            base,
+            remote: remote.map(|remote| RemoteAbout {
+                address: outward::address(&remote.url),
+                name: remote.name,
+                pushes_elsewhere: github.as_ref().is_some_and(|one| one.pushes_elsewhere),
+                github: github.map(|one| one.repository),
+                is_empty: far.as_ref().is_some_and(|far| far.heads.is_empty),
             }),
             remote_problem: far.as_ref().and_then(|far| far.problem.clone()),
             files: local.status.files,
@@ -760,7 +840,8 @@ impl Core {
             title: talk::proposal(&of.dir)?,
             identity,
             signs: of.git.signs().await,
-            hooks: hooks.collect(),
+            hooks,
+            programs: programs.into_iter().collect(),
             no_commit,
             no_push,
             no_pull_request,
@@ -782,7 +863,7 @@ impl Core {
         let of = self.outward_of(id).await?;
         Outward::check_branch(&new.branch)?;
         let local = Self::local(&of, new.branch.clone()).await?;
-        if Self::commit_seen(&local) != new.seen {
+        if Self::commit_seen(&local, &of.git.commit_starts().await?) != new.seen {
             return Err(changed_since());
         }
         if let Some(why) = local.no_commit {
@@ -794,24 +875,28 @@ impl Core {
                 "write a message for the commit, of at most 20 000 bytes".to_owned(),
             ));
         }
-        let listed: BTreeSet<_> = local.status.files.iter().map(|one| &one.path).collect();
-        let files: BTreeSet<_> = new.files.iter().collect();
-        if files.is_empty() || !files.is_subset(&listed) {
+        let wanted: BTreeSet<_> = new.files.iter().collect();
+        let listed = local.status.files.iter();
+        let files: Vec<_> = listed
+            .filter(|file| wanted.contains(&file.path))
+            .cloned()
+            .collect();
+        if files.is_empty() || files.len() < wanted.len() {
             return Err(Error::Invalid(
                 "choose at least one file, and only ones that the look listed".to_owned(),
             ));
         }
         let mut step = begun(&of.dir, StepKind::Commit, &new.branch, by);
-        step.files = files.into_iter().cloned().collect();
+        step.files = files.iter().map(|file| file.path.clone()).collect();
         let in_place = of.copy.is_none();
         let switch = in_place && local.current.as_deref() != Some(new.branch.as_str());
-        let files = step.files.clone();
-        let git = of.git;
+        let (git, skip) = (of.git, of.skip);
         let work = async move {
             let new = NewCommit {
                 branch: &new.branch,
                 parent: &local.parent,
                 files: &files,
+                skip: &skip,
                 message: &message,
                 in_place,
                 switch,
@@ -834,7 +919,9 @@ impl Core {
         Outward::check_branch(&new.branch)?;
         let local = Self::local(&of, new.branch.clone()).await?;
         let far = Self::far(&of, &new.branch).await?;
-        if Self::push_seen(&new.branch, local.tip.as_deref(), far.as_ref()) != new.seen {
+        let starts = of.git.push_starts().await?;
+        let tip = local.tip.as_deref();
+        if Self::push_seen(&new.branch, tip, far.as_ref(), &starts) != new.seen {
             return Err(changed_since());
         }
         if let Some(why) = Self::no_push(&local, far.as_ref()) {
@@ -881,11 +968,12 @@ impl Core {
         let Some(far) = Self::far(&of, &new.branch).await? else {
             return Err(Error::Conflict("the repository has no remote".to_owned()));
         };
-        let Some(repository) = outward::on_github(&far.remote).await else {
+        let Some(github) = outward::on_github(&far.remote).await else {
             return Err(Error::Conflict(
                 "the remote isn't on GitHub, so open it at the host".to_owned(),
             ));
         };
+        let repository = github.repository;
         let seen = Self::request_seen(&new.branch, tip.as_deref(), Some(&repository), &far);
         if seen != new.seen {
             return Err(changed_since());
@@ -1037,11 +1125,12 @@ impl Core {
         let Some(remote) = of.git.remote(&branch).await? else {
             return Err(Error::Conflict("the repository has no remote".to_owned()));
         };
-        let Some(repository) = outward::on_github(&remote).await else {
+        let Some(github) = outward::on_github(&remote).await else {
             return Err(Error::Conflict(
                 "Flab reads checks and comments only of GitHub".to_owned(),
             ));
         };
+        let repository = github.repository;
         let data = self.data();
         let Some(found) = self.pull_request_of(&repository, &branch).await? else {
             return Ok(Checks::default());
@@ -1390,6 +1479,24 @@ fn lock(dir: &Path) -> Result<File> {
         Error::Conflict("a step of this conversation still runs. Wait for its end".to_owned())
     })?;
     Ok(file)
+}
+
+/// The commits that came out of this conversation, the newest last.
+pub(crate) fn commits(dir: &Path) -> Vec<String> {
+    steps(dir)
+        .into_iter()
+        .filter(|step| step.kind == StepKind::Commit)
+        .filter_map(|step| step.commit)
+        .collect()
+}
+
+/// The branches that they are on.
+pub(crate) fn committed_to(dir: &Path) -> BTreeSet<String> {
+    steps(dir)
+        .into_iter()
+        .filter(|step| step.kind == StepKind::Commit && step.commit.is_some())
+        .map(|step| step.branch)
+        .collect()
 }
 
 fn steps(dir: &Path) -> Vec<Step> {

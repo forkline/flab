@@ -34,7 +34,8 @@ export interface Services {
   ): Promise<Consent>
   onAllow(asks: ActionAsks, agreed: boolean): Promise<boolean>
   describe(kind: string): KindDescription | undefined
-  onOpen(tool: Tool, address: string, link: Link): Promise<boolean>
+  /** `by` is the panel whose tool asks. */
+  onOpen(tool: Tool, address: string, link: Link, by: number): Promise<boolean>
   /** What the part below a tool needs where a person talks to an engine. */
   talk: TalkServices
 }
@@ -51,6 +52,7 @@ import { type Chosen, type Failure, mostFailures } from './asked.ts'
 import type { Tool } from './board.svelte.ts'
 import DayEnd from './DayEnd.svelte'
 import DayFile from './DayFile.svelte'
+import Framed from './Framed.svelte'
 import Words from './form/Words.svelte'
 import {
   type Consent,
@@ -75,6 +77,8 @@ import { bringTo, isIn, mayStop } from './talk/keyboard.ts'
 import Listed from './talk/Listed.svelte'
 import type { Making } from './talk/making.ts'
 import OpenFolder from './talk/OpenFolder.svelte'
+import OutwardButton from './talk/OutwardButton.svelte'
+import { outwardOf } from './talk/outward.svelte.ts'
 import Popped from './talk/Popped.svelte'
 import Strip from './talk/Strip.svelte'
 import type { TalkServices } from './talk/services.ts'
@@ -281,7 +285,7 @@ const others = $derived(
 let about = $state.raw<TalkAbout>()
 const isTalk = $derived(!!tool.talks && onTalk !== undefined)
 /** Asks that part for one of its forms. */
-const ask = (what: 'next' | 'work-on' | 'find' | 'about' | 'rename', detail?: string) =>
+const ask = (what: 'next' | 'commit' | 'work-on' | 'find' | 'about' | 'rename', detail?: string) =>
   panel?.querySelector('.strip')?.dispatchEvent(new CustomEvent(`flab:${what}`, { detail }))
 /** There the shell shows it, and so do its panels. */
 const isHere = $derived(!conversation || !isThere(conversation))
@@ -296,6 +300,12 @@ $effect(() => {
 /** The same there: a shell is for no code that nobody has read. */
 const terminals = $derived(
   isTalk && talked && !preview ? terminalsOf(services.api.talks, talked) : undefined,
+)
+/** And so is a press that commits or pushes. */
+const outward = $derived(
+  isTalk && talked && !preview && about?.changes !== undefined
+    ? outwardOf(services.api.talks, talked)
+    : undefined,
 )
 /** After the terminal, the person goes on with their message. */
 function toMessage() {
@@ -527,7 +537,7 @@ function connect(frame: HTMLIFrameElement) {
       onAllow: services.onAllow,
       describe: services.describe,
       onRun: (...what) => commands.run(...what),
-      onOpen: (address, link) => services.onOpen(tool, address, link),
+      onOpen: (address, link) => services.onOpen(tool, address, link, id),
       onFailed,
       onPointed: pointed,
       onFinds: () => {
@@ -558,7 +568,7 @@ function find() {
 function findHere(event: KeyboardEvent) {
   if (event.defaultPrevented || !searches || chosenKeys.actionFor(event) !== 'find') return
   if (!isHereNow() || services.isBusy()) return
-  const at = event.target instanceof Element ? event.target.closest('section:has(> iframe)') : null
+  const at = event.target instanceof Element ? event.target.closest('section:has(> .framed)') : null
   if (at ? at !== panel : !isTalk) return
   event.preventDefault()
   find()
@@ -566,7 +576,7 @@ function findHere(event: KeyboardEvent) {
 
 // For who wants the keyboard in the tool: before now, its frame couldn't take it.
 $effect(() => {
-  if (status === 'ready') page?.dispatchEvent(new Event('flab:ready', { bubbles: true }))
+  if (status === 'ready') page?.dispatchEvent(new Event('flab:ready', { bubbles: true, composed: true }))
 })
 $effect(() => host?.setTheme(theme))
 $effect(() => host?.setSettings(settings))
@@ -656,6 +666,11 @@ function togglePins() {
         {isPinned ? 'Pinned' : isPartly ? 'Pin the rest' : 'Pin'}
       </button>
     {/if}
+    {#if outward && about?.changes !== undefined}
+      {#key outward}
+        <OutwardButton {outward} sign={about.changes} onPress={() => ask('commit')} />
+      {/key}
+    {/if}
     {#if folder && talked}
       <OpenFolder id="slot-{id}-editor" conversation={talked} {folder} {yours} />
     {/if}
@@ -683,6 +698,9 @@ function togglePins() {
               >
             {/snippet}
             {#if conversation}
+              {#if outward && !outward.isNone}
+                {@render row('Commit, push, pull request…', () => ask('commit'))}
+              {/if}
               {#if about?.canGoOn}{@render row('Next step…', () => ask('next'))}{/if}
               {#if about?.isOpen}
                 {@render row(
@@ -814,24 +832,27 @@ function togglePins() {
 
   {#if isBefore}<div class="before">{@render before?.()}</div>{/if}
   {#if working && status !== 'stopped'}
-    {#if src && !replaced}<iframe
-      bind:this={page}
-      {@attach connect}
-      {@attach (frame) => {
+    {#if src && !replaced}<Framed
+      bind:frame={page}
+      onFrame={(frame) => {
+        mayStop(frame, () => host?.close('It took the keyboard while you wrote.'))
+        const ends = [connect(frame), preview ? guardAgainst(frame, () => panel) : undefined]
+        return () => {
+          for (const end of ends) end?.()
+        }
+      }}
+      {@attach (place: HTMLElement) => {
         // A tool that nobody asked to see says nothing about what they have read.
         const id = preview ? undefined : talked
-        return id ? whileSeen(frame, (isOn) => services.api.sawConversation(id, isOn)) : undefined
+        return id ? whileSeen(place, (isOn) => services.api.sawConversation(id, isOn)) : undefined
       }}
-      {@attach (frame) =>
-        mayStop(frame, () => host?.close('It took the keyboard while you wrote.'))}
-      {@attach (frame) => (preview ? guardAgainst(frame, () => panel) : undefined)}
       {src}
       title={tool.title}
       sandbox="allow-scripts"
-      referrerpolicy="no-referrer"
-      class={{ starting: !started, flows, bare: isBare, later: isBefore }}
-      style:height={flows ? `${height}px` : undefined}
-    ></iframe>{/if}
+      isStarting={!started}
+      class={{ flows, bare: isBare, later: isBefore }}
+      style={flows ? `height: ${height}px` : undefined}
+    />{/if}
     {#if preview}
       <WouldLine
         what={line}
@@ -1100,25 +1121,24 @@ function togglePins() {
   }
 
   /* A theme without padding gives the frame its room outside the panel's edge. */
-  iframe {
+  :global(section > .framed) {
     flex: 1;
     min-height: 0;
     margin: 0 calc(var(--flab-space-panel) - var(--flab-space-frame));
-    border: 0;
     border-radius: 0 0 var(--flab-shape-panel) var(--flab-shape-panel);
   }
 
   /* Nothing is above it. */
-  iframe.bare {
+  :global(section > .framed.bare) {
     border-radius: var(--flab-shape-panel);
   }
 
-  iframe.flows {
+  :global(section > .framed.flows) {
     flex: 1 0 auto;
   }
 
   /* It loads out of sight while something else is in its place. */
-  iframe.later {
+  :global(section > .framed.later) {
     flex: none;
     height: 0;
     visibility: hidden;
@@ -1129,10 +1149,5 @@ function togglePins() {
     flex: 1;
     flex-direction: column;
     min-height: 0;
-  }
-
-  /* Avoids a flash before the tool knows its theme. */
-  .starting {
-    opacity: 0;
   }
 </style>

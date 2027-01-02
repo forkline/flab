@@ -770,13 +770,17 @@ export interface Attending extends Attention {
   onChange(tell: () => void): () => void
 }
 
+/** `id` names the one page that holds it. `refused` is why it can't be shown in Flab. */
+export type LocalPage =
+  { id: string; refused?: undefined } | { id?: undefined; refused: 'flab' | 'silent' | 'framing' }
+
 /*
- * From a conversation to a pull request. No screen has it yet. All of it is only for Flab's own page:
- * no tool gets any of it. Each is under `/api/conversations/{id}/repository`, and refused with
+ * From a conversation to a pull request, which the page's `talk/outward.svelte.ts` uses. All of it is
+ * only for Flab's own page: no tool gets any of it. Each is under `/api/conversations/{id}/repository`, and refused with
  * `{"error": "..."}`, with 409 when something changed since the look: look again then.
  *
  *   GET  ''              → { steps: GitStep[] }, without asking anybody
- *   POST /look           { branch? }                                → GitLook
+ *   POST /look           { branch?, only_here? }                    → GitLook
  *   POST /commit         { branch, files, message, seen }           → GitStep
  *   POST /push           { branch, seen }                           → GitStep
  *   POST /pull-request   { branch, title, body, draft, seen }       → GitStep
@@ -789,9 +793,15 @@ export interface GitFile {
   /** From the top of the repository. */
   path: string
   change: 'added' | 'changed' | 'removed'
+  /** Its name is one of those that usually hold a secret. */
+  private?: boolean
 }
 
-/** Everything that a press would do, and why one can't be pressed. */
+/**
+ * Everything that a press would do, and why one can't be pressed. With `only_here`, neither the
+ * remote nor GitHub was asked: `outgoing`, `behind` and `pull_request` say nothing then, and only a
+ * commit can be pressed.
+ */
 export interface GitLook {
   /** The person’s repository on this computer. */
   folder: string
@@ -810,6 +820,10 @@ export interface GitLook {
     address: string
     /** `owner/name`. Missing for another Git host, where Flab opens no pull request. */
     github?: string
+    /** The settings send a push to `address`, which isn’t the repository in `github`. */
+    pushes_elsewhere?: boolean
+    /** It has no branch, so the first one that is pushed becomes its default. */
+    is_empty?: boolean
   }
   remote_problem?: string
   /** Not committed yet. Choose among these. */
@@ -826,8 +840,13 @@ export interface GitLook {
   /** Who the commit would be from. */
   identity?: string
   signs: boolean
-  /** They run at the press. `of_the_work`: a file of the folder that the agent worked in. */
-  hooks: { name: string; of_the_work: boolean }[]
+  /**
+   * They run at the press. `of_the_work`: a file of the folder that the agent worked in. `setting`:
+   * it stands in the settings of Git under this name.
+   */
+  hooks: { name: string; setting?: string; of_the_work: boolean }[]
+  /** Settings of the repository whose program takes part, such as `core.sshcommand`. */
+  programs?: string[]
   /** Why each can’t be pressed. Missing where it can. */
   no_commit?: string
   no_push?: string
@@ -908,6 +927,11 @@ export interface Source {
   entries(ref: Ref, which: WhichEntries & { before?: number | undefined }): Promise<Entries>
   /** The bytes of a picture that a message of this conversation names. */
   picture(ref: Ref, id: string): Promise<PictureData>
+  /**
+   * Whether the page at this address on this computer can be shown here. Only after a press of the
+   * person. Missing with sample data.
+   */
+  localPage?(address: string): Promise<LocalPage>
   /** What a turn of this conversation changed in the files, or without a turn all of it. */
   changes(ref: Ref, turn?: number): Promise<Changes>
   /** What came after an earlier answer. */
@@ -1218,6 +1242,7 @@ export interface FlabApi {
   events: Source['events']
   entries(ref: Ref, which: Parameters<Source['entries']>[1], signal?: AbortSignal): Promise<Entries>
   picture: Source['picture']
+  localPage?: Source['localPage']
   changes: Source['changes']
   /**
    * Gives everything that comes after an earlier answer, one after the other: the next parts wait

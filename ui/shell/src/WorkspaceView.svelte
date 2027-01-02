@@ -9,8 +9,10 @@ import { type Arranger, idOf } from './arranging.svelte.ts'
 import { type Board, type Opened, type Tool, titleOf, waits } from './board.svelte.ts'
 import Cover from './Cover.svelte'
 import ForNow from './ForNow.svelte'
+import { frameIn } from './frames.ts'
 import Held from './Held.svelte'
 import Icon from './Icon.svelte'
+import LocalPage from './LocalPage.svelte'
 import { type Cell, type Column, panelsIn, place, type Spot, stack } from './layout.ts'
 import Overlay from './Overlay.svelte'
 import type { Wired } from './Preview.svelte'
@@ -18,7 +20,7 @@ import ProblemList from './ProblemList.svelte'
 import { openRecovery } from './recovery.ts'
 import Slot, { heightKeyOf, type Services } from './Slot.svelte'
 import type { Adds } from './shared.ts'
-import { brings } from './talk/keyboard.ts'
+import { bringTo } from './talk/keyboard.ts'
 import { settingsOf, valuesOf } from './tool-settings.ts'
 import { quoted } from './visibly.ts'
 import { isFlabs, type Workspace } from './workspaces.ts'
@@ -564,9 +566,9 @@ async function close(slot: Opened) {
   if (next === undefined) return nothing?.focus()
   const panel = document.getElementById(`slot-${next}`)
   panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  const tool = back || isAsBefore ? panel?.querySelector('iframe') : undefined
-  if (tool) brings(tool)
-  ;(tool ?? panel)?.focus({ preventScroll: true })
+  const tool = back || isAsBefore ? frameIn(panel) : undefined
+  if (tool) bringTo(tool)
+  else panel?.focus({ preventScroll: true })
 }
 
 /**
@@ -818,6 +820,17 @@ $effect(() => {
         {#if draft?.isMade(slot)}
           <!-- Anew for another tool, and not for a newer version of it. -->
           {#key slot.panel?.tool}{@render draft.panel(slot, wiredOf(slot))}{/key}
+        {:else if slot.web !== undefined}
+          {#key slot.load}
+            <LocalPage
+              id={slot.id}
+              address={slot.web}
+              api={services.api}
+              {flows}
+              onSettled={() => settle(slot.id)}
+              onClose={() => close(slot)}
+            />
+          {/key}
         {:else if slot.missing || waits(slot, board.wiring)}
           <Held
             {slot}

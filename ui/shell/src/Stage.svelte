@@ -592,7 +592,7 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
     display: none;
   }
 
-  .look :global(iframe) {
+  .look :global(.framed) {
     border-radius: 0;
   }
 

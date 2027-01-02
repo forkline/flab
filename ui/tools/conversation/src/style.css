@@ -562,7 +562,9 @@ pre.code {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
-  padding-block: 2px;
+  /* As far in as the title, after the mark. */
+  padding: 2px 0 2px 28px;
+  font-size: var(--flab-type-size-small);
 }
 .stop-one[hidden] {
   display: none;

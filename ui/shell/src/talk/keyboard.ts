@@ -3,6 +3,7 @@
  * click in it. Somebody who writes in Flab's part would go on writing into the tool. So Flab takes the
  * keyboard back, and stops a tool that does it again and again.
  */
+import { withKeyboard } from '../frames.ts'
 
 /** Shorter than a person needs from a key to a click somewhere else. */
 const letGo = 400
@@ -59,7 +60,7 @@ function remember(frame: Element, place: HTMLElement, time: number) {
  * keyboard is, and also right after Flab put it aside: what they pressed there still counts.
  */
 export function isIn(frame: Element) {
-  const { activeElement } = document
+  const activeElement = withKeyboard()
   if (activeElement === frame) return true
   return taken?.frame === frame && activeElement === taken.place && performance.now() < taken.until
 }
@@ -207,7 +208,7 @@ export function createKeyboardGuard(aside: () => HTMLElement | undefined) {
       const known = answered.get(event)
       if (known) return known
       const { timeStamp } = event
-      const frame = document.activeElement
+      const frame = withKeyboard()
       const since = timeStamp - last
       if (!(frame instanceof HTMLIFrameElement) || frame === meant) return
       if (since > (writes ? rightOfClick : letGo)) return
@@ -229,7 +230,7 @@ export function createKeyboardGuard(aside: () => HTMLElement | undefined) {
       let moved: { from: Element; time: number } | undefined
       if (quiet) remember(frame, quiet, timeStamp)
       const move = () => {
-        const { activeElement: at } = document
+        const at = withKeyboard()
         // Who went on in Flab while it waited is there, and so is who Flab brought to a tool. A tool
         // can only give the keyboard back to the page, and then nothing in it has it.
         const isInTool = at instanceof HTMLIFrameElement && at !== meant

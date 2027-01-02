@@ -91,6 +91,9 @@ pub struct Report {
     /// The engine can't say whether agents of the latest turn still work.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unasked: bool,
+    /// A limit of the engine is why it failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<Limited>,
     /// The messages that weren't sent yet, in order.
     pub waiting: Vec<String>,
     /// The addresses of the things on the cards that a person sent with a message.
@@ -199,6 +202,14 @@ pub enum Became {
     Interrupted,
     /// There is no such message, or somebody took it back.
     Gone,
+}
+
+/// A limit of the engine that a turn ran into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Limited {
+    /// When it counts until, if the engine named a time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<Timestamp>,
 }
 
 /// A branch that somebody asked for.
@@ -345,6 +356,7 @@ struct Turn {
     edits: BTreeMap<String, Vec<String>>,
     /// What went wrong, if the engine answered with an error.
     failed: Option<String>,
+    limit: Option<Limited>,
     /// The person ended it with "Stop".
     stopped: bool,
 }
@@ -988,6 +1000,7 @@ impl Talk {
                     ended: None,
                     edits: BTreeMap::new(),
                     failed: None,
+                    limit: None,
                     stopped: false,
                 });
             }
@@ -1225,6 +1238,11 @@ impl Talk {
                 self.comes();
                 self.over = Some(at);
                 self.held = Some((lines, reason));
+            }
+            Event::LimitReached { until } => {
+                if let Some(turn) = self.turns.last_mut() {
+                    turn.limit = Some(Limited { until });
+                }
             }
             Event::Usage(usage) => {
                 if let Some(tokens) = &usage.tokens {
@@ -2528,6 +2546,11 @@ impl Talk {
             wanted: self.wanted(),
             came: self.came(state),
             failed: self.failed(),
+            limit: self
+                .turns
+                .last()
+                .filter(|turn| turn.failed.is_some())
+                .and_then(|turn| turn.limit),
             mark: self.mark,
             answered,
             files,
@@ -2820,6 +2843,38 @@ mod tests {
         assert_eq!((report.answered, report.files), (None, 0));
     }
 
+    #[test]
+    fn a_limit_that_ended_the_latest_turn_is_in_the_report_until_the_next_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut talk = begun(dir.path());
+        let send = |talk: &mut Talk, turn| {
+            let message = "m1".into();
+            talk.add_event(at(1), Event::MessageSending { message, turn });
+        };
+        let fails = |talk: &mut Talk, turn| {
+            let stop_reason = "error".into();
+            let error = Some("no".into());
+            let turn = Some(turn);
+            talk.add_event(
+                at(2),
+                Event::TurnEnded {
+                    stop_reason,
+                    error,
+                    turn,
+                },
+            );
+        };
+        let until = Some(at(60));
+        send(&mut talk, 1);
+        talk.add_event(at(2), Event::LimitReached { until });
+        fails(&mut talk, 1);
+        assert_eq!(talk.report(false).limit, Some(Limited { until }));
+        send(&mut talk, 2);
+        assert_eq!(talk.report(false).limit, None);
+        fails(&mut talk, 2);
+        assert_eq!(talk.report(false).limit, None);
+    }
+
     /// A conversation with a session, without any line yet.
     fn begun(dir: &Path) -> Talk {
         let about = json!({
@@ -2881,6 +2936,13 @@ mod tests {
         summary(&mut talk, "failed");
         assert_eq!(context(&talk), Some((90, 100)));
         summary(&mut talk, "completed");
+        assert_eq!(context(&talk), None);
+
+        // The same in ACP's way, which it uses with a client that announces it.
+        fills(&mut talk, 90, 100);
+        let update = json!({"sessionUpdate": "compaction_update", "compactionId": "c",
+            "status": "completed"});
+        updates(&mut talk, "s1", update);
         assert_eq!(context(&talk), None);
 
         // It goes with the session, and another process of the same session has it still.

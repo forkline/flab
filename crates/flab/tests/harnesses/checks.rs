@@ -9,14 +9,15 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use flab_fake_model::Reply;
+use flab_fake_model::{RETRY_AFTER, Reply};
 use flab_runner::Description;
 use flab_runner::harness::{
     ADD_TO_TURN, CHOOSE_MODE, CHOOSE_MODEL, CONTINUE_SESSION, DELETE_SESSION, Holder, LIST_TASKS,
-    SAY_IF_WORKING, SHOW_AGENTS, STOP_AGENT, TAKE_BACK_ADDED, TAKE_PICTURES,
+    SAY_IF_WORKING, SHOW_AGENTS, STOP_AGENT, TAKE_BACK_ADDED, TAKE_PICTURES, TELL_LIMITS, TELL_SUMMARIES,
 };
 use flab_runner::run::{Agent, AgentState};
 use flab_runner::talk::{Choice, State, What};
+use jiff::Timestamp;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -26,7 +27,7 @@ use crate::bench::{Chat, Harness, Running, StartMode, folder, until};
 type Check = fn(&Case, Result<(), &str>) -> Result<(), String>;
 
 /// By the names that the descriptions use. An operation of a description without a line here fails.
-const CHECKS: [(&str, Check); 11] = [
+const CHECKS: [(&str, Check); 13] = [
     (CONTINUE_SESSION, continue_session),
     (DELETE_SESSION, delete_session),
     (SAY_IF_WORKING, say_if_working),
@@ -35,6 +36,8 @@ const CHECKS: [(&str, Check); 11] = [
     (CHOOSE_MODE, choose_mode),
     (TAKE_PICTURES, take_pictures),
     (LIST_TASKS, list_tasks),
+    (TELL_SUMMARIES, tell_summaries),
+    (TELL_LIMITS, tell_limits),
     (ADD_TO_TURN, add_to_turn),
     (TAKE_BACK_ADDED, take_back_added),
     (STOP_AGENT, stop_agent),
@@ -197,6 +200,61 @@ fn refused(chat: &Chat, reason: &str, asked: &str) -> Result<(), String> {
     )?;
     let held = last(chat, "messages.held")["reason"].to_string();
     require(held.contains(reason), format!("Flab said {held} instead"))
+}
+
+/// Asked to shorten what it remembers, the engine says that it did. One that is denied may still
+/// say it, so nothing is asked then.
+fn tell_summaries(case: &Case, can: Result<(), &str>) -> Result<(), String> {
+    if can.is_err() {
+        return Ok(());
+    }
+    // OpenCode takes a summary only with a heading of the form that it asks for.
+    let summary = "## Objective\n- ZEBRA-41 was said.";
+    let replies = [text("Noted."), text(summary), text("Done.")];
+    let chat = Chat::new(case.harness, replies)?;
+    chat.message("Remember the word ZEBRA-41.")?;
+    let mut runner = chat.runner()?;
+    chat.turn(&mut runner)?;
+    chat.message("/compact")?;
+    chat.turn(&mut runner)?;
+    require(
+        chat.events("engine.notified").iter().any(|event| {
+            let update = &event["params"]["update"];
+            update["sessionUpdate"] == "compaction_update" && update["status"] == "completed"
+        }),
+        "it didn't say that it shortened what it remembers",
+    )
+}
+
+/// A prompt that runs into a limit of the model is recorded with it, and with the time it counts
+/// until. What was said isn't sent again.
+fn tell_limits(case: &Case, can: Result<(), &str>) -> Result<(), String> {
+    if can.is_err() {
+        return Ok(());
+    }
+    let reset = Timestamp::now().as_second() + RETRY_AFTER.cast_signed();
+    let limit = Reply::Limit(reset.cast_unsigned());
+    let chat = Chat::new(case.harness, vec![limit; 20])?.with_limits();
+    chat.message("Say hello.")?;
+    let mut runner = chat.runner()?;
+    chat.wait(&mut runner, "the turn to fail", || {
+        Ok(!chat.events("turn.ended").is_empty())
+    })?;
+    let limit = last(&chat, "limit.reached");
+    let until = limit["until"].as_str();
+    let until = until.and_then(|until| until.parse::<Timestamp>().ok());
+    let until = until.ok_or(format!(
+        "no limit with a time was recorded, and the turn ended with {}",
+        last(&chat, "turn.ended")["error"]
+    ))?;
+    require(
+        (until.as_second() - reset).abs() < 120,
+        format!("the limit counts until {until}"),
+    )?;
+    require(
+        chat.events("message.sending").len() == 1,
+        "the message went out again",
+    )
 }
 
 /// A second message, after the engine was started anew, reaches the model with the first one.

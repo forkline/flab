@@ -293,6 +293,14 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<u32>,
     },
+    /// Only in a conversation: the prompt ran into a limit of the engine. The `turn.ended` with
+    /// its error follows.
+    #[serde(rename = "limit.reached")]
+    LimitReached {
+        /// When it counts until, if the engine named a time.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        until: Option<Timestamp>,
+    },
     /// The turn ended, but agents that it started may still work. The runner waits for them.
     #[serde(rename = "agents.waiting")]
     AgentsWaiting {

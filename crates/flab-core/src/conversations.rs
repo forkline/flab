@@ -13,8 +13,8 @@ use flab_runner::git::{self, StartBranch};
 use flab_runner::harness::{self, Check, InRepository, RepositoryFiles, Starts};
 use flab_runner::run::StopState;
 use flab_runner::talk::{
-    self, Allowed, Asks, Card, Changed, Choice, Closing, Included, Long, Look, Makes, Open,
-    Picture, Place, Said, ShownMode, Started, State, Usage, What, WithBytes,
+    self, Allowed, Asks, Card, Changed, Choice, Closing, Included, Limited, Long, Look, Makes,
+    Open, Picture, Place, Said, ShownMode, Started, State, Usage, What, WithBytes,
 };
 use flab_runner::{Begins, Preparation, Spot, is_model, offered};
 use jiff::Timestamp;
@@ -105,6 +105,9 @@ pub struct ConversationSummary {
     /// The latest turn ended without an answer, and why. Not if the person stopped it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
+    /// A limit of the engine is why it failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<Limited>,
     /// Why a message that waits can't be sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<String>,
@@ -1963,6 +1966,7 @@ pub(crate) fn read(
                 came: None,
                 beginning: None,
                 failed: None,
+                limit: None,
                 held: None,
                 mark: 0,
                 answered: None,
@@ -2049,6 +2053,7 @@ pub(crate) fn read(
         came: report.came,
         beginning,
         failed: report.failed,
+        limit: report.limit,
         held: report.held,
         mark: report.mark,
         answered: report.answered,
@@ -2237,6 +2242,23 @@ mod tests {
         let same = ask(folder()).await.unwrap();
         assert_eq!(same.summary.reference.id, there.reference.id);
         assert_eq!(starts(), "x\nx\n");
+    }
+
+    /// Said before anything is looked up, as for "Stop".
+    #[tokio::test]
+    async fn only_a_person_stops_one_agent() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        fs::DirBuilder::new().mode(0o700).create(&data).unwrap();
+        let core = Core::open(&data, vec!["true".into()]).unwrap();
+        let tool = Asker::page(Some("board".to_owned()));
+        for by in [tool, Asker::conversation("c1")] {
+            let stop = StopAgent {
+                agent: "a".to_owned(),
+            };
+            let refused = core.stop_agent("c1", stop, &by).await.unwrap_err();
+            assert!(matches!(refused, Error::NotAllowed(_)), "{refused}");
+        }
     }
 
     #[tokio::test]

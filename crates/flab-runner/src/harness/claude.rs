@@ -5,14 +5,17 @@ use std::env;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use agent_client_protocol as acp;
 use agent_client_protocol::v1::schema::{InitializeResponse, Meta};
-use flab_claude::{CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION, STEER, STOP_AGENT as STOP_ONE};
+use flab_claude::{CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION, LIMIT, STEER, STOP_AGENT as STOP_ONE};
+use jiff::Timestamp;
 use serde_json::{Value, json};
 
 use super::{
     ADD_TO_TURN, BuiltIn, CANT_DELETE, CONTINUE_SESSION, Check, Checking, DELETE_SESSION,
-    Description, Harness, Holder, Installed, LONGEST_NAME, LONGEST_VERSION, ListSwitch,
-    RepositoryFiles, SAY_IF_WORKING, SHOW_AGENTS, STOP_AGENT, TAKE_BACK_ADDED, TAKE_PICTURES, Theirs,
+    Description, Harness, Holder, Installed, LONGEST_NAME, LONGEST_VERSION, Limit, ListSwitch,
+    RepositoryFiles, SAY_IF_WORKING, SHOW_AGENTS, STOP_AGENT, TAKE_BACK_ADDED, TAKE_PICTURES, TELL_LIMITS,
+    TELL_SUMMARIES, Theirs,
 };
 use crate::models::shown;
 use crate::talk::ContextUse;
@@ -86,6 +89,10 @@ impl Harness for Claude {
         known.set(SAY_IF_WORKING, Err(why));
         known.set(SHOW_AGENTS, Ok(()));
         known.set(TAKE_PICTURES, Ok(()));
+        known.set(TELL_SUMMARIES, Ok(()));
+        // It names a limit only for a subscription. With an API key there are only the words of the
+        // error.
+        known.set(TELL_LIMITS, Ok(()));
         known.set(ADD_TO_TURN, Ok(()));
         known.set(TAKE_BACK_ADDED, Ok(()));
         known.set(STOP_AGENT, Ok(()));
@@ -125,6 +132,14 @@ impl Harness for Claude {
         folder: &Path,
     ) -> Option<Result<(Vec<String>, PathBuf), String>> {
         matches!(command, [only] if only == CLAUDE).then(|| adapter(folder))
+    }
+
+    /// What the adapter says in the error of a prompt that ran into a limit.
+    fn limit_in(&self, error: &acp::Error) -> Option<Limit> {
+        let said = error.data.as_ref()?.get(LIMIT)?;
+        let seconds = said["resetsAt"].as_i64();
+        let until = seconds.and_then(|at| Timestamp::from_second(at).ok());
+        Some(Limit::until(until))
     }
 
     /// Two variables, which `claude` gets from the adapter. One that the person set stays, and so

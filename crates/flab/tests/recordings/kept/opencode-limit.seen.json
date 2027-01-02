@@ -1,0 +1,42 @@
+{
+  "entries": [
+    {
+      "n": 1,
+      "agent": "main",
+      "type": "message",
+      "id": "m1",
+      "turn": 1,
+      "text": "Say hello."
+    },
+    {
+      "n": 2,
+      "agent": "main",
+      "type": "note",
+      "what": "limit",
+      "until": "a time"
+    }
+  ],
+  "title": "title",
+  "state": "ready",
+  "model": "mock/m",
+  "mode": "build",
+  "tasks": {
+    "entries": []
+  },
+  "engine": "OpenCode",
+  "operations": {
+    "add_to_turn": "can",
+    "choose_mode": "can",
+    "choose_model": "can",
+    "continue_session": "can",
+    "delete_session": "can",
+    "list_tasks": "can",
+    "say_if_working": "can",
+    "show_agents": "can",
+    "stop_agent": "can",
+    "take_back_added": "cannot",
+    "take_pictures": "can",
+    "tell_limits": "can",
+    "tell_summaries": "can"
+  }
+}

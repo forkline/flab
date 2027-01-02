@@ -73,7 +73,11 @@ test('it works by keyboard, and a key that was meant for the tool opens nothing'
   // The keyboard is in the tool, and then on the button without a word of the person.
   await talk(page).getByRole('main').click()
   await expect
-    .poll(() => page.evaluate(() => document.activeElement instanceof HTMLIFrameElement))
+    .poll(() =>
+      page.evaluate(
+        () => document.activeElement?.shadowRoot?.activeElement instanceof HTMLIFrameElement,
+      ),
+    )
     .toBe(true)
   await button.focus()
   await counts(button)
@@ -178,7 +182,11 @@ test('the line can be hidden until the page is loaded again', async ({ page, cre
   // The keyboard comes out of the tool, so the first key only says that somebody is here.
   await talk(page).getByRole('main').click()
   await expect
-    .poll(() => page.evaluate(() => document.activeElement instanceof HTMLIFrameElement))
+    .poll(() =>
+      page.evaluate(
+        () => document.activeElement?.shadowRoot?.activeElement instanceof HTMLIFrameElement,
+      ),
+    )
     .toBe(true)
   await way(page, 'Hide').focus()
   await counts(way(page, 'Hide'))

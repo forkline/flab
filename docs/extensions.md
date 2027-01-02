@@ -80,12 +80,28 @@ Press Ctrl+K and choose "Open Run title". It follows the run that you select in 
 ### What Flab reads
 
 - **Your files as they are now**, committed or not. A factory is different: a run uses it from a commit. See [0035](decisions/0035-one-file-for-a-tool.md#flab-reads-tools-as-you-save-them).
-- **Only the tool's own folder.** `main.ts` can import other files in it (`.ts`, `.js`, `.css`, `.json`, images and fonts) and `@forkline/flab-tool`. Anything outside, hidden files, and links that lead out are refused.
+- **Only the tool's own folder.** `main.ts` can import other files in it (`.ts`, `.js`, `.css`, `.json`, images and fonts) and [`@forkline/flab-tool`](#what-the-library-has). Anything outside, hidden files, and links that lead out are refused.
 - **Flab doesn't check types.** It removes them. An editor knows the types of `@forkline/flab-tool` only if you tell it where the library is.
 - **A package, such as `svelte`, is a mistake** that explains [`dist/`](#a-tool-with-a-framework). A `.css` file becomes a style of the page, and an image, `.json` or `.md` becomes part of it.
 - **A build has limits:** 10 seconds, 1 GB of memory, 500 files, 5 MB of source and 10 MB of result. A `dist/` that you built may have 1,000 files and 50 MB. `node_modules` and hidden files aren't looked at, and a tool with more than 2,000 other files isn't loaded.
 
 See [0035](decisions/0035-one-file-for-a-tool.md) for why Flab builds this way.
+
+### What the library has
+
+`@forkline/flab-tool` has `connect`, the blocks and `format`. Flab's own tools use these parts of it too, and yours can:
+
+| `@forkline/flab-tool/…` | What it has |
+| --- | --- |
+| `base.css` | The look of text, buttons, labels and the focus ring |
+| `answer` | `answerCode`, which draws the [blocks in an answer](blocks-in-answers.md) |
+| `syntax` | `languageOf` a name, `languageOfFile` a path, and the `pieces` of code that have a colour. `colours` is for the lines of a change |
+| `code` | `addCodeStyle`, with the colours of the theme for them, `kindClass` for one piece, and `colouredLine` |
+| `parse-diff` | `parseDiff`, the files and lines of a patch |
+| `writing` | `writing`, which keeps [what somebody writes](#comments-at-the-field) until it is sent |
+| `visibly` | `visibly`, which shows characters that would hide or reorder a text, and `untitled` |
+| `panel` | `panel`, a whole panel from what its `extension.yaml` would say |
+| `theme`, `protocol` | What `connect` does by itself: the theme on the page, and the messages between a tool and Flab |
 
 ### From a save to the page
 

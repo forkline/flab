@@ -154,6 +154,7 @@ export class Arranger {
   start({ board, workspace }: Here) {
     const base = workspace.yours?.columns ? workspace.yours.base : workspace.base?.revision
     if (base === undefined) return
+    board.closeWeb()
     const { columns, phone, opened } = board.arrangement()
     const isKept = board.changed
     const before = { columns, phone, none: !workspace.yours?.columns && !isKept }
