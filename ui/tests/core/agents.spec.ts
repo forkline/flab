@@ -15,6 +15,7 @@ import {
   status as state,
   strip,
   talk,
+  wordsOf,
   write,
 } from './talking.ts'
 import { add } from './work.ts'
@@ -68,7 +69,8 @@ const agents = (page: Page) => tool(page, 'Agents')
 /** The panels, from left to right. */
 const panels = (page: Page) =>
   page.locator('iframe').evaluateAll((frames) => frames.map((frame) => frame.getAttribute('title')))
-const line = (page: Page) => talk(page).getByRole('button', { name: /\d agents?/ })
+// Not the line of a turn that has ended, which counts the agents too: “Ran 1 command, 3 agents”.
+const line = (page: Page) => talk(page).getByRole('button', { name: /^\d+ agents?/ })
 
 /**
  * For 5 seconds after somebody typed or answered in Flab's own part, Flab takes the keyboard back from
@@ -514,7 +516,7 @@ test('one agent shows nothing of it, and the tool says that nothing is known', a
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Hello')
-  await expect(talk(page).getByRole('article', { name: /^Answer/ })).toHaveText('Done.')
+  await expect(wordsOf(talk(page).getByRole('article', { name: /^Answer/ }))).toHaveText('Done.')
   await expect(talk(page).getByRole('button', { name: /agents/ })).toHaveCount(0)
   await command(page, 'Open Agents')
   await expect(agents(page).getByRole('treeitem')).toHaveCount(1)
