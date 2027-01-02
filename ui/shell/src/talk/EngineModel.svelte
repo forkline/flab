@@ -14,6 +14,7 @@ import {
   unchosenWords,
   usualWords,
 } from '../form/models.svelte.ts'
+import Icon from '../Icon.svelte'
 import { visibly } from '../visibly.ts'
 import Commands from './Commands.svelte'
 import { type ContextUse, contextOf } from './context.ts'
@@ -270,6 +271,9 @@ $effect(() => {
   onblur={() => document.activeElement instanceof HTMLIFrameElement && close()}
 />
 
+<!-- Right after the last words, also where they have more room than they need. -->
+{#snippet arrow()}<span class="arrow" aria-hidden="true"></span>{/snippet}
+
 <div
   class="chooser"
   onfocusout={({ currentTarget, relatedTarget }) => {
@@ -291,9 +295,9 @@ $effect(() => {
     }}
   >
     <span class="words">Engine and model: </span>
-    <span class={['what', !before && how && 'alone']}>{#if loading}Loading…{:else}<span class="engine-name">{before}</span>{what.slice(before.length)}{/if}</span>
-    {#if how && !loading}<span class="how"><span class="dot">·</span> {briefly}<span class="its">{how.slice(briefly.length)}</span></span>{/if}
-    <span class="arrow" aria-hidden="true"></span>
+    <span class="says"><span class="what">{#if loading}Loading…{:else}<span class="engine-name">{before}</span>{what.slice(before.length)}{/if}</span>
+    {#if how && !loading}<span class="way"><Icon path="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z" size={14} /><span class="how"><span class="words">·</span> {briefly}<span class="its">{how.slice(briefly.length)}</span></span>{@render arrow()}</span>{/if}</span>
+    {#if !how || loading}{@render arrow()}{/if}
   </button>
   {#if open}
     <div
@@ -424,12 +428,11 @@ $effect(() => {
 </div>
 
 <style>
-  /* Beside the buttons if all of its words fit there, and else on a line of its own. Only a name
-     that is longer than that line is cut. */
+  /* It never changes the height of its row, whatever it says and however narrow it gets, because the
+     cards above the field would move. So it has two lines at most, which are no higher than “Send”. */
   .chooser {
     display: flex;
-    flex: 1 1 auto;
-    justify-content: flex-end;
+    flex: 0 1 auto;
     min-width: 0;
   }
 
@@ -438,7 +441,7 @@ $effect(() => {
     position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 5px;
     min-width: 0;
     max-width: 100%;
     min-height: 32px;
@@ -455,13 +458,35 @@ $effect(() => {
     box-shadow: none;
   }
 
-  /* The name of a model gives way, and this doesn’t: it takes a second line before it is cut. */
+  /* The model and the mode are beside each other, or else the model is above the mode. If the mode
+     needs both lines, the model is above what can be seen: the button still says it, and so does the
+     list. */
+  .says {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: flex-end;
+    justify-content: flex-end;
+    column-gap: 10px;
+    overflow: hidden;
+    min-width: 0;
+    max-height: calc(2 * round(1.25em, 1px));
+  }
+
+  .way {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
   .how {
     display: -webkit-box;
     overflow: hidden;
-    flex: none;
-    max-width: calc(100% - 18px);
-    margin-left: -4px;
+    min-width: 0;
     line-height: round(1.25em, 1px);
     text-align: start;
     overflow-wrap: anywhere;
@@ -470,8 +495,10 @@ $effect(() => {
     line-clamp: 2;
   }
 
-  /* The name of the model says more than what the engine calls a mode. */
+  /* The name of the model says more than its engine, and than what the engine calls a mode. A screen
+     reader still gets both, and the list has them. */
   @container strip (width < 640px) {
+    .engine-name,
     .its {
       position: absolute;
       overflow: hidden;
@@ -481,53 +508,33 @@ $effect(() => {
     }
   }
 
-  /* Before a dot that would stand alone. A screen reader still gets it. */
-  @container strip (width < 460px) {
-    .engine-name {
-      position: absolute;
-      overflow: hidden;
-      width: 1px;
-      height: 1px;
-      clip-path: inset(50%);
+  /* Beside other panels they are always above each other, so they only take the room of the longer one. */
+  @media (width >= 760px) {
+    @container strip (width < 480px) {
+      .says {
+        flex-flow: column;
+        align-items: flex-start;
+        justify-content: flex-end;
+      }
+
+      .what,
+      .way {
+        flex: none;
+      }
     }
 
-    /* The name stands above the words of the mode, so each has all of the room between the buttons. */
-    .choice {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-content: center;
-      gap: 0 8px;
-      text-align: start;
+    /* With “Stop” in the row, the words need the room more than what is around them, and at last
+       more than the small picture, which is the same for each mode. */
+    @container strip (width < 400px) {
+      .choice {
+        padding-inline: 6px 4px;
+      }
     }
 
-    .how {
-      grid-column: 1;
-      max-width: none;
-      margin-left: 0;
-    }
-
-    .how .dot {
-      position: absolute;
-      overflow: hidden;
-      width: 1px;
-      height: 1px;
-      clip-path: inset(50%);
-    }
-
-    .arrow {
-      grid-row: 1 / span 2;
-      grid-column: 2;
-    }
-  }
-
-  /* No room for the engine and the mode. The engine is in the list, and a screen reader gets it. */
-  @container strip (width < 340px) {
-    .what.alone {
-      position: absolute;
-      overflow: hidden;
-      width: 1px;
-      height: 1px;
-      clip-path: inset(50%);
+    @container strip (width < 312px) {
+      .way > :global(svg) {
+        display: none;
+      }
     }
   }
 
@@ -537,11 +544,20 @@ $effect(() => {
     }
   }
 
-  /* Always as high as the name and two lines. Otherwise a longer name on the button beside it could
-     take a word to the next line, and the field and the cards would move. */
-  @container strip (width < 460px) {
+  /* On a phone it has a line of its own, above the buttons. It goes by the window and not by the
+     panel, so nothing that opens or that is selected takes it there. */
+  @media (width < 760px) {
+    .chooser {
+      flex-basis: 100%;
+      order: -1;
+    }
+
+    .says {
+      justify-content: flex-start;
+    }
+
     .choice {
-      min-height: calc(3 * round(1.25em, 1px));
+      margin-left: -8px;
     }
   }
 
@@ -554,6 +570,7 @@ $effect(() => {
     overflow: hidden;
     flex: 0 1 auto;
     min-width: 0;
+    max-width: 100%;
     line-height: round(1.25em, 1px);
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -563,7 +580,7 @@ $effect(() => {
     flex: none;
     width: 6px;
     height: 6px;
-    margin-top: -4px;
+    margin: -4px 2px 0 3px;
     border: solid currentColor;
     border-width: 0 1.8px 1.8px 0;
     rotate: 45deg;

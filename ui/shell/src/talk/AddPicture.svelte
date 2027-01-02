@@ -101,4 +101,11 @@ function choose(event: Event & { currentTarget: HTMLInputElement }) {
       min-height: 44px;
     }
   }
+
+  /* There the row could take it to a line of its own. */
+  @media (width < 760px) {
+    .why {
+      flex: 1 1 0;
+    }
+  }
 </style>

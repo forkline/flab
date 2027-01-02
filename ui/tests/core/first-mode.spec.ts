@@ -188,15 +188,21 @@ for (const [current, words, button] of [
     await expect(along).toContainText('80 × 40')
     await isWhole(page)
     await fitTogether(page, field(page), ...inRow)
+    const height = () =>
+      strip(page)
+        .locator('.row')
+        .evaluate((row) => row.getBoundingClientRect().height)
+    const before = await height()
     await click(page, button)
     await expect(answers(page)).toContainText('takes_pictures')
     await expect(along.getByRole('listitem')).toHaveCount(1)
     // Now “Stop” stands there as well.
     await isWhole(page)
     await fitTogether(page, field(page), ...inRow, press(page, 'Stop'))
-    // All of them on one line, so the field gets no higher.
+    // All of the buttons on one line, below the words, so the field gets no higher.
+    expect(await height()).toBe(before)
     const middles = await Promise.all(
-      [...inRow, press(page, 'Stop')].map(async (part) => {
+      [add, press(page, 'Send'), press(page, 'Stop')].map(async (part) => {
         const box = await part.boundingBox()
         return box ? box.y + box.height / 2 : Number.NaN
       }),
@@ -941,11 +947,141 @@ test('a longer name on the button beside the mode moves neither the field nor th
   })
   await chooseItem(page, /^Send the receipt/)
   await expect(press(page, /^Add (?!a picture)/)).toHaveAccessibleName(/Send the receipt/)
-  await expect.poll(async () => (await places(page)).lines).toBe(2)
-  expect(await places(page)).toEqual({ ...before, lines: 2 })
+  // That name gives way, and the words of the mode stay as they are.
+  expect(await places(page)).toEqual(before)
   // Once “Add” counts again, “Remove” would have waited too, if it had moved.
   await expect(press(page, /^Add (?!a picture)/)).toHaveAttribute('aria-disabled', 'false')
   expect(await page.evaluate(() => (window as unknown as { waits: unknown[] }).waits)).toEqual([])
+})
+
+/** What the field can say of a mode, and what to choose for it. Without a name it is the engine’s own. */
+const every = [
+  [undefined, 'No modes'],
+  ['Ask', 'Asks before changes'],
+  ['Accept edits', 'Changes files without asking'],
+  ['Full access', 'Asks nothing'],
+  ['Careful, and as it was agreed', 'Unknown how much it asks'],
+] as const
+
+/** The heights of the row, and where something in it is cut or stands over something else. */
+const atEach = (page: Page, windows: boolean) =>
+  strip(page).evaluate(async (strip, windows) => {
+    const heights = new Set<number>()
+    const wrong: string[] = []
+    const row = strip.querySelector('.row') as HTMLElement
+    const widths = windows
+      ? [innerWidth]
+      : Array.from({ length: 63 }, (_, index) => 280 + index * 10)
+    for (const width of widths) {
+      if (!windows) strip.style.width = `${width}px`
+      heights.add(row.getBoundingClientRect().height)
+      const words = strip.querySelector('.how') as HTMLElement
+      // In a panel of 280 px with everything in the row, there isn’t room for all of it.
+      if (width >= 320 && words.scrollHeight > words.clientHeight)
+        wrong.push(`${width}: the mode is cut`)
+      const boxes = [...row.querySelectorAll('button:not([popover] *)')]
+        .map((one) => one.getBoundingClientRect())
+        .filter((box) => box.width > 0)
+      for (const [index, one] of boxes.entries())
+        for (const two of boxes.slice(index + 1))
+          if (
+            one.left < two.right - 0.1 &&
+            two.left < one.right - 0.1 &&
+            one.top < two.bottom - 0.1 &&
+            two.top < one.bottom - 0.1
+          )
+            wrong.push(`${width}: one button is over another`)
+    }
+    strip.style.width = ''
+    return { heights: [...heights], wrong }
+  }, windows)
+
+const phones = [320, 360, 390, 430, 600, 740]
+
+test('the row of the field is as high at every width, whatever it says of the mode', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [] })
+  await add(bench, 'Send the receipt to everybody who has bought something')
+  engine(bench, null)
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await goToWork(page)
+  await chooseItem(page, /^Send the receipt/)
+  await command(page, 'New conversation')
+  await expect(press(page, /^Add Work item/)).toBeVisible()
+  await says(page, 'Mode not known yet')
+
+  const all = { panel: new Set<number>(), phone: new Set<number>() }
+  const look = async () => {
+    const { heights, wrong } = await atEach(page, false)
+    for (const height of heights) all.panel.add(height)
+    for (const width of phones) {
+      await resize(page, { width, height: 740 })
+      const seen = await atEach(page, true)
+      for (const height of seen.heights) all.phone.add(height)
+      wrong.push(...seen.wrong)
+    }
+    await resize(page, { width: 1360, height: 820 })
+    return wrong
+  }
+  expect(await look(), 'not known').toEqual([])
+  await ask(page)
+  for (const [name, words] of every) {
+    if (name === 'Ask') {
+      const odd = { value: 'odd', name: 'Careful, and as it was agreed' }
+      bench.write(
+        'modes',
+        JSON.stringify({ current: 'ask', choices: [...choices.slice(0, 3), odd] }),
+      )
+      await ask(page)
+    }
+    if (name) {
+      await openChoice(page)
+      await menu(page)
+        .getByRole('combobox', { name: /^Mode\b/ })
+        .selectOption({ label: name })
+      await page.keyboard.press('Escape')
+    }
+    await expect(how(page)).toContainText(`· ${words}`)
+    expect(await look(), words).toEqual([])
+  }
+  expect([...all.panel]).toHaveLength(1)
+  expect([...all.phone]).toHaveLength(1)
+})
+
+test('“Stop” takes no word of the mode and no height, with something selected', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [] })
+  await add(bench, 'Send the receipt to everybody who has bought something')
+  engine(bench, 'edits', false, [[{ say: 'One.' }, Bench.until('go')]])
+  await bench.serve()
+  await bench.open(page)
+  await goToWork(page)
+  await chooseItem(page, /^Send the receipt/)
+  await command(page, 'New conversation')
+  await write(page, 'First')
+  const stop = press(page, 'Stop')
+  await expect(stop).toBeVisible()
+  await expect(press(page, /^Add Work item/)).toBeVisible()
+  await expect(how(page)).toContainText('Changes files without asking')
+  const panel = await atEach(page, false)
+  const seen: number[] = []
+  for (const width of phones) {
+    await resize(page, { width, height: 740 })
+    const { heights, wrong } = await atEach(page, true)
+    seen.push(...heights)
+    panel.wrong.push(...wrong)
+  }
+  await resize(page, { width: 1360, height: 820 })
+  expect(panel.wrong).toEqual([])
+  bench.let('go')
+  await expect(stop).toHaveCount(0)
+  expect(panel.heights).toEqual((await atEach(page, false)).heights)
+  expect(new Set(seen).size).toBe(1)
 })
 
 test('on a phone the field is as high with the words of the mode on one line as on two', async ({
@@ -961,7 +1097,7 @@ test('on a phone the field is as high with the words of the mode on one line as 
   for (const width of [390, 320]) {
     await resize(page, { width, height: 640 })
     const seen: Awaited<ReturnType<typeof places>>[] = []
-    for (const letters of ['-2px', '6px']) {
+    for (const letters of ['-2px', '12px']) {
       await how(page).evaluate((words, letters) => {
         words.style.letterSpacing = letters
       }, letters)

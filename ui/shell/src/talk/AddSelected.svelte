@@ -43,45 +43,56 @@ const about = $derived(
 </script>
 
 {#if offered || selected > 0}
-  <button
-    type="button"
-    class="add"
-    aria-disabled={!adds.ready ||
-      adding ||
-      selected === 0 ||
-      isTooMany ||
-      (titles.length === 0 && !naming?.failed)}
-    aria-describedby={selected > 0 && about ? `${id}-names` : undefined}
-    title={about || undefined}
-    onclick={onAdd}
-  >
-    <Icon path="M12 5v14M5 12h14" size={15} />
-    <span class="what">
-      {#if isTooMany}
-        At most {mostCards} at once
-      {:else if titles.length === 1}
-        <span class="words">Add </span>{exactly(titles[0] as string)}
-      {:else if titles.length > 1}
-        <span class="words">Add </span>{titles.length} things
-      {:else}
-        Add what is selected
-      {/if}
-    </span>
-  </button>
-  <span id="{id}-names" class="words">{about}</span>
+  <div class="adds">
+    <button
+      type="button"
+      class="add"
+      aria-disabled={!adds.ready ||
+        adding ||
+        selected === 0 ||
+        isTooMany ||
+        (titles.length === 0 && !naming?.failed)}
+      aria-describedby={selected > 0 && about ? `${id}-names` : undefined}
+      title={about || undefined}
+      onclick={onAdd}
+    >
+      <Icon path="M12 5v14M5 12h14" size={15} />
+      <span class="what">
+        {#if isTooMany}
+          At most {mostCards} at once
+        {:else if titles.length === 1}
+          <span class="words">Add </span>{exactly(titles[0] as string)}
+        {:else if titles.length > 1}
+          <span class="words">Add </span>{titles.length} things
+        {:else}
+          Add what is selected
+        {/if}
+      </span>
+    </button>
+    <span id="{id}-names" class="words">{about}</span>
+  </div>
 {/if}
 
 <style>
+  /* It has the room that the model and the mode leave, so what it names gives way before they do.
+     Where only a few letters of it would be left, the plus stands alone. */
+  .adds {
+    container: adds / inline-size;
+    position: relative;
+    display: flex;
+    flex: 1000 1 0;
+    min-width: 32px;
+    margin-left: -4px;
+  }
+
   .add {
     position: relative;
     display: inline-flex;
-    flex: 0 1 auto;
     align-items: center;
     gap: 6px;
     min-width: 0;
-    max-width: 50%;
+    max-width: min(100%, 360px);
     min-height: 32px;
-    margin-left: -8px;
     padding: 0 8px;
     background: none;
     color: var(--flab-text-quiet);
@@ -115,8 +126,24 @@ const about = $derived(
   }
 
   @media (pointer: coarse), (width < 760px) {
+    .adds {
+      min-width: 44px;
+    }
+
     .add {
+      justify-content: center;
+      min-width: 44px;
       min-height: 44px;
+    }
+  }
+
+  @container adds (width < 110px) {
+    .what {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
     }
   }
 </style>

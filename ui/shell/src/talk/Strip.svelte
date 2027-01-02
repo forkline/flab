@@ -2580,6 +2580,12 @@ $effect(() => {
     .strip {
       padding: 8px 10px 10px;
     }
+
+    /* The engine, the model and the mode have the first line, and all of the buttons the second. */
+    .row {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
   }
 
   /* A question counts most, and there is little room. So the field is one line until somebody goes
@@ -2622,7 +2628,7 @@ $effect(() => {
     }
 
     .brief .send,
-    .brief :global(:is(.add, .add-picture)) {
+    .brief :global(:is(.adds, .add-picture)) {
       display: none;
     }
   }
