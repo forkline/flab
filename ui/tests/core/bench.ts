@@ -54,7 +54,7 @@ export type Step =
   | { until_added: number }
   /** Works without a sign until this file is there. */
   | { until_exists: string }
-  | { fail: string }
+  | { fail: string | object }
   /** Ends in the middle of the turn. */
   | { exit: number }
   /** Neither ends the turn nor hears a “Stop”. */

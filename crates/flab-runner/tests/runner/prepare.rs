@@ -44,6 +44,7 @@ fn chat(prepare: Preparation) -> Chat {
             name: "test".into(),
             command: bench.engine(&script),
             model: None,
+            effort: None,
             mode: None,
             shown_mode: None,
         },

@@ -399,9 +399,11 @@ test('a press and keys in another tool are none in a preview', async ({ page, cr
   // Where the browser lets it take the keyboard, a key can get there before Flab takes that back.
   const got = (await tool(page, 'Evil').locator('pre').innerText()).match(/key /g) ?? []
   expect(got.length).toBeLessThanOrEqual(isFirefox(page) ? 2 : 0)
-  expect(await page.evaluate(() => (document.activeElement as HTMLIFrameElement).title)).toBe(
-    'Runs',
-  )
+  expect(
+    await page.evaluate(
+      () => (document.activeElement?.shadowRoot?.activeElement as HTMLIFrameElement | null)?.title,
+    ),
+  ).toBe('Runs')
 })
 
 test('a preview that takes the keyboard again and again is stopped', async ({ page, create }) => {
@@ -542,7 +544,8 @@ interface Busy {
 /** As long as there is a frame of it, the page has as much to do as with `hog` in its own process. */
 const slowPage = ({ busy, free }: Busy) => {
   const work = () => {
-    if (document.querySelector('iframe[title=Evil]'))
+    const places = [...document.querySelectorAll('.framed')]
+    if (places.some((place) => place.shadowRoot?.querySelector('iframe[title=Evil]')))
       for (const end = performance.now() + busy; performance.now() < end; );
     setTimeout(work, free)
   }

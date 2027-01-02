@@ -1,6 +1,8 @@
 <script lang="ts">
 /** Shows and hides the terminal of a conversation, in the bar above it. */
 import Icon from '../Icon.svelte'
+import { chosenKeys } from '../keys.svelte.ts'
+import { shortcut } from '../keys.ts'
 import type { Terminals } from './terminals.svelte.ts'
 
 const { terminals }: { terminals: Terminals } = $props()
@@ -8,7 +10,8 @@ const { terminals }: { terminals: Terminals } = $props()
 const count = $derived(terminals.list.length)
 /** Shells that go on out of sight. */
 const hidden = $derived(terminals.isOpen ? 0 : count)
-const title = $derived(`${terminals.isOpen ? 'Hide' : 'Show'} the terminal (Ctrl+\`)`)
+const keys = $derived(chosenKeys.of('terminal'))
+const title = $derived(`${terminals.isOpen ? 'Hide' : 'Show'} the terminal (${keys})`)
 </script>
 
 <button
@@ -16,7 +19,7 @@ const title = $derived(`${terminals.isOpen ? 'Hide' : 'Show'} the terminal (Ctrl
   data-terminal
   aria-label={hidden > 0 ? `Terminal, ${hidden} open` : 'Terminal'}
   aria-pressed={terminals.isOpen}
-  aria-keyshortcuts="Control+`"
+  aria-keyshortcuts={shortcut(keys)}
   {title}
   onclick={() => terminals.toggle()}
 >

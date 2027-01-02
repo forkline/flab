@@ -5,7 +5,7 @@ import type { Plugin } from 'vite'
 const signed = /^(\w+-[0-9a-f]{32})\.localhost:\d+$/
 
 /**
- * Passes `/api` on to a running `flab serve`, so that the page can be developed with real runs. The
+ * Passes `/api` and `/local-page` on to a running `flab serve`, so that the page can be developed with real runs. The
  * same for the tools of its Flab repository, which only the core can build.
  *
  * The core only answers its own page, and sees that from `Host` and `Origin`. So this replaces them,
@@ -26,7 +26,8 @@ export function passOn(target: string): Plugin {
     }
     // Any other frame only gets files, and those are here.
     const isFrame = /^[\w-]+\.localhost(:\d+)?$/.test(req.headers.host ?? '')
-    if (isFrame || !req.url?.startsWith('/api/')) return next()
+    const isPassed = ['/api/', '/local-page/'].some((path) => req.url?.startsWith(path))
+    if (isFrame || !isPassed) return next()
     const from = req.headers.origin
     if (req.headers.host !== own || (from !== undefined && from !== `http://${own}`)) {
       return refuse(res, 403, 'this web page may not use Flab')

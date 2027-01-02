@@ -1,4 +1,4 @@
-# 166. Can Flab copy a history from before a message, with each engine, into another folder?
+# 167. Can Flab copy a history from before a message, with each engine, into another folder?
 
 2 January 2027 · OpenCode 2.6.6, Claude Code 2.1.358, a scripted model, temporary home folders, Linux · For [going back and going on aside](../decisions/0061-a-conversation.md#going-back-and-going-on-aside)
 

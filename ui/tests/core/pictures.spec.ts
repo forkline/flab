@@ -25,6 +25,7 @@ import {
   ended,
   field,
   menu,
+  modeButton,
   openChoice,
   openList,
   openTalk,
@@ -194,7 +195,7 @@ test('a picture is dropped on the field, and beside it nothing happens', async (
   expect(await give(page, 'drop', { files: [shot, text], at: '[data-field] textarea' })).toBe(true)
   await isTaken(page, 'dropped.png')
   await expect(rows(page)).toHaveCount(1)
-  await expect(strip(page)).toContainText('“notes.txt” is no picture, so it isn’t added.')
+  await expect(strip(page)).toContainText('File: notes.txt')
 })
 
 test('one that is refused says why, and leaves the text and the others alone', async ({
@@ -309,9 +310,8 @@ test('a kept “Send” ends with a line when the model changes', async ({ page,
   arrive()
   await isTaken(page, 'slow.png')
   change.resolve()
-  await expect(choice(page)).toHaveText(
-    `Engine and model: OpenCode · Anthropic Large · ${silent('build')}`,
-  )
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · Anthropic Large')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
   await expect(strip(page).getByText(changed)).toBeVisible()
   await expect(field(page)).toHaveValue('Second')
   await click(page, 'Send')
@@ -589,7 +589,7 @@ test('ten go with a message, and the others are counted', async ({ page, create 
   )
   await expect(rows(page).last()).toContainText('20 × 20')
   // They never take the room of the field.
-  for (const part of [field(page), press(page, 'Send'), press(page, 'Add a picture')])
+  for (const part of [field(page), press(page, 'Send'), press(page, 'Add a picture or a file')])
     await expect(part).toBeInViewport({ ratio: 1 })
 })
 
@@ -602,7 +602,7 @@ test('on a narrow screen all of a reason is in sight', async ({ page, create }) 
   const reason = row(page, 'wide.gif').getByRole('alert')
   await expect(reason).toContainText('Add a picture of the moment that counts.')
   await expect(reason).toBeInViewport({ ratio: 1 })
-  for (const part of [field(page), press(page, 'Send'), press(page, 'Add a picture')])
+  for (const part of [field(page), press(page, 'Send'), press(page, 'Add a picture or a file')])
     await expect(part).toBeInViewport({ ratio: 1 })
 })
 
@@ -866,18 +866,16 @@ test('an engine that takes none says so at the button, and not before anybody kn
   create,
 }) => {
   const bench = await begin(page, create, [[{ say: 'done' }]])
-  await expect(press(page, 'Add a picture')).toHaveAttribute('aria-disabled', 'false')
+  await expect(press(page, 'Add a picture or a file')).toBeVisible()
   await write(page, 'First')
   await ended(bench, 1)
   const why = /This engine takes no pictures: this engine doesn['’]t say that it takes pictures\./
-  await expect(press(page, 'Add a picture')).toHaveAttribute('aria-disabled', 'true')
-  await expect(press(page, 'Add a picture')).toHaveAccessibleDescription(why)
-  // A press says it too, where nobody can point at it.
-  await press(page, 'Add a picture').click({ force: true })
-  await expect(strip(page).getByText(why).first()).toBeInViewport()
+  // A file with text goes to every engine.
+  await expect(press(page, 'Add a file')).toHaveAccessibleDescription(why)
   await field(page).focus()
   expect(await give(page, 'paste', { files: [png('a.png', 9, 9)] })).toBe(true)
   await expect(rows(page)).toHaveCount(0)
+  await expect(strip(page).getByRole('alert').filter({ hasText: why })).toBeInViewport()
 })
 
 /** Counts the `blob:` addresses that are still kept, in Flab's page and in every tool. */

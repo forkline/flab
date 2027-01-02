@@ -532,35 +532,6 @@ pre.code {
   contain-intrinsic-height: auto calc(var(--lines) * 1.6em);
 }
 
-/* All of them are tested to be readable on code, in every theme. */
-.code .is-c {
-  color: var(--flab-text-quiet);
-}
-
-.code .is-k {
-  color: var(--flab-kinds-factory);
-}
-
-.code .is-s {
-  color: var(--flab-good-text);
-}
-
-.code .is-n {
-  color: var(--flab-kinds-work);
-}
-
-.code .is-f {
-  color: var(--flab-selected-text);
-}
-
-.code .is-add {
-  color: var(--flab-added-text);
-}
-
-.code .is-del {
-  color: var(--flab-removed-text);
-}
-
 .along pre {
   overflow-wrap: anywhere;
 }
@@ -803,6 +774,219 @@ pre.code {
 #talk.there header .small {
   color: var(--flab-selected-text);
   font-weight: 600;
+}
+
+/* Finding words in it. The bar is over the messages, so that nothing moves when it comes. */
+#find {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  height: 0;
+}
+
+#find[hidden] {
+  display: none;
+}
+
+#find > div {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  width: min(380px, calc(100% - 32px));
+  padding: 3px 4px 3px 6px;
+  border: 1px solid var(--flab-line);
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-panel);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.14);
+}
+
+#find input {
+  flex: 1;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  font-size: 14px;
+}
+
+/* The bar around it says that the keyboard is there. */
+#find input:focus-visible {
+  outline: none;
+}
+
+#find > div:has(input:focus-visible) {
+  outline: 2px solid var(--flab-accent-fill);
+  outline-offset: -1px;
+}
+
+#find output {
+  flex: none;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+:is(#find, #quote, #comment) button {
+  flex: none;
+  min-height: 30px;
+  border-radius: calc(var(--flab-shape-item) * 0.8);
+  background: none;
+}
+
+#find button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  padding: 0;
+  color: var(--flab-text-quiet);
+}
+
+:is(#find, #quote, #comment) button:not(.primary):hover {
+  background: var(--flab-quiet);
+  color: var(--flab-text);
+}
+
+#find.none button:not(:last-child) {
+  opacity: 0.5;
+}
+
+::highlight(found) {
+  background-color: var(--flab-attention-fill);
+  color: var(--flab-attention-text);
+}
+
+::highlight(found-now) {
+  background-color: var(--flab-attention-text);
+  color: var(--flab-panel);
+}
+
+/* Beside what somebody selected. */
+#quote {
+  position: fixed;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  max-width: min(360px, calc(100% - 16px));
+  padding: 3px;
+  border: 1px solid var(--flab-line);
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-panel);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.14);
+}
+
+:is(#quote, #comment)[hidden],
+:is(#quote, #comment) [role="alert"]:empty {
+  display: none;
+}
+
+#quote button {
+  padding: 0 11px;
+  font-size: 13px;
+}
+
+:is(#quote, #comment) [role="alert"] {
+  flex: 1 1 100%;
+  padding: 4px 8px;
+  color: var(--flab-attention-text);
+}
+
+/* Where somebody writes about it: above Flab's field, where the card will be. */
+#comment {
+  position: absolute;
+  z-index: 2;
+  bottom: 8px;
+  left: 50%;
+  box-sizing: border-box;
+  width: min(560px, calc(100% - 32px));
+  padding: 10px 12px;
+  border: 1px solid var(--flab-line);
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-panel);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.14);
+  translate: -50%;
+}
+
+#comment blockquote {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0 0 8px;
+  padding-left: 10px;
+  border-left: 2px solid var(--flab-accent-fill);
+  color: var(--flab-text-quiet);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+#comment textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 30vh;
+  padding: 7px 10px;
+  border: 1px solid var(--flab-line);
+  border-radius: min(8px, var(--flab-shape-item));
+  background: var(--flab-panel);
+  color: var(--flab-text);
+  font: inherit;
+  font-size: 14px;
+  resize: none;
+}
+
+#comment .row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+#comment .row button {
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+#comment .row .from {
+  flex: 0 1 auto;
+  overflow: hidden;
+  min-width: 0;
+  margin-right: auto;
+  padding: 0 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#comment .primary {
+  background: var(--flab-accent-fill);
+  color: var(--flab-accent-text);
+}
+
+@media (pointer: coarse) {
+  #find input,
+  #comment textarea {
+    font-size: 16px;
+  }
+
+  :is(#find, #quote, #comment) button {
+    min-height: 44px;
+  }
+
+  #find button {
+    width: 40px;
+  }
+}
+
+@media (width < 480px) {
+  #find > div {
+    right: 8px;
+    width: calc(100% - 16px);
+  }
+
+  #comment {
+    width: calc(100% - 16px);
+  }
 }
 
 /* Where a search led. */

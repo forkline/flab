@@ -1,0 +1,265 @@
+{
+  "entries": [
+    {
+      "n": 1,
+      "agent": "main",
+      "type": "message",
+      "id": "m1",
+      "turn": 1,
+      "text": "What does hello.txt say?"
+    },
+    {
+      "n": 2,
+      "agent": "main",
+      "type": "tool",
+      "title": "read",
+      "state": "completed",
+      "kind": "read",
+      "path": "hello.txt",
+      "output": "Read file {dir}/data/conversations/c1/files/hello.txt, lines 1-1\n1: hello from a file"
+    },
+    {
+      "n": 3,
+      "agent": "main",
+      "type": "answer",
+      "text": "The file says hello."
+    },
+    {
+      "n": 4,
+      "agent": "main",
+      "type": "message",
+      "id": "m2",
+      "turn": 2,
+      "text": "Make a file."
+    },
+    {
+      "n": 5,
+      "agent": "main",
+      "type": "tool",
+      "title": "echo made > made.txt",
+      "state": "completed",
+      "path": "{dir}/data/conversations/c1/files",
+      "kind": "execute",
+      "command": "echo made > made.txt",
+      "exit": 0,
+      "output": "(no output, exit code 0)"
+    },
+    {
+      "n": 6,
+      "agent": "main",
+      "type": "permission",
+      "id": "r1",
+      "state": "allowed",
+      "title": "echo made > made.txt",
+      "kind": "execute",
+      "command": "echo made > made.txt",
+      "answer": "once"
+    },
+    {
+      "n": 7,
+      "agent": "main",
+      "type": "answer",
+      "text": "I made the file."
+    },
+    {
+      "n": 8,
+      "agent": "main",
+      "type": "message",
+      "id": "m3",
+      "turn": 3,
+      "text": "Ask me which color."
+    },
+    {
+      "n": 9,
+      "agent": "main",
+      "type": "tool",
+      "title": "question",
+      "state": "completed",
+      "kind": "other",
+      "output": "User has answered your questions: \"Which color?\"=\"Red\". You can now continue with the user's answers in mind."
+    },
+    {
+      "n": 10,
+      "agent": "main",
+      "type": "form",
+      "id": "r2",
+      "state": "answered",
+      "title": "Questions",
+      "questions": [
+        {
+          "name": "q0",
+          "own": "q0_custom",
+          "question": "Which color?"
+        }
+      ],
+      "values": {
+        "q0": "Red"
+      }
+    },
+    {
+      "n": 11,
+      "agent": "main",
+      "type": "answer",
+      "text": "Then it is red."
+    },
+    {
+      "n": 12,
+      "agent": "main",
+      "type": "message",
+      "id": "m4",
+      "turn": 4,
+      "text": "Keep a list of what you do."
+    },
+    {
+      "n": 13,
+      "agent": "main",
+      "type": "tool",
+      "title": "todowrite",
+      "state": "completed",
+      "kind": "other",
+      "output": "Todos updated: 0/2 completed, 1 in progress, 1 pending. In progress: \"Read it\""
+    },
+    {
+      "n": 14,
+      "agent": "main",
+      "type": "tool",
+      "title": "todowrite",
+      "state": "completed",
+      "kind": "other",
+      "output": "Todos updated: 1/2 completed, 1 in progress. In progress: \"Write it\""
+    },
+    {
+      "n": 15,
+      "agent": "main",
+      "type": "answer",
+      "text": "The list is on its way."
+    },
+    {
+      "n": 16,
+      "agent": "main",
+      "type": "message",
+      "id": "m5",
+      "turn": 5,
+      "text": "What is this?",
+      "pictures": [
+        {
+          "id": "shown1",
+          "mime": "image/png",
+          "bytes": 79,
+          "width": 16,
+          "height": 16,
+          "name": "square.png"
+        }
+      ]
+    },
+    {
+      "n": 17,
+      "agent": "main",
+      "type": "answer",
+      "text": "A red square."
+    },
+    {
+      "n": 18,
+      "agent": "main",
+      "type": "note",
+      "what": "model",
+      "text": "mock/other-model"
+    },
+    {
+      "n": 19,
+      "agent": "main",
+      "type": "message",
+      "id": "m6",
+      "turn": 6,
+      "text": "Make another file."
+    },
+    {
+      "n": 20,
+      "agent": "main",
+      "type": "tool",
+      "title": "echo free > free.txt",
+      "state": "completed",
+      "path": "{dir}/data/conversations/c1/files",
+      "kind": "execute",
+      "command": "echo free > free.txt",
+      "exit": 0,
+      "output": "(no output, exit code 0)"
+    },
+    {
+      "n": 21,
+      "agent": "main",
+      "type": "answer",
+      "text": "I didn't have to ask."
+    },
+    {
+      "n": 22,
+      "agent": "main",
+      "type": "message",
+      "id": "m7",
+      "turn": 7,
+      "text": "/compact"
+    },
+    {
+      "n": 23,
+      "agent": "main",
+      "type": "note",
+      "what": "summary"
+    },
+    {
+      "n": 24,
+      "agent": "main",
+      "type": "message",
+      "id": "m8",
+      "turn": 8,
+      "text": "Wait a while."
+    },
+    {
+      "n": 25,
+      "agent": "main",
+      "type": "tool",
+      "title": "sleep 30",
+      "state": "failed",
+      "path": "{dir}/data/conversations/c1/files",
+      "kind": "execute",
+      "command": "sleep 30",
+      "output": "[no output; output file: {dir}/home/data/opencode/shell/hash/sh_x.out]\n\nCommand interrupted by the user (shell ID: sh_x)."
+    },
+    {
+      "n": 26,
+      "agent": "main",
+      "type": "note",
+      "what": "stopped"
+    }
+  ],
+  "title": "title",
+  "state": "ready",
+  "model": "mock/other-model",
+  "mode": "free",
+  "tasks": {
+    "entries": [
+      {
+        "text": "Read it",
+        "status": "completed"
+      },
+      {
+        "text": "Write it",
+        "status": "in_progress"
+      }
+    ]
+  },
+  "engine": "OpenCode",
+  "operations": {
+    "add_to_turn": "can",
+    "choose_mode": "can",
+    "choose_model": "can",
+    "continue_session": "can",
+    "delete_session": "can",
+    "list_tasks": "can",
+    "say_if_working": "can",
+    "show_agents": "can",
+    "take_back_added": "cannot",
+    "take_pictures": "can",
+    "tell_limits": "can",
+    "tell_summaries": "can"
+  }
+}

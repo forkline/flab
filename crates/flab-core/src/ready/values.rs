@@ -21,9 +21,14 @@ use crate::{Core, Error, Result, editor};
 const MOST_IDLE_MINUTES: f64 = 525_600.0;
 /// What the name of the usual model of an engine begins with.
 const MODELS: &str = "models.";
+/// What the name of the keys of an action begins with.
+const KEYS: &str = "keys.";
+/// Longer than any keys that can be pressed.
+const LONGEST_KEYS: usize = 64;
 
 /// One of the settings that the page has. It is written as in the file, such as
-/// `conversation.engine`, and `models.opencode` for the usual model of the engine `opencode`.
+/// `conversation.engine`, `models.opencode` for the usual model of the engine `opencode`, and
+/// `keys.commands` for the keys of an action of Flab's page.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(try_from = "String", into = "String")]
 pub enum Name {
@@ -38,6 +43,9 @@ pub enum Name {
     Notifications,
     /// The usual model of the engine of this name.
     Model(String),
+    /// The keys of the action of this name. Which actions there are, and which keys count, only
+    /// the page knows, which ignores the others and says so.
+    Keys(String),
 }
 
 /// All but the models of the engines, with how they are written.
@@ -60,6 +68,9 @@ impl TryFrom<String> for Name {
         if let Some(engine) = written.strip_prefix(MODELS) {
             return Ok(Self::Model(engine.to_owned()));
         }
+        if let Some(action) = written.strip_prefix(KEYS) {
+            return Ok(Self::Keys(action.to_owned()));
+        }
         let found = FIXED.into_iter().find(|(_, name)| *name == written);
         found
             .map(|(name, _)| name)
@@ -71,6 +82,9 @@ impl From<Name> for String {
     fn from(name: Name) -> Self {
         if let Name::Model(engine) = &name {
             return format!("{MODELS}{engine}");
+        }
+        if let Name::Keys(action) = &name {
+            return format!("{KEYS}{action}");
         }
         let found = FIXED.iter().find(|(one, _)| *one == name);
         found.expect("all others are in the list").1.to_owned()
@@ -99,7 +113,8 @@ impl Name {
             | Self::Editor
             | Self::TaskLists
             | Self::Notifications
-            | Self::Model(_) => None,
+            | Self::Model(_)
+            | Self::Keys(_) => None,
         }
     }
 
@@ -120,6 +135,7 @@ impl Name {
             Self::TaskLists => vec!["task_lists"],
             Self::Notifications => vec!["notifications"],
             Self::Model(engine) => vec!["models", engine],
+            Self::Keys(action) => vec!["keys", action],
         }
     }
 
@@ -139,7 +155,8 @@ impl Name {
             Self::ConversationModel => of_engine(Self::ConversationEngine),
             Self::ToolMakerModel => of_engine(Self::ToolMakerEngine),
             // The first editor that is there is found at each press.
-            Self::DailyFile | Self::Editor => Value::Null,
+            // The page knows the usual keys of its actions.
+            Self::DailyFile | Self::Editor | Self::Keys(_) => Value::Null,
             Self::IdleMinutes => json!(10),
             Self::TaskLists => json!(true),
             Self::Notifications => json!(true),
@@ -195,6 +212,9 @@ pub struct SettingValue {
 pub struct ReadySettings {
     pub file: PathBuf,
     pub values: BTreeMap<Name, SettingValue>,
+    /// `keys` as the file has it, which can be anything. The page reads it and says what in it
+    /// doesn't count.
+    pub keys: Value,
 }
 
 /// What a setting should be: a `value`, or the usual one.
@@ -341,6 +361,16 @@ fn checked(name: &Name, value: Value, settings: &Settings) -> Result<Value> {
         }
         Name::Notifications if value.is_boolean() => Ok(value),
         Name::Notifications => Err(invalid("say `true` or `false`")),
+        Name::Keys(action) => {
+            let is_name = |byte: u8| byte.is_ascii_lowercase() || byte == b'_';
+            let keys = value.as_str().filter(|keys| {
+                (1..=LONGEST_KEYS).contains(&keys.len()) && !keys.chars().any(char::is_control)
+            });
+            if keys.is_some() && !action.is_empty() && action.bytes().all(is_name) {
+                return Ok(value);
+            }
+            Err(invalid("write keys such as `Ctrl+Shift+K`"))
+        }
         Name::DailyFile => {
             let file = DailyFile::deserialize(&value).map_err(|_| {
                 invalid("write the path of the file, such as `~/notes/{year}/{month}/{day}.md`")
@@ -377,6 +407,7 @@ impl Core {
         let fixed = FIXED.into_iter().map(|(name, _)| name);
         let models = settings.engines.keys().cloned().map(Name::Model);
         Ok(ReadySettings {
+            keys: file.get("keys").cloned().unwrap_or_default(),
             values: fixed
                 .chain(models)
                 .map(|name| {
@@ -507,6 +538,38 @@ mod tests {
         for value in [json!("false"), json!(0), json!(null), json!({})] {
             assert!(matches!(set(value), Err(Error::Invalid(_))));
         }
+    }
+
+    #[test]
+    fn keys_are_text_under_the_name_of_an_action() {
+        let settings = Settings::default();
+        let set = |name: &str, value: Value| {
+            let name = Name::try_from(name.to_owned()).unwrap();
+            checked(&name, value, &settings)
+        };
+        assert_eq!(
+            set("keys.new_work", json!("Ctrl+Shift+K")).unwrap(),
+            json!("Ctrl+Shift+K")
+        );
+        for (name, value) in [
+            ("keys.new_work", json!(5)),
+            ("keys.new_work", json!("")),
+            ("keys.new_work", json!("a\nb")),
+            ("keys.new_work", json!("x".repeat(65))),
+            ("keys.", json!("Ctrl+K")),
+            ("keys.a.b", json!("Ctrl+K")),
+        ] {
+            assert!(set(name, value.clone()).is_err(), "{name} {value}");
+        }
+        let text = changed(
+            "{}",
+            &Name::Keys("commands".to_owned()),
+            Some(json!("Alt+K")),
+            false,
+            &settings,
+        );
+        let file = parsed(&text.unwrap());
+        assert_eq!(file, json!({"keys": {"commands": "Alt+K"}}));
     }
 
     #[test]

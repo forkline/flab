@@ -8,16 +8,16 @@ use std::time::Duration;
 use agent_client_protocol as acp;
 use agent_client_protocol::v1::schema::InitializeResponse;
 use flab_claude::ask_about_itself;
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
 use tokio::process::Command;
 
 use super::{
-    ADD_TO_TURN, BuiltIn, Check, Checking, Description, Harness, Holder, LONGEST_VERSION,
-    ListCalls, ListSwitch, SAY_IF_WORKING, SHOW_AGENTS, SigningIn, TAKE_BACK_ADDED, Theirs,
-    plan_in,
+    ADD_TO_TURN, BuiltIn, Check, Checking, Description, Harness, Holder, LONGEST_VERSION, Limit,
+    ListCalls, ListSwitch, SAY_IF_WORKING, SHOW_AGENTS, SigningIn, TAKE_BACK_ADDED, TELL_LIMITS,
+    TELL_SUMMARIES, Theirs, is_summary, plan_in,
 };
 use crate::models::shown;
 use crate::talk::{ContextUse, Tasks};
@@ -33,7 +33,9 @@ const CHILD_UPDATES: &str = "opencode/child-session-updates";
 /// The size that it takes for a model whose size nobody told it, and says like any other. See
 /// `docs/experiments/0133-how-full-an-engine-says-its-context-is.md`.
 const TAKEN_SIZE: u64 = 200_000;
-/// Its mark in `_meta` for a summary that takes the place of the conversation's history.
+/// Its mark in `_meta` for a summary that takes the place of the conversation's history. It sends
+/// that to a client that doesn't announce ACP's `session.compaction`, as records from before have
+/// it.
 const COMPACTION: &str = "opencode/compaction";
 /// It adds something to the turn that is going on.
 const STEERING: &str = "_session/steering";
@@ -129,6 +131,8 @@ impl Harness for OpenCode {
         let steers = steering.is_some_and(|steering| steering["supported"] == true);
         let why = "this OpenCode can't be asked whether it still works";
         description.set(SAY_IF_WORKING, steers.then_some(()).ok_or(why));
+        description.set(TELL_SUMMARIES, Ok(()));
+        description.set(TELL_LIMITS, Ok(()));
         let why = "this OpenCode doesn't announce that it takes a message into a running turn";
         description.set(ADD_TO_TURN, steers.then_some(()).ok_or(why));
         let why = "OpenCode keeps an added message after “Stop”, and the model gets it with the next \
@@ -142,10 +146,9 @@ impl Harness for OpenCode {
 
     /// Two things differ from ACP's way. A model can have exactly the size that OpenCode takes
     /// where it knows none, so that one is only said to be unsure. And no `usage_update` follows a
-    /// summary before the next turn, so what was said before is too much by then. A client that
-    /// announces ACP's `session.compaction`, as Flab doesn't, would be told of it in another way.
+    /// summary before the next turn, so what was said before is too much by then.
     fn context_in(&self, update: &Value) -> Option<Option<ContextUse>> {
-        if update["_meta"][COMPACTION]["status"] == "completed" {
+        if is_summary(update) || update["_meta"][COMPACTION]["status"] == "completed" {
             return Some(None);
         }
         (update["sessionUpdate"] == "usage_update").then(|| {
@@ -153,6 +156,23 @@ impl Harness for OpenCode {
             said.size_unsure = said.size == TAKEN_SIZE;
             Some(said)
         })
+    }
+
+    /// `errorName` says which one, and `retryAfterMs` is the provider's `retry-after`, if it sent
+    /// one. Nothing comes before a limit is reached.
+    fn limit_in(&self, error: &acp::Error) -> Option<Limit> {
+        let data = error.data.as_ref()?;
+        let name = data.get("errorName")?.as_str()?;
+        let is_limit =
+            name == "provider.quota" || (name.starts_with("provider.") && name.ends_with("-limit"));
+        let wait = data.get("retryAfterMs").and_then(Value::as_i64);
+        let wait = wait.filter(|wait| *wait > 0);
+        let until = wait.and_then(|wait| {
+            Timestamp::now()
+                .checked_add(SignedDuration::from_millis(wait))
+                .ok()
+        });
+        is_limit.then(|| Limit::until(until))
     }
 
     /// A flag in a variable, added to the person's own flags. Its settings could switch it on too,

@@ -7,7 +7,7 @@
 //! can put it there. So how many models and how much text of each are kept is limited, and nothing
 //! of it can break a line or hide other text.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs::{self, DirBuilder};
 use std::io::{self, Write as _};
@@ -15,7 +15,8 @@ use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
 use agent_client_protocol::v1::schema::{
-    SessionConfigKind, SessionConfigOption, SessionConfigSelectOption, SessionConfigSelectOptions,
+    SessionConfigKind, SessionConfigOption, SessionConfigSelect, SessionConfigSelectOption,
+    SessionConfigSelectOptions,
 };
 use flab_factory::is_unseen;
 use jiff::Timestamp;
@@ -37,6 +38,8 @@ const LONGEST_NAME: usize = 200;
 /// The mode is kept for as many places of one engine, those of the latest sessions.
 const MOST_PLACES: usize = 50;
 const LONGEST_GROUP: usize = 100;
+/// More levels of effort than a person chooses from.
+const MOST_EFFORTS: usize = 20;
 pub(crate) const LONGEST_DESCRIPTION: usize = 500;
 
 /// Whether this can be written as a model: one line of reasonable length, without space around it.
@@ -57,6 +60,19 @@ pub struct Model {
     pub group: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// How much effort it can take, as far as the engine said it, from little to much.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub efforts: Vec<Effort>,
+    /// The level that it takes if nobody chooses one, as the engine used it last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usual_effort: Option<String>,
+}
+
+/// A level of effort, as an engine calls it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Effort {
+    pub value: String,
+    pub name: String,
 }
 
 /// The mode in which a new session began, before anybody chose one, so it is the one of the engine's
@@ -218,6 +234,63 @@ pub(crate) fn keep_mode(data: &Path, command: &[String], spot: Option<&Spot>, no
     }
 }
 
+/// The same for the levels of effort of this model, which the session uses now. `usual` is the one that
+/// it takes by itself, if that is known.
+pub(crate) fn keep_efforts(
+    data: &Path,
+    command: &[String],
+    model: &str,
+    efforts: Vec<Effort>,
+    usual: Option<String>,
+) {
+    let Some(mut known) = offered(data, command) else {
+        return;
+    };
+    let before = known.clone();
+    if let Some(one) = known.models.iter_mut().find(|one| one.value == model) {
+        one.has(efforts, usual);
+    }
+    if known != before
+        && let Err(error) = save(data, &known)
+    {
+        eprintln!("the levels of effort of a model weren't kept: {error}");
+    }
+}
+
+impl Model {
+    /// What the engine says of it while it uses it. Without levels, the model has none.
+    fn has(&mut self, efforts: Vec<Effort>, usual: Option<String>) {
+        self.usual_effort = usual.or(self.usual_effort.take());
+        self.efforts = efforts;
+        let efforts = &self.efforts;
+        self.usual_effort
+            .take_if(|usual| !efforts.iter().any(|one| one.value == *usual));
+    }
+}
+
+/// The levels of the model that a session uses now.
+pub(crate) fn efforts_of(options: Option<&[SessionConfigOption]>) -> Vec<Effort> {
+    match select_of(options, "effort").map(|select| &select.options) {
+        Some(SessionConfigSelectOptions::Ungrouped(all)) => {
+            levels(all.iter().map(|one| (&*one.value.0, one.name.as_str())))
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn levels<'a>(all: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<Effort> {
+    let mut levels: Vec<Effort> = Vec::new();
+    for (value, name) in all.filter(|(value, _)| fits(value)).take(MOST_EFFORTS) {
+        if !levels.iter().any(|one| one.value == value) {
+            levels.push(Effort {
+                value: value.to_owned(),
+                name: shown(name, LONGEST_NAME).unwrap_or_else(|| value.to_owned()),
+            });
+        }
+    }
+    levels
+}
+
 fn write(data: &Path, heard: Heard) -> io::Result<()> {
     let before = offered(data, heard.command);
     let found = listed(heard.options);
@@ -226,11 +299,27 @@ fn write(data: &Path, heard: Heard) -> io::Result<()> {
         return Ok(());
     }
     let choice = found.is_some();
-    let (models, current, more) = found.unwrap_or_default();
-    let (own, begins, places) = match before {
-        Some(before) => (before.own, before.begins, before.places),
-        None => (None, None, Vec::new()),
+    let (mut models, current, more) = found.unwrap_or_default();
+    let (own, begins, places, known) = match before {
+        Some(before) => (before.own, before.begins, before.places, before.models),
+        None => (None, None, Vec::new(), Vec::new()),
     };
+    // Some engines say the levels of effort only of the model that they use. Those of the others are as
+    // it said them last.
+    let mut known: HashMap<_, _> = known
+        .into_iter()
+        .map(|one| (one.value.clone(), one))
+        .collect();
+    for model in &mut models {
+        let before = known.remove(&model.value);
+        let before = before.map_or_else(Default::default, |one| (one.efforts, one.usual_effort));
+        let says = std::mem::take(&mut model.efforts);
+        model.has(if says.is_empty() { before.0 } else { says }, before.1);
+        if current.as_ref() == Some(&model.value) {
+            let usual = select_of(heard.options, "effort").map(|one| one.current_value.to_string());
+            model.has(efforts_of(heard.options), usual.filter(|_| heard.is_new));
+        }
+    }
     let mut offered = Offered {
         at: Timestamp::now(),
         command: heard.command.to_vec(),
@@ -266,13 +355,20 @@ fn save(data: &Path, offered: &Offered) -> io::Result<()> {
     Ok(())
 }
 
+fn select_of<'a>(
+    options: Option<&'a [SessionConfigOption]>,
+    id: &str,
+) -> Option<&'a SessionConfigSelect> {
+    match &options?.iter().find(|one| &*one.id.0 == id)?.kind {
+        SessionConfigKind::Select(select) => Some(select),
+        _ => None,
+    }
+}
+
 /// The models, the current one, and whether something was left out. Nothing without a setting
 /// `model`.
 fn listed(options: Option<&[SessionConfigOption]>) -> Option<(Vec<Model>, Option<String>, bool)> {
-    let option = options?.iter().find(|option| &*option.id.0 == "model")?;
-    let SessionConfigKind::Select(select) = &option.kind else {
-        return None;
-    };
+    let select = select_of(options, "model")?;
     let all: Vec<(Option<&str>, &SessionConfigSelectOption)> = match &select.options {
         SessionConfigSelectOptions::Ungrouped(all) => all.iter().map(|one| (None, one)).collect(),
         SessionConfigSelectOptions::Grouped(groups) => groups
@@ -300,12 +396,23 @@ fn listed(options: Option<&[SessionConfigOption]>) -> Option<(Vec<Model>, Option
                     .description
                     .as_deref()
                     .and_then(|text| shown(text, LONGEST_DESCRIPTION)),
+                efforts: says_of(one),
+                usual_effort: None,
             });
         }
     }
     let current = select.current_value.to_string();
     let current = Some(current).filter(|current| fits(current));
     Some((models, current, more))
+}
+
+/// The levels that an engine says of a model which it doesn't use now, as Flab's adapter for Claude
+/// Code does.
+fn says_of(choice: &SessionConfigSelectOption) -> Vec<Effort> {
+    let meta = choice.meta.as_ref();
+    let all = meta.and_then(|meta| meta.get("flab/efforts")?.as_array());
+    let all = all.into_iter().flatten().filter_map(Value::as_str);
+    levels(all.map(|one| (one, one)))
 }
 
 /// Whether a name of a stranger can be kept and sent back as it is: not too long, on one line, and
@@ -448,6 +555,64 @@ mod tests {
     }
 
     #[test]
+    fn each_model_keeps_its_own_levels_of_effort() {
+        let data = tempfile::tempdir().unwrap();
+        let command = vec!["engine".to_owned()];
+        let of = |name: &str| {
+            let known = offered(data.path(), &command).unwrap();
+            let one = known.models.into_iter().find(|one| one.value == name);
+            let one = one.unwrap();
+            let levels: Vec<_> = one.efforts.into_iter().map(|one| one.name).collect();
+            (levels.join(" "), one.usual_effort)
+        };
+        // One engine says them for each model, another one only for the model that it uses.
+        let choices = json!([
+            {"value": "a", "name": "A"},
+            {"value": "b", "name": "B", "_meta": {"flab/efforts": ["low", "low", "high", 3]}},
+        ]);
+        let mut first = options("a", &choices);
+        let effort = json!({
+            "id": "effort", "name": "Effort", "type": "select", "currentValue": "medium",
+            "options": [
+                {"value": "medium", "name": "Medium"},
+                {"value": "high", "name": "High\n\u{202e}"},
+                {"value": "x\u{200b}", "name": "Hidden"},
+            ],
+        });
+        first.push(serde_json::from_value(effort).unwrap());
+        keep(data.path(), heard(Some(&first), true));
+        assert_eq!(
+            of("a"),
+            ("Medium High".to_owned(), Some("medium".to_owned()))
+        );
+        assert_eq!(of("b"), ("low high".to_owned(), None));
+
+        // A list that says nothing of them takes nothing away.
+        keep(data.path(), heard(Some(&options("b", &choices)), false));
+        assert_eq!(
+            of("a"),
+            ("Medium High".to_owned(), Some("medium".to_owned()))
+        );
+
+        let level = |name: &str| Effort {
+            value: name.to_owned(),
+            name: name.to_owned(),
+        };
+        let usual = Some("high".to_owned());
+        keep_efforts(
+            data.path(),
+            &command,
+            "b",
+            vec![level("high")],
+            usual.clone(),
+        );
+        assert_eq!(of("b"), ("high".to_owned(), usual));
+        // Without the level that was the usual one, nobody knows which one is.
+        keep_efforts(data.path(), &command, "b", vec![level("low")], None);
+        assert_eq!(of("b"), ("low".to_owned(), None));
+    }
+
+    #[test]
     fn many_models_are_cut() {
         let many: Vec<_> = (0..=MOST_MODELS)
             .map(|n| json!({"value": format!("m{n}"), "name": "M"}))
@@ -486,7 +651,7 @@ mod tests {
         let modes = json!([
             mode("ask", "Ask", json!({"flab/asks": "changes"})),
             mode("free", "Free", json!({"flab/asks": "never"})),
-            mode("odd", "Odd", Value::Null),
+            {"value": "odd", "name": "Odd", "description": "Does\n odd things"},
         ]);
         let option = json!({
             "id": "mode", "name": "Mode", "type": "select",
@@ -584,14 +749,21 @@ mod tests {
     }
 
     #[test]
-    fn the_name_of_a_mode_has_nothing_that_cannot_be_seen() {
-        let mode = json!({"value": "x", "name": "Asks\u{200b} \u{202e}before\nchanges"});
+    fn the_words_of_a_mode_have_nothing_that_cannot_be_seen() {
+        let mode = json!({
+            "value": "x",
+            "name": "Asks\u{200b} \u{202e}before\nchanges",
+            "description": format!("Plans\u{200b}\nonly{}", ".".repeat(300)),
+        });
         let option = json!({
             "id": "mode", "name": "Mode", "type": "select", "currentValue": "x", "options": [mode],
         });
         let options: Vec<SessionConfigOption> = serde_json::from_value(json!([option])).unwrap();
-        let name = mode_of(Some(&options)).unwrap().name;
-        assert_eq!(name.as_deref(), Some("Asks before changes"));
+        let mode = mode_of(Some(&options)).unwrap();
+        assert_eq!(mode.name.as_deref(), Some("Asks before changes"));
+        let described = mode.description.unwrap();
+        assert!(described.starts_with("Plans only..."), "{described}");
+        assert_eq!(described.chars().count(), 200);
     }
 
     #[test]

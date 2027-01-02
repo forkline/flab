@@ -48,6 +48,9 @@ pub struct Mode {
     pub mode: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// What the engine says that it does, in one line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     /// How much it asks, if the engine says it in Flab's words: `changes`, `files` or `never`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asks: Option<String>,
@@ -263,6 +266,8 @@ pub enum Event {
     ToolsMissing { waited_seconds: u64 },
     #[serde(rename = "model.setting")]
     ModelSetting { model: String },
+    #[serde(rename = "effort.setting")]
+    EffortSetting { effort: String },
     #[serde(rename = "mode.setting")]
     ModeSetting { mode: String },
     /// The mode the engine says it uses.
@@ -277,9 +282,13 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         chosen: Option<String>,
     },
-    /// The model the engine says it uses.
+    /// The model the engine says it uses, and how much effort it takes, if that model has levels.
     #[serde(rename = "model.set")]
-    ModelSet { model: Option<String> },
+    ModelSet {
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+    },
 
     #[serde(rename = "prompt.sending")]
     PromptSending { text: String },
@@ -315,6 +324,14 @@ pub enum Event {
         /// Only in a conversation: which one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<u32>,
+    },
+    /// Only in a conversation: the prompt ran into a limit of the engine. The `turn.ended` with
+    /// its error follows.
+    #[serde(rename = "limit.reached")]
+    LimitReached {
+        /// When it counts until, if the engine named a time.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        until: Option<Timestamp>,
     },
     /// The turn ended, but agents that it started may still work. The runner waits for them.
     #[serde(rename = "agents.waiting")]

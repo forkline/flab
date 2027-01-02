@@ -3,6 +3,7 @@
  * `docs/decisions/0057-the-field-is-flabs.md#no-button-counts-right-after-it-appeared`.
  */
 import { on } from 'svelte/events'
+import { withKeyboard } from '../frames.ts'
 import { createKeyboardGuard, onIn, rightOfClick } from './keyboard.ts'
 import { Steady } from './steady.svelte.ts'
 
@@ -16,7 +17,7 @@ export function createGuard(
    * meant for what the tool draws, such as a form, however slowly they come. So none of them does
    * anything. A mouse or a finger can't be meant for something else.
    */
-  let fromTool = $state(document.activeElement instanceof HTMLIFrameElement)
+  let fromTool = $state(withKeyboard() instanceof HTMLIFrameElement)
   const isKey = (event: Event) => !(event instanceof MouseEvent && event.detail > 0)
   /** For a screen reader, when a key did nothing: the buttons don’t look or sound switched off. */
   let refusal = $state('')
@@ -107,7 +108,7 @@ export function createGuard(
     },
     /** For `blur` of the window. */
     onblur(event: FocusEvent) {
-      const toTool = document.activeElement instanceof HTMLIFrameElement
+      const toTool = withKeyboard() instanceof HTMLIFrameElement
       const taken = keyboard.takeBack(event)
       // Taken back at once, it never was there for the person.
       if (!toTool || taken === 'back') return

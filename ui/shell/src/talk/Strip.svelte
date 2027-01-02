@@ -22,9 +22,12 @@ import ChangedWords from './ChangedWords.svelte'
 import { isOldIn } from './context.ts'
 import { mostCards, mostComments, newOne } from './drafts.svelte.ts'
 import EngineModel from './EngineModel.svelte'
-import { noPicturesWith } from './engines.ts'
+import { effortFor, nameOfLevel } from './effort.ts'
+import { canAddTo, noPicturesWith } from './engines.ts'
+import FieldMenu from './FieldMenu.svelte'
 import Finder from './Finder.svelte'
 import { createFieldPictures } from './field-pictures.svelte.ts'
+import { cardOfFile } from './file-card.ts'
 import { formOf, withOwn } from './form.ts'
 import GetsFull from './GetsFull.svelte'
 import { createGuard } from './guard.svelte.ts'
@@ -32,12 +35,15 @@ import { goAlong, mostPictures, nameOf } from './kept-pictures.ts'
 import LargePicture from './LargePicture.svelte'
 import lookPrompt from './look.md?raw'
 import Made from './Made.svelte'
+import ModeChoice from './ModeChoice.svelte'
 import type { Making } from './making.ts'
 import { ownModeOf, sendsIn, shownOf } from './mode.ts'
 import NewTalk from './NewTalk.svelte'
 import NewWhere from './NewWhere.svelte'
 import NextStep from './NextStep.svelte'
 import Now from './Now.svelte'
+import OutwardDialog from './OutwardDialog.svelte'
+import { outwardOf } from './outward.svelte.ts'
 import PicturesAlong from './PicturesAlong.svelte'
 import PrepareCard from './PrepareCard.svelte'
 import { takenBack } from './pictures.svelte.ts'
@@ -48,6 +54,8 @@ import { FLAB, type SetUp, titleOf, wordsFor } from './set-up.ts'
 import type {
   Answer,
   Card,
+  Carded,
+  FilesIn,
   How,
   InCopy,
   NewTalk as New,
@@ -67,6 +75,7 @@ import {
   hasTurn,
   helpFor,
   reasonOf,
+  refusesEffort,
   refusesModel,
   saysNothing,
   statusOf,
@@ -90,6 +99,8 @@ interface Props {
   onChoose(conversation: Ref | null, isBegun?: boolean): void
   /** Shows what it changed, beside it. Missing where there is no room for that. */
   onChange?: (() => void) | undefined
+  /** Goes to this entry of the conversation. */
+  onGo?: ((at: number) => void) | undefined
   /** What the bar of the panel says of it, and offers. */
   about?: TalkAbout | undefined
 }
@@ -104,6 +115,7 @@ let {
   making,
   onChoose,
   onChange,
+  onGo,
   about = $bindable(),
 }: Props = $props()
 const { talks, drafts } = untrack(() => services)
@@ -162,10 +174,12 @@ const isWorking = $derived(talk !== undefined && works(talk))
 const isRunning = $derived(talk !== undefined && hasTurn(talk))
 /** Only an engine that starts keeps a message then, which mostly takes no time. */
 const isStarting = $derived(waiting.length > 0 && !talk?.held && !isRunning)
+/** They go into the turn that works, which mostly takes no time either. */
+const goesIn = $derived(isRunning ? waiting.filter(({ add, why }) => add && !why) : [])
 let startsLong = $state(false)
 $effect(() => {
   void conversation?.id
-  if (!isStarting) return
+  if (!isStarting && goesIn.length === 0) return
   const timer = setTimeout(() => (startsLong = true), 1_000)
   return () => {
     clearTimeout(timer)
@@ -173,7 +187,9 @@ $effect(() => {
   }
 })
 /** What stands above the field as a message that waits. */
-const shownWaiting = $derived(isStarting && !startsLong ? [] : waiting)
+const shownWaiting = $derived(
+  startsLong ? waiting : isStarting ? [] : waiting.filter((one) => !goesIn.includes(one)),
+)
 const live = $derived(services.connection === 'live')
 const folder = $derived(talk?.place?.type === 'folder' ? talk.place.path : undefined)
 
@@ -225,7 +241,9 @@ const known = $derived(models?.of(engine) ?? noModels)
 /** Another model is on its way to Flab. Nothing is sent meanwhile, or it could go to the old one. */
 let choosing = $state(false)
 let chooser = $state<EngineModel>()
-const refused = $derived(waiting.length > 0 && refusesModel(talk?.held))
+const refused = $derived(
+  waiting.length > 0 && (refusesModel(talk?.held) || refusesEffort(talk?.held)),
+)
 /** The field said something else about the mode in which the engine began. */
 const surprises = $derived(waiting.length > 0 && beganOtherwise(talk?.held))
 /** What the field says while the engine hasn’t said a mode of this conversation. */
@@ -235,40 +253,79 @@ const shownMode = $derived.by((): ShownMode | undefined => {
   return talk.turn || hasJustSaid(talk.held) ? { type: 'none' } : talk.shown_mode
 })
 
-/** From which message on another model counts, while the engine still has the one before. */
+/** From which message on another model or effort counts, while the engine still has the one before. */
 const fromNext = $derived.by(() => {
-  const { chosen_model: chosen, model, held, closing } = talk ?? {}
-  if (!chosen || !model || chosen === model || held || closing) return ''
-  const [next, now] = [chosen, model].map((value) => visibly(nameOfModel(known, value)))
+  const { model, chosen_model: chosen = model, effort, chosen_effort: level, held, closing } =
+    talk ?? {}
+  if (!chosen || !model || held || closing) return ''
+  const isOther = level && (chosen !== model || effort) && level !== effort
+  if (chosen === model && !isOther) return ''
+  const says = (model: string, effort = '') =>
+    visibly(nameOfModel(known, model)) +
+    (isOther && effort ? `, ${nameOfLevel(known, model, effort)}` : '')
+  const [next, now] = [says(chosen, level), says(model, effort)]
   const from = waiting.length > 0 ? 'the message that waits' : 'your next message'
   return `From ${from} on: ${next}.${isWorking ? ` This turn goes on with ${now}.` : ''}`
 })
-/** A message that couldn’t go. Another mode or model would try it again at once. */
+/** A message that couldn’t go. Another mode, model or effort would try it again at once. */
 const isHeld = $derived(Boolean(talk?.held && !talk.lost && waiting.length > 0))
 /**
- * The mode that was chosen while it waits, and the model that was chosen after it. An arrow key on the
- * closed list can already choose a mode, so Flab hears both only with a press: on the button that names
- * the mode, or on “Send”.
+ * The mode that was chosen while it waits, and the model and effort that were chosen after it. It is the message’s
+ * too, which goes at once when Flab hears it. So that is only with a press: on the button that names the
+ * mode, or on “Send”.
  */
-let picked = $state<{ id: string; mode: string; model?: string | undefined }>()
+let picked = $state<{
+  id: string
+  mode: string
+  model?: string | undefined
+  effort?: string | undefined
+}>()
 const pickedMode = $derived(isHeld && picked?.id === conversation?.id ? picked?.mode : undefined)
 const pickedModel = $derived(pickedMode && picked?.model)
 /** The model that counts for the next message. Empty for the one that the engine has. */
 const nextModel = $derived(pickedModel ?? talk?.chosen_model)
+/** The same for its effort. A level is one of a model, so another model begins with its own. */
+const nextEffort = $derived(
+  pickedMode && (picked?.model || picked?.effort) ? picked.effort : talk?.chosen_effort,
+)
+/** What is known of the models and the engines is read anew, when somebody is about to choose. */
+function learnAnew() {
+  void models?.read()
+  wish.learn()
+  for (const name of conversation ? [engine] : wish.engines)
+    if (!wish.about[name]?.missing) wish.check(name)
+}
 /** Another model has another size, which nobody knows before it answers. */
 const context = $derived(!nextModel || nextModel === talk?.model ? talk?.usage.context : undefined)
 const isOld = $derived(talk !== undefined && isOldIn(talk))
 /** The same, as Flab hears it. */
 const pickedBoth = $derived(
-  pickedMode && { mode: pickedMode, ...(pickedModel && { model: pickedModel }) },
+  pickedMode && {
+    mode: pickedMode,
+    ...(pickedModel && { model: pickedModel }),
+    ...(picked?.effort && { effort: picked.effort }),
+  },
 )
 $effect(() => {
   if (!isHeld) picked = undefined
 })
 /** It changes when somebody chooses something else, and when Flab has what was picked. */
-const choiceSign = $derived(JSON.stringify([talk?.chosen_model, talk?.chosen_mode, pickedBoth]))
-/** The engine doesn’t take the model that would go with it. */
-const needsModel = $derived(refused && !pickedModel)
+const choiceSign = $derived(
+  JSON.stringify([talk?.chosen_model, talk?.chosen_effort, talk?.chosen_mode, pickedBoth]),
+)
+/** The engine doesn’t take the model or the effort that would go with it. */
+const needsModel = $derived(refused && !pickedModel && !(pickedMode && picked?.effort))
+/** The engine takes a message into the turn that works. */
+const canAdd = $derived(isWorking && canAddTo(talk?.harness))
+/** Something was chosen that the engine only gets with its next turn. */
+const choosesAnew = $derived(
+  Boolean(
+    pickedBoth ||
+      talk?.chosen_mode ||
+      (talk?.chosen_model && talk.chosen_model !== talk.model) ||
+      (talk?.chosen_effort && talk.chosen_effort !== talk.effort),
+  ),
+)
 /** The one in which the button sends what waits: the chosen one, or the one in which it began. */
 const sendMode = $derived(
   pickedMode
@@ -280,7 +337,7 @@ const sendMode = $derived(
 
 function chooseMode(mode: string) {
   if (!conversation) wish.mode = mode
-  else if (isHeld) picked = { id: conversation.id, mode, model: pickedModel }
+  else if (isHeld) picked = { id: conversation.id, mode, model: pickedModel, effort: pickedMode && picked?.effort }
   else void change({ mode })
 }
 
@@ -295,16 +352,26 @@ async function sendInMode(event: MouseEvent) {
 }
 
 async function chooseModel(model: string) {
+  // It goes on with the same effort, if it has a level of that name.
   if (!conversation) {
+    const { list } = known
+    wish.effort = effortFor(known, model || list?.usual || (list?.own ?? ''), wish.effort) ?? ''
     wish.model = model
     return
   }
-  if (pickedMode) picked = { id: conversation.id, mode: pickedMode, model }
-  else await change({ model })
+  const effort = effortFor(known, model, nextEffort)
+  if (pickedMode) picked = { id: conversation.id, mode: pickedMode, model, effort }
+  else await change({ model, ...(effort && { effort }) })
+}
+
+async function chooseEffort(effort: string) {
+  if (!conversation) wish.effort = effort
+  else if (pickedMode) picked = { id: conversation.id, mode: pickedMode, model: pickedModel, effort }
+  else await change({ effort })
 }
 
 /** Whether Flab has it. */
-async function change(wanted: { model?: string; mode?: string }) {
+async function change(wanted: { model?: string; effort?: string; mode?: string }) {
   if (!conversation) return false
   const { id } = conversation
   choosing = true
@@ -333,6 +400,10 @@ const unshown = $derived(
 )
 /** Which engine it is, and the usual model of each. */
 const hasEngine = $derived(wish.learned && (models === undefined || models.heard))
+/** Flab hasn’t said yet which engine, model and mode it is. */
+const loading = $derived(
+  conversation ? !talk || !(wish.learned || wish.unlearned) : !hasEngine,
+)
 const isShown = $derived(
   hasEngine && (making !== undefined || (services.productsRead && !services.notesLoading)),
 )
@@ -455,6 +526,10 @@ const hearsMenu = (element: HTMLElement) => {
       madeNow = ''
       nextFor = which
     },
+    'flab:commit': () => {
+      madeNow = ''
+      commitsFor = which
+    },
     'flab:find': (event) => {
       const { detail: how } = event as CustomEvent<How | undefined>
       finding = how && which ? { ask: { id: which, how } } : {}
@@ -540,6 +615,7 @@ const pictures = createFieldPictures({
   sign: () => JSON.stringify([text, sendSign, instead, choosing]),
   denied: () => noPictures,
   isFree: () => outgoing === undefined,
+  files: (files, why) => void addFiles(files, why),
   tell: (words) => (goesNow = words),
   report: (words, id = draftId) => report(id, words),
   isBusy: () => isBusy,
@@ -592,6 +668,8 @@ $effect(() => {
 /** The conversation that “Next step” is open for. */
 let nextFor = $state<string>()
 let madeNow = $state('')
+/** The conversation whose change the person commits or pushes. */
+let commitsFor = $state<string>()
 /** The conversation that the form for its work item is open for. */
 let choosesWorkFor = $state<string>()
 /** The same for the form for its title. */
@@ -641,10 +719,11 @@ const engineName = $derived(visibly(wish.about[engine]?.title ?? engine))
 const copied = $derived(
   talk?.place?.type === 'copy' && !talk.copy_removed && !talk.closing ? talk.ref.id : undefined,
 )
+const commits = $derived(copied ? outwardOf(talks, copied) : undefined)
 /** It changes when the copy may hold something else than it did. Not while the engine works. */
 const countSign = $derived(
   copied && !isWorking
-    ? JSON.stringify([copied, talk?.turn, talk?.changed, talk?.runs_on?.commands])
+    ? JSON.stringify([copied, talk?.turn, talk?.changed, talk?.runs_on?.commands, commits?.commits])
     : undefined,
 )
 /** The last count of each conversation, and what was known of it then. */
@@ -702,7 +781,7 @@ const inCopy = $derived.by(() => {
   return { ...counted.found, blocked, isNow, isOld }
 })
 /**
- * Where the counted files are. Nothing while a newer count is on its way, because a press of “Keep…”
+ * Where the counted files are. Nothing while a newer count is on its way, because a commit
  * may just have changed that.
  */
 const whereItIs = $derived.by(() => {
@@ -756,7 +835,7 @@ const sendSign = $derived(
   JSON.stringify([
     conversation?.id,
     conversation
-      ? [nextModel, pickedMode ?? talk?.chosen_mode]
+      ? [nextModel, nextEffort, pickedMode ?? talk?.chosen_mode]
       : // A press was for the mode that the field said then, also if nobody chose one.
         [wish.sign(product), wish.files(product), wish.mode || shownMode],
     conversation ? '' : services.workOn?.ref.id,
@@ -830,8 +909,9 @@ $effect(() => {
 
 // What goes along
 
-/** Being asked for. Nothing is sent meanwhile, or it would go without it. */
-let adding = $state(false)
+/** How often something is being fetched for the field. Nothing is sent meanwhile, or it would go without it. */
+let underWay = $state(0)
+const adding = $derived(underWay > 0)
 /** For a screen reader, because a card appears and goes without the keyboard moving. */
 let goesNow = $state('')
 const selectedSign = $derived(JSON.stringify(selected))
@@ -889,6 +969,42 @@ $effect(() => {
   removes.touch()
 })
 
+/** Puts these cards into the field, and says which ones not, and why. */
+async function attach(id: string, make: () => Promise<Carded>, before = '') {
+  underWay += 1
+  report(id, before || undefined)
+  const result = await make().finally(() => {
+    underWay -= 1
+  })
+  if (result.result !== 'done') {
+    report(id, result.reason ? visibly(result.reason) : 'Flab didn’t answer. Try it again.')
+    return
+  }
+  const left = drafts.attach(id, result.cards)
+  const added = result.cards.filter((card) => !left.includes(card))
+  goesNow = added.map(({ title }) => `Added: ${exactly(title)}.`).join(' ')
+  const why = result.left_out.map(({ reason }) => visibly(reason))
+  if (left.length > 0) why.push(`At most ${mostCards} cards go with a message`)
+  const all = [before, why.length > 0 && `Not added: ${why.join('. ')}.`].filter(Boolean)
+  if (all.length > 0) report(id, all.join(' '))
+}
+
+/** What is in them goes along as cards. Only the page knows them, so it reads them. */
+const addFiles = (files: readonly File[], before: string) =>
+  attach(
+    draftId,
+    async () => {
+      // So that a folder full of them isn't read for nothing.
+      const made = await Promise.all(files.slice(0, mostCards + 1).map(cardOfFile))
+      return {
+        result: 'done',
+        cards: made.filter((one) => typeof one !== 'string'),
+        left_out: made.flatMap((one) => (typeof one === 'string' ? [{ reason: one }] : [])),
+      }
+    },
+    before,
+  )
+
 async function add(event: MouseEvent) {
   if (adding || selected.length === 0 || selected.length > mostCards) return
   if (!adds.allows(event)) return
@@ -900,20 +1016,7 @@ async function add(event: MouseEvent) {
   if (naming.titles.length === 0) return
   const id = draftId
   const hadKeyboard = event.currentTarget === document.activeElement
-  adding = true
-  report(id)
-  const result = await talks.along([...selected])
-  adding = false
-  if (result.result !== 'done') {
-    report(id, result.reason ? visibly(result.reason) : 'Flab didn’t answer. Try it again.')
-    return
-  }
-  const left = drafts.attach(id, result.cards)
-  const added = result.cards.filter((card) => !left.includes(card))
-  goesNow = added.map(({ title }) => `Added: ${exactly(title)}.`).join(' ')
-  const why = result.left_out.map(({ reason }) => visibly(reason))
-  if (left.length > 0) why.push(`At most ${mostCards} cards go with a message`)
-  if (why.length > 0) report(id, `Not added: ${why.join('. ')}.`)
+  await attach(id, () => talks.along([...selected]))
   await tick()
   // Unless the person went somewhere else meanwhile, such as into the field.
   if (hadKeyboard && document.activeElement === document.body)
@@ -960,12 +1063,17 @@ const reasonFor = (result: Exclude<Talked, { result: 'done' }>) =>
       ? `${visibly(result.reason)} You can send it again. That can’t send it twice.`
       : 'Flab didn’t answer, so your message may have arrived or not. If you leave it as it is, this page asks again when Flab is back, and that can’t send it twice.'
 
-function send(event: Event) {
+/** How the latest press wanted it. It can go later, when its pictures are there. */
+let letsWait = false
+
+/** With `Ctrl+Enter` or the line below the field, it waits until the turn is over. */
+function send(event: Event, waits = false) {
   if (phase === 'sending' || adding || isAnswering || !sends.allows(event)) return
   // The one that nobody answered comes first.
   if (phase === 'unknown' && outgoing && isStill(outgoing) && !changedSince(outgoing))
     return void deliver()
   if (!hasWords && pictures.list.length === 0) return focusField()
+  letsWait = waits
   // The line about the field says why.
   if (!isKnown || pictures.keeps()) return
   go()
@@ -986,6 +1094,7 @@ function go() {
     const { id } = conversation
     const both = pickedBoth
     const sign = choiceSign
+    const add = canAdd && !letsWait
     let isTold = !both
     // The field names them, and what waits goes before these words. Sent again after no answer, it
     // never puts them in the place of what was chosen since.
@@ -995,7 +1104,7 @@ function go() {
         if (told.result !== 'done') return told
         isTold = true
       }
-      return talks.write(id, text, key, along, ids)
+      return talks.write(id, text, key, along, ids, add || undefined)
     }
     outgoing = { id, text, along, shown, key, send }
     return void deliver()
@@ -1018,7 +1127,7 @@ function go() {
     )
     return
   }
-  const { engine, model, mode } = wish
+  const { engine, model, effort, mode } = wish
   const work = making ? undefined : services.workOn?.ref.id
   // The key stays the same wherever it goes. If this arrived before with other choices, Flab says so.
   const wanted: New = {
@@ -1033,6 +1142,7 @@ function go() {
     ...(inFlab && titleOf(text) && { title: titleOf(text) }),
     ...(engine && { engine }),
     ...(model && { model }),
+    ...(effort && { effort }),
     ...(mode ? { mode } : { shown_mode: shownOf(wish.ownMode(product)) }),
     ...(work && { works_on: work }),
     ...(making && { makes: { ...(making.tool && { tool: making.tool }) } }),
@@ -1213,6 +1323,15 @@ $effect(() => {
  */
 let instead = $state<string>()
 
+/** What “Enter” does with these words. A command and another choice are for the next turn. */
+const addsIt = $derived(
+  canAdd &&
+    !instead &&
+    !choosesAnew &&
+    !text.trimStart().startsWith('/') &&
+    !waiting.some(({ why }) => why),
+)
+
 /** Where there isn't room for a question and all of what writing needs. The same as in the styles. */
 const small = '(width < 760px), (height < 560px)'
 /** The person went to the field, so it is all there, also with a question open. */
@@ -1254,7 +1373,17 @@ $effect.pre(() => {
   })
 })
 
+/** The menu of commands, files and conversations. */
+let menu = $state<FieldMenu>()
+const filesIn = $derived.by((): FilesIn | undefined => {
+  if (conversation) return { conversation: conversation.id }
+  const place = wish.place(inFlab ? FLAB : product)
+  if (!place || place.type === 'empty') return
+  return place.type === 'flab' ? {} : { product, repository: place.repository }
+})
+
 function onkeydown(event: KeyboardEvent) {
+  if (menu?.press(event)) return
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
   event.preventDefault()
   // One line doesn't show all of a text, so it isn't sent from there.
@@ -1263,7 +1392,7 @@ function onkeydown(event: KeyboardEvent) {
     return
   }
   // Holding it down could send what appears next.
-  if (!event.repeat) send(event)
+  if (!event.repeat) send(event, event.ctrlKey || event.metaKey)
 }
 
 // The keyboard
@@ -1480,8 +1609,11 @@ const said = $derived(
 )
 /** What stands in an empty field. */
 function hintFor() {
+  // In one line beside pictures, which need the room on a phone.
+  if (!conversation && pictures.list.length > 0) return making?.asks ?? 'Say what you want to do'
   if (!conversation) return making?.asks ?? 'Say what you want to know or change'
   if (instead) return ownForm ? 'Or say something else' : 'Or say what to do instead'
+  if (canAdd) return 'Add something while it works'
   if (isWorking) return 'Write, also while it works'
   return making?.asks ?? 'Say what to do next'
 }
@@ -1530,6 +1662,10 @@ $effect(() => {
           ? 'own'
           : talk.place.type,
     hasWork: talk?.work !== undefined,
+    changes:
+      !talk?.place || talk.place.type === 'empty' || talk.closing || talk.copy_removed || making
+        ? undefined
+        : JSON.stringify([talk.ref.id, talk.state, talk.turn, talk.changed, talk.branches?.length, talk.waiting?.length, cameBack, live]),
     isOpen: talk !== undefined && !talk.closing,
     isThere: talk !== undefined,
   }
@@ -1711,7 +1847,8 @@ $effect(() => {
               <li class="one">
                 <p>
                   {#if !talk?.held}
-                    <b>{isRunning ? 'Waits until it is done' : 'Waits for the engine'}</b>
+                    <b>{goesIn.includes(message) ? 'Goes into this turn' : isRunning ? 'Waits until it is done' : 'Waits for the engine'}</b>
+                    {#if isRunning && message.why}<span class="why">{visibly(message.why)}</span>{/if}
                   {:else if index > 0}
                     <b>Not sent either</b>
                   {:else}
@@ -1812,10 +1949,10 @@ $effect(() => {
                 onclick={(event) => {
                   if (!asks.allows(event)) return
                   madeNow = ''
-                  nextFor = which
+                  commitsFor = which
                 }}
               >
-                Keep…
+                Commit…
               </button>
             {/if}
           </div>
@@ -1901,6 +2038,7 @@ $effect(() => {
             {removes}
             refuses={guard.refuses}
             onRemove={remove}
+            {onGo}
           />
           <PicturesAlong {pictures} {removes} refuses={guard.refuses} />
         </div>
@@ -1920,10 +2058,26 @@ $effect(() => {
           oninput={(event) => {
             opened = true
             drafts.write(draftId, event.currentTarget.value)
+            menu?.typed(event)
             if (phase === 'writing') report(draftId)
           }}
           {onkeydown}
         ></textarea>
+        <FieldMenu
+          bind:this={menu}
+          id="{id}-menu"
+          {api}
+          {field}
+          {text}
+          engine={engineName}
+          commands={conversation ? (talk?.commands ?? []) : undefined}
+          descriptions={talk?.command_descriptions}
+          folder={filesIn}
+          find={talks.files}
+          own={conversation?.id}
+          isOff={asking !== undefined || !live}
+          onConversation={(ref) => void attach(draftId, () => talks.along([ref]))}
+        />
         <div class="row">
           {#if making && !isCompact}
             <button
@@ -1955,51 +2109,60 @@ $effect(() => {
           <span class="space"></span>
           <!-- It comes back with the whole field. -->
           {#if !isCompact && open.length === 0 && (!conversation || !talk || talk.engine)}
-            <EngineModel
-              bind:this={chooser}
-              id="{id}-engine"
-              engine={wish.shown(engine, talk?.harness)}
-              engines={conversation
-                ? undefined
-                : wish.engines.map((name) => wish.shown(name))}
-              {known}
-              chosen={conversation ? nextModel : wish.model || undefined}
-              conversation={conversation
-                ? {
-                    model: talk?.model,
-                    context,
-                    isOld,
-                    commands: talk?.commands ?? [],
-                    descriptions: talk?.command_descriptions,
-                  }
-                : undefined}
-              loading={conversation ? !talk || !(wish.learned || wish.unlearned) : !hasEngine}
-              refused={needsModel}
-              closeOn={`${draftId} ${questions}`}
-              refuses={guard.refuses}
-              onEngine={(name) => {
-                wish.engine = name
-              }}
-              onModel={chooseModel}
-              modes={conversation ? modes : wish.modes(product)}
-              {shownMode}
-              isHere={!conversation && wish.ownMode(product).isHere}
-              mode={conversation ? talk?.mode : undefined}
-              chosenMode={(conversation ? (pickedMode ?? talk?.chosen_mode) : wish.mode) || undefined}
-              isHeld={sendMode !== undefined}
-              {isStarting}
-              isSending={phase === 'sending' && outgoing?.id === draftId}
-              onMode={chooseMode}
-              onOpen={() => {
-                void models?.read()
-                wish.learn()
-                for (const name of conversation ? [engine] : wish.engines)
-                  if (!wish.about[name]?.missing) wish.check(name)
-              }}
-              onAsk={models && !(conversation ? undefined : wish.missing)
-                ? () => void models.ask(engine).then(() => wish.learn())
-                : undefined}
-            />
+            <div class="choosing">
+              <EngineModel
+                bind:this={chooser}
+                id="{id}-engine"
+                engine={wish.shown(engine, talk?.harness)}
+                engines={conversation
+                  ? undefined
+                  : wish.engines.map((name) => wish.shown(name))}
+                {known}
+                chosen={conversation ? nextModel : wish.model || undefined}
+                effort={(conversation ? nextEffort : wish.effort) || undefined}
+                conversation={conversation
+                  ? {
+                      model: talk?.model,
+                      effort: talk?.effort,
+                      context,
+                      isOld,
+                      paid: talk?.mode?.paid === true,
+                    }
+                  : undefined}
+                {loading}
+                refused={needsModel}
+                closeOn={`${draftId} ${questions}`}
+                refuses={guard.refuses}
+                onEngine={(name) => {
+                  wish.engine = name
+                }}
+                onModel={chooseModel}
+                onEffort={chooseEffort}
+                onOpen={learnAnew}
+                onAsk={models && !(conversation ? undefined : wish.missing)
+                  ? () => void models.ask(engine).then(() => wish.learn())
+                  : undefined}
+              />
+              {#if !loading}
+                <ModeChoice
+                  id="{id}-mode"
+                  engine={wish.shown(engine, talk?.harness).title}
+                  isThere={conversation !== null}
+                  modes={conversation ? modes : wish.modes(product)}
+                  mode={conversation ? talk?.mode : undefined}
+                  {shownMode}
+                  isHere={!conversation && wish.ownMode(product).isHere}
+                  chosen={(conversation ? (pickedMode ?? talk?.chosen_mode) : wish.mode) || undefined}
+                  isHeld={sendMode !== undefined}
+                  {isStarting}
+                  isSending={phase === 'sending' && outgoing?.id === draftId}
+                  closeOn={`${draftId} ${questions}`}
+                  refuses={guard.refuses}
+                  onMode={chooseMode}
+                  onOpen={learnAnew}
+                />
+              {/if}
+            </div>
           {/if}
           {#if isWorking}
             <button
@@ -2017,7 +2180,7 @@ $effect(() => {
           <button
             class={['round send', instead && text.trim() && 'says']}
             aria-label={instead && text.trim() ? undefined : 'Send'}
-            title={instead && text.trim() ? undefined : 'Send (Enter)'}
+            title={instead && text.trim() ? undefined : addsIt ? 'Add to this turn (Enter)' : 'Send (Enter)'}
             aria-disabled={phase === 'sending' || adding || isAnswering || !sends.ready || (!hasWords && pictures.list.length === 0) || pictures.waits || !isKnown}
             aria-describedby={cards.length + pictures.list.length > 0 ? `${id}-along-count` : undefined}
             onclick={send}
@@ -2041,6 +2204,8 @@ $effect(() => {
           It goes when the pictures are there.
         {:else if !conversation && !isShown && !unshown}
           Flab is loading the choices for this conversation. You can send it then.
+        {:else if addsIt}
+          Enter adds it to this turn. Ctrl+Enter lets it wait until the turn is over.
         {:else if isWorking && waiting.length === 0 && !talk?.runs_on?.commands.length}
           Enter sends. Your message waits until the engine has finished.
         {:else}
@@ -2074,10 +2239,20 @@ $effect(() => {
           onLook={look}
         />
       {:else if whereIs}
-        <p class="where" title={whereIs}>
+        <div class="where">
           <Icon path={isOwn ? 'M3 6h6l2 3h10v10H3z' : 'M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z'} size={14} />
-          <span><span class="words">Where it works: </span>{whereIs}</span>
-        </p>
+          <span title={whereIs}><span class="words">Where it works: </span>{whereIs}</span>
+          {#if addsIt && (hasWords || pictures.list.length > 0)}
+            <button
+              class="later"
+              title="Send it when this turn is over (Ctrl+Enter)"
+              aria-disabled={phase === 'sending' || !sends.ready || !isKnown}
+              onclick={(event) => send(event, true)}
+            >
+              Let it wait
+            </button>
+          {/if}
+        </div>
       {/if}
     </div>
   {/if}
@@ -2140,15 +2315,33 @@ $effect(() => {
   />
 {/if}
 
+{#if talk && commitsFor === talk.ref.id}
+  {const itsId = $derived(talk.ref.id)}
+  <OutwardDialog
+    {services}
+    outward={outwardOf(talks, itsId)}
+    {isWorking}
+    {onChange}
+    onNext={about?.canGoOn
+      ? () => {
+          nextFor = itsId
+        }
+      : undefined}
+    onClose={() => {
+      commitsFor = undefined
+      // What was committed isn't only in the copy any more.
+      cameBack += 1
+    }}
+  />
+{/if}
+
 {#if talk && nextFor === talk.ref.id}
   <NextStep
     {api}
     {services}
     {talk}
     onMade={(made) => {
-      const what = made.run ? 'the run' : made.work ? 'the work item' : 'the branch'
-      const only = !made.run && !made.work && made.branch
-      madeNow = `Made ${what}${only ? ` ${visibly(only.name)}` : ''}.`
+      madeNow = `Made ${made.run ? 'the run' : 'the work item'}.`
     }}
     onClose={() => {
       nextFor = undefined
@@ -2476,6 +2669,12 @@ $effect(() => {
     flex: 1;
   }
 
+  .choosing {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
   .point {
     flex: none;
     min-height: 32px;
@@ -2568,6 +2767,34 @@ $effect(() => {
     }
   }
 
+  /* As high as the line that it is in, so that nothing moves when it comes. A finger has more. */
+  .later {
+    position: relative;
+    flex: none;
+    min-height: 0;
+    margin-left: auto;
+    padding: 0 2px;
+    border: 0;
+    background: none;
+    color: var(--flab-text);
+    font-size: inherit;
+    line-height: 22px;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -6px -8px;
+    }
+
+    &:hover {
+      text-decoration: underline;
+    }
+
+    &[aria-disabled='true'] {
+      color: var(--flab-text-quiet);
+    }
+  }
+
   code {
     font: var(--flab-type-size-code) var(--flab-type-code);
   }
@@ -2617,10 +2844,38 @@ $effect(() => {
       padding: 8px 10px 10px;
     }
 
-    /* The engine, the model and the mode have the first line, and all of the buttons the second. */
     .row {
       flex-wrap: wrap;
       row-gap: 0;
+    }
+
+    .choosing {
+      flex-basis: 100%;
+      order: -1;
+      margin-left: -8px;
+    }
+  }
+
+  /* The model and the mode have the first line, and all of the buttons the second. That goes by the
+     width of the field and never by what stands in it, so nothing that comes or goes moves it. */
+  @container strip (width < 440px) {
+    .row {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+
+    .choosing {
+      flex-basis: 100%;
+      order: -1;
+      margin-left: -8px;
+    }
+  }
+
+  /* What a preview would do is a question too. Where a phone is short, its buttons need the room of
+     the engine’s line. */
+  @media (width < 760px) and (height < 640px) {
+    .strip:has(:global(.content .over:not(.empty) > .would)) .row :global(.chooser) {
+      display: none;
     }
   }
 

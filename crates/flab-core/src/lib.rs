@@ -57,6 +57,7 @@ mod end_of_day;
 pub mod engine_models;
 mod entries;
 mod error;
+mod files;
 mod folder;
 mod goal;
 pub mod http;
@@ -72,6 +73,7 @@ mod note_agents;
 mod notes;
 mod off;
 mod outdated;
+mod outward;
 mod pictures;
 pub mod places;
 mod preparing;
@@ -137,6 +139,7 @@ pub use end_of_day::{
 };
 pub use entries::{EntryFilter, News, Page, Part as EntryPart};
 pub use error::{Error, Result};
+pub use files::FileFilter;
 pub use flab_runner::remove::Left;
 use goal::GoalStart;
 pub use looking::{Looking, NewLooking};
@@ -148,6 +151,10 @@ use note_agents::NotesFor;
 pub use note_agents::{NewNotes, NewNotesLook, NoteLine, NotesBefore, NotesThen};
 pub use notes::{ChangeNotes, Notes, NotesFilter, Version, WRITES, may_write};
 pub use off::{Extension, Off};
+pub use outward::{
+    Check, Checks, Comment, GitLook, HookAbout, NewChecks, NewCommitPress, NewFailures, NewGitLook,
+    NewPullRequest, NewPush, PullRequest, RemoteAbout, Seen, Step, StepKind, StepState,
+};
 pub use preparing::Preparing;
 pub use product_notes::{NoteList, NoteShown, NoteSummary};
 pub use query::{Answer, Moment, Row};

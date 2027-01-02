@@ -1,5 +1,5 @@
 /** Writes the values of `settings.json`, each in one step that can be undone. */
-import type { ModelName, SettingChange, SettingData, SettingName } from '../ready.ts'
+import type { KeyName, ModelName, SettingChange, SettingData, SettingName } from '../ready.ts'
 import { type ReadyNow, takingBack } from '../setup/now.svelte.ts'
 import { engineTitle } from '../setup/todos.ts'
 import { Saving } from './saving.svelte.ts'
@@ -14,13 +14,13 @@ function besides({ name, old, also }: SettingChange, now: ReadyNow['now']): stri
 
 export class Values {
   readonly #ready: ReadyNow
-  readonly #saving = new Map<SettingName | ModelName, Saving>()
+  readonly #saving = new Map<SettingName | ModelName | KeyName, Saving>()
 
   constructor(ready: ReadyNow) {
     this.#ready = ready
   }
 
-  saving(name: SettingName | ModelName): Saving {
+  saving(name: SettingName | ModelName | KeyName): Saving {
     const known = this.#saving.get(name) ?? new Saving()
     this.#saving.set(name, known)
     return known
@@ -51,11 +51,16 @@ export class Values {
   }
 
   /** The usual value is taken out of the file, so that the file only says what is different. */
-  save(name: SettingName | ModelName, value: SettingData | undefined): Promise<void> {
+  save(name: SettingName | ModelName | KeyName, value: SettingData | undefined): Promise<void> {
     const ready = this.#ready
     const saving = this.saving(name)
     return saving.save(async () => {
-      const usual = value === undefined || value === ready.now?.settings.values[name]?.usual
+      // The page itself knows the usual keys of an action, and says `undefined` for them.
+      const values = ready.now?.settings.values as Record<
+        string,
+        { usual: SettingData } | undefined
+      >
+      const usual = value === undefined || value === values?.[name]?.usual
       const change = await ready.ready.set(usual ? { name, usual: true } : { name, value })
       saving.note = besides(change, ready.now)
       await ready.read()

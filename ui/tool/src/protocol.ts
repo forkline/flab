@@ -105,6 +105,10 @@ export type FromShell =
   | { type: 'parts'; id: number; parts: EntryPart[] }
   /** The person wants to choose a part of the page, or doesn't want to any more. */
   | { type: 'point'; on: boolean }
+  /** The person wants to find words in what the tool shows. Only if it said that it `finds`. */
+  | { type: 'find' }
+  /** The person wants to see this entry of the conversation that the tool shows. */
+  | { type: 'go'; at: number }
   | { type: 'reply'; id: number; value: unknown }
   | { type: 'error'; id: number; message: string }
 
@@ -206,14 +210,18 @@ export type Request =
   | { type: 'save'; id: number; key: string; json: string }
 
 /**
- * `commands` asks for the command palette, and `new-work` for the field that makes a work item. Only
- * the tool that has the keyboard gets them. `terminal` asks to show or hide the terminal, and only
- * one of Flab's own tools gets that.
+ * `commands` asks for the command palette, `new-work` for the field that makes a work item, and
+ * `terminal` to show or hide the terminal, which only one of Flab's own tools gets. Only the tool that
+ * has the keyboard gets any of them. The keys for these are taken by Flab's first script in the
+ * tool's page, so the library sends no message for a key. An earlier one did, for the palette and the
+ * new work item.
  */
 export type FromTool =
   | { type: 'alive' }
   | { type: 'commands' }
   | { type: 'new-work'; below?: Ref }
+  /** It can find words in what it shows, when the person asks for that outside of it. */
+  | { type: 'finds' }
   | { type: 'terminal' }
   /** How high the page is, in pixels. Only if the panel `flows`. */
   | { type: 'height'; height: number }
@@ -243,26 +251,3 @@ export const mostOfAPart = { what: 100, label: 200, text: 1_000, stack: 10_000 }
 
 /** The longest message and stack of an error that the shell takes. */
 export const mostOfAnError = { message: 1_000, stack: 10_000 }
-
-/** Ctrl+K, or ⌘K on a Mac. It opens the palette from the shell and from any tool. */
-export const opensCommands = (event: KeyboardEvent) => isWithControl(event, 'k')
-
-/** Ctrl+I, or ⌘I on a Mac. It opens the field for a new work item, also from any tool. */
-export const opensNewWork = (event: KeyboardEvent) => isWithControl(event, 'i')
-
-/**
- * Ctrl+`, which shows and hides the terminal: the key above Tab, or whatever types that character.
- * Shells and browsers leave it alone. On a Mac it is Ctrl too, because ⌘` goes to another window.
- */
-export const opensTerminal = (event: KeyboardEvent) =>
-  event.ctrlKey &&
-  !event.metaKey &&
-  !event.altKey &&
-  !event.shiftKey &&
-  (event.code === 'Backquote' || event.key === '`')
-
-const isWithControl = (event: KeyboardEvent, key: string) =>
-  (event.ctrlKey || event.metaKey) &&
-  !event.altKey &&
-  !event.shiftKey &&
-  event.key.toLowerCase() === key

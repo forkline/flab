@@ -8,6 +8,8 @@ import { onDestroy, tick, untrack } from 'svelte'
 import { on } from 'svelte/events'
 import { MediaQuery } from 'svelte/reactivity'
 import Icon from '../Icon.svelte'
+import { chosenKeys } from '../keys.svelte.ts'
+import { shortcut } from '../keys.ts'
 import { visibly } from '../visibly.ts'
 import { createKeyboardGuard } from './keyboard.ts'
 import type { StillRunning, Talks, Terminal } from './source.ts'
@@ -64,7 +66,14 @@ function nameOf(one: Terminal) {
   const same = terminals.list.filter((other) => ownName(other) === name)
   return same.length > 1 ? `${name} ${same.findIndex(({ id }) => id === one.id) + 1}` : name
 }
-const label = 'Terminal. Ctrl+` hides it and goes back to the message.'
+const hides = $derived(chosenKeys.of('terminal'))
+const label = $derived(`Terminal. ${hides} hides it and goes back to the message.`)
+$effect(() => {
+  const [said, keys] = [label, hides]
+  untrack(() => {
+    for (const line of lines.values()) line.screen.name(said, keys)
+  })
+})
 const isFull = $derived(terminals.list.length >= terminals.most)
 
 /** The library comes only now. */
@@ -75,7 +84,8 @@ async function makeScreen(onInput: (data: string, isAnswer: boolean) => void) {
   const host = document.createElement('div')
   host.className = 'terminal-host'
   screens.append(host)
-  const screen = createScreen(host, { theme, label, onInput })
+  const screen = createScreen(host, { theme, onInput })
+  screen.name(label, hides)
   // Also below the last row.
   host.addEventListener('click', () => screen.focus())
   return { screen, host }
@@ -506,7 +516,7 @@ const stillWords = (still: StillRunning[]) =>
         <button
           class="icon"
           aria-label="Hide the terminal"
-          title="Hide the terminal (Ctrl+`). Its shell goes on."
+          title="Hide the terminal ({hides}). Its shell goes on."
           onclick={() => terminals.hide()}
         >
           <Icon path="M6 6l12 12M18 6L6 18" size={16} />
@@ -527,7 +537,7 @@ const stillWords = (still: StillRunning[]) =>
       bind:this={early}
       class="early"
       aria-label={label}
-      aria-keyshortcuts="Control+`"
+      aria-keyshortcuts={shortcut(hides)}
       autocomplete="off"
       autocapitalize="off"
       spellcheck="false"

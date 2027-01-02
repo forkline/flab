@@ -169,6 +169,9 @@ pub struct Engine {
     /// The engine's own name for the model. Without it, the engine picks.
     #[serde(default)]
     pub model: Option<String>,
+    /// How much effort that model takes, as the engine calls the level. Without one, the engine picks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     /// The mode to begin in. Without it, it is the one of the engine's own settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
@@ -276,6 +279,11 @@ pub enum What {
     Model {
         model: Option<String>,
     },
+    /// How much effort the model takes, from the next message on, as the engine calls the level. It
+    /// is for the model that was chosen before it, and another one takes it back.
+    Effort {
+        effort: String,
+    },
     /// How much the engine may do without a question, from the next message on.
     Mode {
         mode: String,
@@ -343,6 +351,7 @@ impl What {
             | Self::Forget { .. }
             | Self::Title { .. }
             | Self::Model { .. }
+            | Self::Effort { .. }
             | Self::Mode { .. } => 'c',
         }
     }
@@ -351,7 +360,11 @@ impl What {
     pub(super) fn tries_again(&self) -> bool {
         matches!(
             self,
-            Self::Message { .. } | Self::Model { .. } | Self::Mode { .. } | Self::Prepare { .. }
+            Self::Message { .. }
+                | Self::Model { .. }
+                | Self::Effort { .. }
+                | Self::Mode { .. }
+                | Self::Prepare { .. }
         )
     }
 }

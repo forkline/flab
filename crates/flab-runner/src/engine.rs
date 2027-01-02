@@ -13,11 +13,11 @@ use agent_client_protocol as acp;
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
-    CancelNotification, ClientCapabilities, ContentBlock, DeleteSessionRequest,
-    ElicitationCapabilities, ElicitationFormCapabilities, EnvVariable, ImageContent,
-    InitializeRequest, LoadSessionRequest, McpServer, McpServerStdio, Meta, NewSessionRequest,
-    PermissionOptionKind, PromptRequest, RequestPermissionRequest, SessionConfigKind,
-    SessionConfigOption, SessionConfigSelect, SessionConfigSelectOption,
+    CancelNotification, ClientCapabilities, ClientSessionCapabilities, CompactionCapabilities,
+    ContentBlock, DeleteSessionRequest, ElicitationCapabilities, ElicitationFormCapabilities,
+    EnvVariable, ImageContent, InitializeRequest, LoadSessionRequest, McpServer, McpServerStdio,
+    Meta, NewSessionRequest, PermissionOptionKind, PromptRequest, RequestPermissionRequest,
+    SessionConfigKind, SessionConfigOption, SessionConfigSelect, SessionConfigSelectOption,
     SessionConfigSelectOptions, SetSessionConfigOptionRequest, StopReason, SubagentCapabilities,
 };
 use base64::Engine as _;
@@ -408,6 +408,9 @@ impl<'a> Connected<'a> {
             let forms = ElicitationFormCapabilities::new();
             capabilities = capabilities.elicitation(ElicitationCapabilities::new().form(forms));
         }
+        // With this, an engine says when it shortens what it remembers.
+        let compaction = ClientSessionCapabilities::new().compaction(CompactionCapabilities::new());
+        capabilities = capabilities.session(compaction);
         let initialize =
             InitializeRequest::new(ProtocolVersion::V1).client_capabilities(capabilities);
         let about = engine.send_request(initialize).block_task().await?;
@@ -472,8 +475,8 @@ impl<'a> Connected<'a> {
         })?;
         self.live.open(&id);
         let keeps = self.keeps.as_ref();
-        let later = keeps.filter(|one| is_new && one.keep.mode_later);
-        let later = later.map(|one| (one.keep, one.command));
+        let keeps = keeps.map(|one| (one.keep, one.command));
+        let later = keeps.filter(|(keep, _)| is_new && keep.mode_later);
         if let Some(keeps) = self.keeps {
             let info = about.agent_info.as_ref();
             let heard = models::Heard {
@@ -508,6 +511,8 @@ impl<'a> Connected<'a> {
             can_ask: false,
             opened: Mutex::default(),
             keeps_mode: Mutex::new(later),
+            keeps,
+            sets_effort: AtomicBool::new(!is_new),
         })
     }
 }
@@ -581,6 +586,10 @@ pub struct Session<'a> {
     opened: Mutex<HashSet<String>>,
     /// Where the mode in which it began is still to be kept, for this command.
     keeps_mode: Mutex<Option<(Keep<'a>, &'a [String])>>,
+    /// Where to keep which levels of effort its models have.
+    keeps: Option<(Keep<'a>, &'a [String])>,
+    /// Somebody chose a level, now or in an earlier process, so the one that it uses isn't its own.
+    sets_effort: AtomicBool,
 }
 
 /// The answer to a prompt.
@@ -690,7 +699,47 @@ impl Session<'_> {
         self.record(Event::ModelSetting {
             model: wanted.to_owned(),
         })?;
-        self.set("model", wanted).await
+        self.set("model", wanted).await?;
+        self.keep_efforts();
+        Ok(())
+    }
+
+    /// Only a level that the engine names for the model that it uses now. Claude Code answers
+    /// another one with success, and changes nothing. A model without levels has nothing to set.
+    pub async fn set_effort(&self, wanted: &str) -> acp::Result<()> {
+        let levels = self.efforts();
+        if !levels.iter().any(|one| one.value == wanted) {
+            let levels: Vec<_> = levels.into_iter().map(|one| one.value).collect();
+            return Err(internal(format!(
+                "it has {} with this model",
+                levels.join(", ")
+            )));
+        }
+        self.record(Event::EffortSetting {
+            effort: wanted.to_owned(),
+        })?;
+        self.sets_effort.store(true, Ordering::Relaxed);
+        self.set("effort", wanted).await
+    }
+
+    /// The level the engine says it uses. Nothing if its model has none.
+    pub fn effort(&self) -> Option<String> {
+        current(self.options().as_deref(), "effort").filter(|one| models::fits(one))
+    }
+
+    /// The levels of the model that it uses now.
+    fn efforts(&self) -> Vec<models::Effort> {
+        models::efforts_of(self.options().as_deref())
+    }
+
+    /// Keeps the levels of the model that it uses now, because some engines only say those.
+    fn keep_efforts(&self) {
+        let Some(((keep, command), model)) = self.keeps.zip(self.model()) else {
+            return;
+        };
+        let is_own = !self.sets_effort.load(Ordering::Relaxed);
+        let usual = self.effort().filter(|_| is_own);
+        models::keep_efforts(keep.data, command, &model, self.efforts(), usual);
     }
 
     /// Sets the mode and the model that a stage names. Both are in force then, or this says why
@@ -810,6 +859,11 @@ impl Session<'_> {
     pub fn cancel(&self) -> acp::Result<()> {
         self.engine
             .send_notification(CancelNotification::new(self.id.clone()))
+    }
+
+    /// The limit that a prompt ran into, if the error says in its fields that it did.
+    pub(crate) fn limit_in(&self, error: &acp::Error) -> Option<harness::Limit> {
+        self.harness.limit_in(error)
     }
 
     /// Why it can't be sent pictures, if it didn't say that it takes them.
@@ -999,6 +1053,7 @@ impl Turn<'_> {
         })?;
         record(Event::ModelSet {
             model: session.model(),
+            effort: session.effort(),
         })?;
 
         session.learn_to_ask().await;
@@ -1219,6 +1274,7 @@ pub(crate) fn mode_of(options: Option<&[SessionConfigOption]>) -> Option<Mode> {
         None => Mode {
             mode: short(&select.current_value.0),
             name: None,
+            description: None,
             asks: None,
             paid: false,
         },
@@ -1236,6 +1292,10 @@ fn mode_from(choice: &SessionConfigSelectOption) -> Mode {
     Mode {
         mode: short(&choice.value.0),
         name: models::shown(&choice.name, 100),
+        description: choice
+            .description
+            .as_deref()
+            .and_then(|said| models::shown(said, 200)),
         asks: meta("flab/asks").and_then(Value::as_str).map(short),
         paid: meta("flab/paidByUse").and_then(Value::as_bool) == Some(true),
     }
@@ -1261,6 +1321,7 @@ pub struct Now {
     pub mode: Option<Mode>,
     pub modes: Vec<Mode>,
     pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 /// The mode and the model in an update of the engine's settings.
@@ -1271,6 +1332,7 @@ pub fn settings_in(update: &Value) -> Option<Now> {
         mode: mode_of(options),
         modes: modes_of(options),
         model: current(options, "model"),
+        effort: current(options, "effort").filter(|one| models::fits(one)),
     })
 }
 

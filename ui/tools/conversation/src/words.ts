@@ -86,7 +86,18 @@ export function nameOf(by: Asker | undefined) {
   return by?.who === 'flab' ? 'Flab' : 'You'
 }
 
-export function noteOf({ what, text, by }: Of<'note'>) {
+/** In the person’s own clock, with the day if it isn’t the one on which it was said. */
+function until({ at, until }: Of<'note'>) {
+  const end = new Date(until ?? '')
+  if (Number.isNaN(end.getTime())) return 'Limit reached'
+  const time = end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  if (end.toDateString() === new Date(at).toDateString()) return `Limit until ${time}`
+  const day = end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  return `Limit until ${day}, ${time}`
+}
+
+export function noteOf(note: Of<'note'>) {
+  const { what, text, by } = note
   const more = text ? `: ${plain(text)}` : '.'
   switch (what) {
     case 'turn_failed':
@@ -105,6 +116,10 @@ export function noteOf({ what, text, by }: Of<'note'>) {
       return `The branch ${text ? plain(text) : ''} was made`
     case 'branch_failed':
       return `No branch was made${more}`
+    case 'summary':
+      return 'Summarized here'
+    case 'limit':
+      return until(note)
     case 'unprepared':
       return 'The agent began without the commands that prepare the copy'
 
@@ -121,6 +136,16 @@ export const marks: Record<NonNullable<Of<'message'>['mark']>, string> = {
   sending: 'Sending…',
   next_turn: 'Read with the next turn',
   unknown: 'Nobody knows whether it arrived',
+}
+
+/** What became of a message that was added to a turn. True for each engine. */
+export const joined: Record<NonNullable<Of<'message'>['added']>, string> = {
+  added: 'Added while it worked.',
+  read: 'Added while it worked, and read.',
+  next: 'Came while it wrote its answer, so it answers this one next.',
+  taken_back: 'Taken back by “Stop”. It never read this.',
+  kept: 'The engine still has this after “Stop”. What it hasn’t read, it reads with your next message.',
+  unsure: 'It may have arrived. Nobody knows, because the engine ended in that moment.',
 }
 
 export const reports: Record<Of<'report'>['what'], string> = {

@@ -227,6 +227,7 @@ export async function showAgent(
     const drawn = draw(entry, below)
     newestOne(entry, drawn)
     drawn.show(entry)
+    drawn.element.dataset.n = String(entry.n)
     known.set(entry.n, drawn)
     return drawn.element
   }
@@ -239,11 +240,17 @@ export async function showAgent(
     if (first.entries.length === 0) place.prepend(make('p', 'small quiet', 'Nothing yet.'))
     let oldest = first.entries[0]?.n
     const older = button('Show older ones', async () => {
-      const part = await uses.view.entries(ref, { agent, before: oldest, limit: atFirst })
+      older.disabled = true
+      const part = await uses.view
+        .entries(ref, { agent, before: oldest, limit: atFirst })
+        .finally(() => {
+          older.disabled = false
+        })
       oldest = part.entries[0]?.n
       list.prepend(...part.entries.map(add))
       if (!part.more) older.remove()
     })
+    older.className = 'older'
     if (first.more) place.prepend(older)
     await follow(
       uses,

@@ -7,8 +7,10 @@
 pub mod checkout;
 mod count;
 pub mod elsewhere;
+pub mod files;
 mod folder;
 mod inside;
+pub mod outward;
 mod own;
 mod start;
 pub mod strange;

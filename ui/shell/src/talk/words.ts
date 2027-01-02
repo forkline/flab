@@ -25,6 +25,10 @@ export const reasonOf = (text: string) => visibly(text).replace(/[.\s]+$/, '')
 export const refusesModel = (reason: string | undefined) =>
   reason?.startsWith("the engine doesn't take the model ") ?? false
 
+/** The same for the level of effort that it is to take. */
+export const refusesEffort = (reason: string | undefined) =>
+  reason?.startsWith("the engine doesn't take the effort ") ?? false
+
 const refusesMode = (reason: string | undefined) =>
   /^the engine doesn't (take|go back to) the mode /.test(reason ?? '')
 
@@ -38,24 +42,28 @@ const hasNoModesNow = (reason: string | undefined) =>
 
 /** The engine opened a session and then something was refused, so what it offers is known. */
 export const hasJustSaid = (reason: string | undefined) =>
-  hasNoModesNow(reason) || refusesMode(reason) || refusesModel(reason)
+  hasNoModesNow(reason) || refusesMode(reason) || refusesModel(reason) || refusesEffort(reason)
 
 /**
  * What a person can do about an engine that doesn't start, lets nobody in or lacks a model.
- * `hasModes`: there is a list of modes where the model is. `isPicked`: they chose one for what waits,
+ * `hasModes`: there is a list of modes beside the model. `isPicked`: they chose one for what waits,
  * which a model doesn't send then.
  */
 export function helpFor(reason: string, hasModes: boolean, isPicked: boolean) {
   if (beganOtherwise(reason))
-    return `The button says in which mode it goes.${hasModes ? ' You can first choose another one where the model is.' : ''}`
+    return `The button says in which mode it goes.${hasModes ? ' You can first choose another one beside the model.' : ''}`
   if (hasNoModesNow(reason) || (refusesMode(reason) && !hasModes))
     return 'Take it back, and begin a new conversation with it.'
   if (refusesModel(reason))
     return isPicked
       ? 'Choose another model in the field, and then press the button that names the mode.'
       : 'Choose another model in the field, and your message goes with that one.'
+  if (refusesEffort(reason))
+    return isPicked
+      ? 'Choose another effort in the list of the model, and then press the button that names the mode.'
+      : 'Choose another effort in the list of the model, and your message goes with that one.'
   if (refusesMode(reason))
-    return 'Choose a mode where the model is, and then send your message in that one.'
+    return 'Choose a mode beside the model, and then send your message in that one.'
   if (/could not start/i.test(reason))
     return 'Flab starts the engine with a command from settings.json. Is it installed, and does the command work in a terminal?'
   if (/sign(ed)?.?in|log(ged)?.?in|auth|credential|api.?key|unauthor|\b401\b/i.test(reason))

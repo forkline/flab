@@ -71,7 +71,10 @@ function newPreview(page: Page, title: string) {
   return form(page)
     .getByLabel('Title')
     .evaluate(async (field: HTMLInputElement, title) => {
-      const frame = () => document.querySelector('.preview iframe:not(.starting)')
+      const frame = () =>
+        document
+          .querySelector('.preview .framed')
+          ?.shadowRoot?.querySelector('iframe:not(.starting)')
       const old = frame()
       const start = performance.now()
       field.value = title

@@ -135,6 +135,10 @@ export function atTime(time: number, now: number) {
   return `${day.replace(',', '')} ${clock}`
 }
 
+/** In the words of the line in the conversation. */
+const limitOf = (until: string | undefined, now: number) =>
+  until === undefined ? 'Limit reached' : `Limit until ${atTime(Date.parse(until), now)}`
+
 const stateOf = ({ one, isNew, cameBack }: Listed, now: number) => {
   if (one.closing === 'delete') return 'Being deleted'
   if (one.state === 'asking') return 'Asks you'
@@ -142,7 +146,7 @@ const stateOf = ({ one, isNew, cameBack }: Listed, now: number) => {
   if (one.state === undefined) return 'Can’t be read'
   if (one.state === 'interrupted') return 'Stopped half way'
   if (one.state === 'working') return 'Works'
-  if (one.failed !== undefined) return 'Failed'
+  if (one.failed !== undefined) return one.limit ? limitOf(one.limit.until, now) : 'Failed'
   if (cameBack !== undefined) return `Put off until ${atTime(cameBack, now)}`
   return isNew ? 'New' : undefined
 }

@@ -68,6 +68,7 @@
 //! | `POST /api/work/{id}/notes/allow` | Conversations on this goal may write its notes and add items below it |
 //! | `POST /api/work/{id}/notes/withdraw` | Takes that back. After the answer, nothing more is written |
 //! | `POST /api/work/{id}/reopen` | Opens it again |
+//! | `/api/conversations/{id}/repository...` | Commit, push, a pull request and its checks: see the module `outward` |
 //! | `POST /api/branches/look` | Gets a branch or a pull request from elsewhere with [`crate::NewLook`], and says whose it is, what it changes and which commands would run. Runs nothing of it. Only for Flab's page |
 //! | `GET /api/runs?product=&work=` | Runs, the newest first |
 //! | `POST /api/runs/notes` | The notes of the product that a run would get, from [`crate::NewNotesLook`] |
@@ -81,6 +82,7 @@
 //! | `GET /api/day-file?time_zone=` | Where that file is, and what is wrong with it. Not for tools |
 //! | Conversations, their engines and the models of each engine | See [`talk`] |
 //! | A terminal in the folder of a conversation | Only for Flab's page. See [`terminals`] |
+//! | `POST /api/local-pages`, `GET /local-page/{id}` | The page of a server on this computer, beside the conversation. Only for Flab's page. See [`local_pages`] |
 //! | `POST /api/query` | Answers `{"query": {...}, "time_zone": "..."}`, and changes nothing. The query is like the one of a panel. See [`crate::Answer`] |
 //! | Shared records, actions, published events and what tools store | See [`shared`] |
 //! | `GET /recovery`, `POST /recovery` | The recovery screen, plain HTML with its own key and no header. See [`recovery`] |
@@ -104,6 +106,8 @@ mod day;
 mod edits;
 mod end_of_day;
 mod factories;
+mod local_pages;
+mod outward;
 mod product_notes;
 mod ready;
 mod recovery;
@@ -152,6 +156,7 @@ use crate::{
     ChangeNotes, ChangeWork, Core, Error, Filter, Moment, NewAnswer, NewNotesLook, NewRun, NewWork,
     NotesFilter, Result, WorkFilter, secret,
 };
+use local_pages::LocalPages;
 use site::Site;
 
 const HERE: &str = "/api/here";
@@ -319,9 +324,11 @@ fn router(
     this: ThisServe,
     token: String,
 ) -> Router {
+    let local_pages = LocalPages::new(this.port);
     let site = Arc::new(Site {
         interface: interface.clone(),
         tools: tools.clone(),
+        local_pages: local_pages.clone(),
         port: this.port,
     });
     let guard = Arc::new(Guard {
@@ -345,6 +352,8 @@ fn router(
         .merge(edits::routes())
         .merge(end_of_day::routes())
         .merge(factories::routes())
+        .merge(local_pages::routes())
+        .merge(outward::routes())
         .merge(product_notes::routes())
         .merge(ready::routes())
         .route("/api/work", get(list_work).post(create_work))
@@ -375,6 +384,7 @@ fn router(
         .layer(Extension(tools.clone()))
         .layer(Extension(interface))
         .layer(Extension(terminals))
+        .layer(Extension(local_pages))
         .layer(Extension(this.clone()))
         .layer(middleware::from_fn_with_state(guard, check))
         // Its forms carry their own key, so it checks each request itself.

@@ -12,14 +12,22 @@ import type {
   ThereChange,
 } from '@forkline/flab-tool'
 import type { PictureData } from '@forkline/flab-tool/protocol'
-import { type DraftWorkspace, type KeptWorkspace, type NewNotes, Refusal } from '../api.ts'
+import {
+  type DraftWorkspace,
+  type GitLook,
+  type GitStep,
+  type KeptWorkspace,
+  type NewNotes,
+  type PullRequestChecks,
+  Refusal,
+} from '../api.ts'
 import { readEvents } from '../events.ts'
 
 export type { Card, Picture }
 
 /** A card for each thing that there is one for. */
 export type Carded =
-  | { result: 'done'; cards: Card[]; left_out: { ref: Ref; reason: string }[] }
+  | { result: 'done'; cards: Card[]; left_out: { ref?: Ref; reason: string }[] }
   | { result: 'refused' | 'unknown'; reason?: string | undefined }
 
 /** Where a conversation about a product could work, or in your Flab repository. See the core. */
@@ -96,6 +104,16 @@ export interface ChangedFile {
  * `seen` is the folder that the page shows. Flab only compares it, and begins nothing if its settings
  * name another one now.
  */
+/** The folder of a conversation, or that of a product for a new one. Without any, your Flab repository. */
+export type FilesIn = { conversation: string } | { product: string; repository: string } | object
+
+export interface FoundFiles {
+  /** Their paths from the folder, the best ones first. */
+  files: string[]
+  /** Others fit too. */
+  more: boolean
+}
+
 export type NewPlace =
   | {
       type: 'copy'
@@ -122,6 +140,8 @@ export interface NewTalk {
   engine?: string | undefined
   /** As the engine calls it. By default, the usual one of the engine. */
   model?: string | undefined
+  /** How much effort it takes, as the engine calls the level. Without one, the engine picks. */
+  effort?: string | undefined
   /** As the engine calls it. By default, the one of the engine's own settings. */
   mode?: string | undefined
   /** What the field said about it, if the person chose none. The message waits if that was wrong. */
@@ -293,7 +313,7 @@ export interface Loses {
   others?: string[]
   more_others?: number
   copy?: {
-    files: { path: string; change: 'added' | 'changed' | 'removed' }[]
+    files: { path: string; change: 'added' | 'changed' | 'removed'; private?: boolean }[]
     more_files: number
     ignored: string[]
     more_ignored: number
@@ -521,7 +541,17 @@ export interface Talks {
   begin(talk: NewTalk): Promise<Talked>
   /** The exact text of each thing, as it is now. Changes nothing. */
   along(things: Ref[]): Promise<Carded>
-  write(id: string, text: string, key: string, along?: Card[], pictures?: string[]): Promise<Talked>
+  /** Files by the letters of their name or path. Changes nothing. */
+  files(where: FilesIn, text: string): Promise<FoundFiles>
+  /** With `add`, it goes into the turn that works, and the agent reads it between two steps. */
+  write(
+    id: string,
+    text: string,
+    key: string,
+    along?: Card[],
+    pictures?: string[],
+    add?: boolean,
+  ): Promise<Talked>
   /** Gives Flab a picture, so that a message can name it. */
   addPicture(name: string, picture: Blob, signal: AbortSignal): Promise<AddedPicture>
   /** Lets one go that no message names. If it doesn't arrive, Flab does that after a day. */
@@ -533,6 +563,27 @@ export interface Talks {
   stop(id: string, turn: number, send: boolean): Promise<Talked>
   /** Counts what the private copy holds. Changes nothing. */
   copy(id: string): Promise<InCopy>
+  /** Commits, pushes and the pull request of a conversation. Never for a tool. */
+  outward: {
+    /** The steps so far. Asks nobody. */
+    steps(id: string): Promise<GitStep[]>
+    /** Changes nothing. With `onlyHere` it asks neither the remote nor GitHub. */
+    look(id: string, wish: { branch?: string; onlyHere?: boolean }): Promise<Outcome<GitLook>>
+    /** Each is one press of the person, for exactly what a look said. */
+    commit(
+      id: string,
+      wish: { branch: string; files: string[]; message: string; seen: string },
+    ): Promise<Outcome<GitStep>>
+    push(id: string, wish: { branch: string; seen: string }): Promise<Outcome<GitStep>>
+    pullRequest(
+      id: string,
+      wish: { branch: string; title: string; body: string; draft: boolean; seen: string },
+    ): Promise<Outcome<GitStep>>
+    /** Without a press, it reads again only for a while after one. */
+    checks(id: string, press: boolean): Promise<Outcome<PullRequestChecks>>
+    /** What others wrote goes along as cards, by its ids. */
+    send(id: string, wish: { items: string[]; text: string; key: string }): Promise<Talked>
+  }
   /** What “Next step” begins with. Changes nothing. */
   next(id: string): Promise<NextLook>
   /** Makes what the person pressed the button for. */
@@ -548,10 +599,10 @@ export interface Talks {
   change(
     id: string,
     change:
-      | { take_back: string; mode?: string; model?: string }
+      | { take_back: string; mode?: string; model?: string; effort?: string }
       | { forget: string }
       | { works_on: string | null }
-      | { model?: string | null; mode?: string }
+      | { model?: string | null; effort?: string; mode?: string }
       | { title: string },
   ): Promise<Talked>
   /** The person doesn’t want this tool, as its agent shows it now. */
@@ -600,6 +651,7 @@ export function talksOf({ get, post, give, follow, picture, pathOf }: Core): Tal
     }
   }
   const of = (id: string, what: string) => pathOf('conversations', id, what)
+  const inRepository = (id: string, what: string) => pathOf('conversations', id, 'repository', what)
   async function outcome<T>(path: string, body: unknown): Promise<Outcome<T>> {
     try {
       return { result: 'done', value: (await post(path, body)) as T }
@@ -627,6 +679,8 @@ export function talksOf({ get, post, give, follow, picture, pathOf }: Core): Tal
       outcome(pathOf('products', product, 'prepare', 'withdraw'), { repository }),
     prepare: (id, without) => outcome(of(id, 'prepare'), { without }),
     flabPlace: () => get('flab-place') as Promise<Where>,
+    files: (where, text) =>
+      get(`files?${new URLSearchParams({ ...where, text })}`) as Promise<FoundFiles>,
     async along(things) {
       try {
         const made = (await post('along', { things })) as Omit<
@@ -681,13 +735,23 @@ export function talksOf({ get, post, give, follow, picture, pathOf }: Core): Tal
     // What is undefined isn't sent.
     begin: (talk) => change('conversations', talk),
     copy: (id) => get(of(id, 'copy')) as Promise<InCopy>,
+    outward: {
+      steps: async (id) => ((await get(of(id, 'repository'))) as { steps: GitStep[] }).steps,
+      look: (id, { branch, onlyHere }) =>
+        outcome(inRepository(id, 'look'), { branch, only_here: onlyHere }),
+      commit: (id, wish) => outcome(inRepository(id, 'commit'), wish),
+      push: (id, wish) => outcome(inRepository(id, 'push'), wish),
+      pullRequest: (id, wish) => outcome(inRepository(id, 'pull-request'), wish),
+      checks: (id, press) => outcome(inRepository(id, 'checks'), { press }),
+      send: (id, wish) => change(inRepository(id, 'send'), wish),
+    },
     next: (id) => get(of(id, 'next')) as Promise<NextLook>,
     make: (id, next) => outcome(of(id, 'next'), next),
     summarize: (id, key, note) => outcome(of(id, 'summary'), { key, note }),
     summary: (id, message) =>
       get(pathOf('conversations', id, 'summary', message)) as Promise<Summary>,
-    write: (id, text, key, along, pictures) =>
-      change(of(id, 'messages'), { text, key, along, pictures }),
+    write: (id, text, key, along, pictures, add) =>
+      change(of(id, 'messages'), { text, key, along, pictures, add }),
     async addPicture(name, bytes, signal) {
       try {
         const added = await give(`pictures?${new URLSearchParams({ name })}`, bytes, signal)
@@ -804,6 +868,15 @@ export const noTalks: Talks = {
   copyRemoval: async () => undefined,
   remove: async () => ({ result: 'refused', reason }),
   copy: async () => ({ files: 0, added: 0, removed: 0 }),
+  outward: {
+    steps: async () => [],
+    look: async () => ({ result: 'refused', reason }),
+    commit: async () => ({ result: 'refused', reason }),
+    push: async () => ({ result: 'refused', reason }),
+    pullRequest: async () => ({ result: 'refused', reason }),
+    checks: async () => ({ result: 'refused', reason }),
+    send: refused,
+  },
   next: async () => ({ title: '', text: '', answer: '', copy: null }),
   make: async () => ({ result: 'refused', reason }),
   summarize: async () => ({ result: 'refused', reason }),
@@ -813,6 +886,7 @@ export const noTalks: Talks = {
     things.every(({ kind }) => kind === 'flab/note')
       ? { result: 'done', cards: [], left_out: [] }
       : { result: 'refused', reason },
+  files: async () => ({ files: [], more: false }),
   write: refused,
   addPicture: async () => ({ result: 'refused', reason, again: false }),
   dropPicture: async () => {},

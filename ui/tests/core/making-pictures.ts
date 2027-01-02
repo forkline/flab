@@ -146,7 +146,7 @@ export const pixelsOf = (
 /** Takes them in the chooser that the button opens. */
 export async function choosePictures(page: Page, files: Given[], how: 'click' | 'key' = 'click') {
   const chooser = page.waitForEvent('filechooser')
-  const button = press(page, 'Add a picture')
+  const button = press(page, 'Add a picture or a file')
   await (how === 'click' ? button.click() : button.press('Enter'))
   await (await chooser).setFiles(files)
 }

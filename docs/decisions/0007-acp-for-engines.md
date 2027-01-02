@@ -65,6 +65,11 @@ It comes from the command, the answer to `initialize` and the answer that opens 
 - **OpenCode says 200,000 for a model whose size nobody told it,** and a model can have exactly that. So this one size comes with `size_unsure: true`: show `used`, and warn of nothing from it. After a summary that went through, OpenCode says nothing until the next turn, so what it said before is dropped ([experiment 133](../experiments/0133-how-full-an-engine-says-its-context-is.md)).
 - **For Claude Code only what the adapter marks as said of the session counts** ([0100](0100-claude-code-through-an-adapter-of-flabs-own.md#what-building-it-settled)). Records from before have a size that can be too large.
 
+**A summary and a limit go through the harness too,** and a description says whether it can tell them (`tell_summaries`, `tell_limits`). What a person sees is in [0061](0061-a-conversation.md#a-summary-and-a-limit).
+
+- **A summary** is ACP's `compaction_update`. OpenCode sends it only to a client that announces `session.compaction`, so Flab does, to every engine.
+- **A limit** is read from the error of the prompt. OpenCode names it there (`errorName`, such as `provider.quota` or one that ends in `-limit`), with `retryAfterMs`. For Claude Code the adapter puts it there.
+
 **The agent's list of tasks goes through the harness too** ([D14](../plans/workspace-and-harnesses.md), agreed on 1 January 2027). Both engines have it switched off, and switching it on gives the model a tool that it lacks otherwise. What a person sees of it is in [0061](0061-a-conversation.md#the-agents-list-of-tasks).
 
 - **Only for a conversation.** The same code starts the engine of a stage of a run and of "Try it". Those get the engine as it was.
@@ -96,6 +101,8 @@ It comes from the command, the answer to `initialize` and the answer that opens 
 - **What Flab asked is read from what the engine received,** not from Flab's own record: a question that got no answer isn't in that.
 
 Each thing that isn't as described is one line, with the engine, its version and the operation. The checks name no engine.
+
+**What both engines say in a whole conversation is kept as a recording,** in `crates/flab/tests/recordings/`, and the ordinary tests play it again without an engine. What is compared is what a person would see: the entries of the conversation and what Flab says about it. `just record-engines` makes them again with the installed programs, a scripted model and no account, so a change of an engine shows as a change of what is seen. Paths, ids and times are replaced, long texts are cut, and a test fails if a recording holds anything that looks private ([experiment 166](../experiments/0166-recordings-of-the-real-engines.md)).
 
 - **What each engine says about itself is asked of the real one too,** through `flab serve`, without a sign-in and with a made-up key, before and after a press: its version, what Flab says about the sign-in, that nothing it started still runs and that nothing was written beside the temporary home in the test's own folder.
 - **A new harness** needs its adapter, its file in `harness/` and its entry in `crates/flab/tests/harnesses/main.rs`: how to start it, its settings for a scripted model, and how that model calls its tools.

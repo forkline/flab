@@ -195,11 +195,11 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | 39 | Questions with choices | **Has**: `ui/shell/src/talk/AskForm.svelte`, without files | High | Has |
 | 40 | Approvals | **Has**, stricter: once, or the same thing in this conversation, `ui/shell/src/talk/AskCard.svelte`, [0055](../decisions/0055-where-a-conversation-works.md) | High | Has |
 | 41 | Drawings and pages in an answer ([html-renders](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/html-renders.md)) | **In part**: blocks, `ui/tool/src/answer/`, and whole tools. No free HTML and no MCP Apps, [0014](../decisions/0014-isolated-tools.md), [0028](../decisions/0028-shape-of-blocks.md). | Medium | Otherwise |
-| 42 | Find in the thread ([ThreadFindBar.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/chat/ThreadFindBar.tsx)) | **In part**: the search leads to a message. No bar to find in the open one. | Medium | W15 |
+| 42 | Find in the thread ([ThreadFindBar.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/chat/ThreadFindBar.tsx)) | **Has**: `ui/tools/conversation/src/find.ts`, also in folded steps, in parts that aren't loaded and in other agents, [0061](../decisions/0061-a-conversation.md#finding-words-in-it) | Medium | W15, built |
 | 43 | How full the context is | **Lacks**: the adapter sends it, `crates/flab-claude/src/adapter.rs`, and the runner keeps only tokens and cost | High: explains worse answers | H5 |
 | 44 | Cost and tokens | **Has**: in the head of the conversation | Medium | Has |
-| 45 | Coloured code, pictures, maths | **In part**: code, `ui/tools/conversation/src/colour.ts`. Pictures aren't loaded, on purpose: `ui/tool/src/blocks/text.ts` | Medium: for reading code | W22 for code, built. The rest: No |
-| 46 | Copy or cite a passage | **Lacks**: only the browser's own selection | Medium | W15 |
+| 45 | Coloured code, pictures, maths | **In part**: code, `ui/tool/src/syntax.ts`. Pictures aren't loaded, on purpose: `ui/tool/src/blocks/text.ts` | Medium: for reading code | W22 for code, built. The rest: No |
+| 46 | Copy or cite a passage | **Has**: `ui/tools/conversation/src/passage.ts`, as a card at the field, [0061](../decisions/0061-a-conversation.md#a-passage-for-the-next-message) | Medium | W15, built |
 
 ### Changes and review
 
@@ -229,7 +229,7 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | 58 | Choose the branch to start from ([BranchToolbar.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/BranchToolbar.tsx)) | **Lacks**: always the commit of your checkout, [0055](../decisions/0055-where-a-conversation-works.md) | Medium | W9 |
 | 59 | Commands that prepare a worktree, and other actions of a project ([t3-json](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/t3-json.md)) | **In part**: only files that `.worktreeinclude` names. Commands need a decision, [0055](../decisions/0055-where-a-conversation-works.md). | High: a copy without packages can't run tests | W9. Other actions: Otherwise |
 | 60 | Clean up when a thread is settled | **In part**: by hand, "Remove the copy" | Medium | W2 |
-| 61 | Commit, push, open a pull request | **In part**: "Next step" makes a branch on your computer. Flab never pushes, [0055](../decisions/0055-where-a-conversation-works.md). | High: the end of most work | W10 |
+| 61 | Commit, push, open a pull request | **Has**: one button with the next step, and one press for all of them, [0055](../decisions/0055-where-a-conversation-works.md#one-button-and-one-press). It never pushes to the default branch. | High: the end of most work | Has |
 | 62 | Pull requests with their checks | **In part**: `connectors/github` and `connectors/forgejo` read them with checks and review. "Check it here" runs your own checks, `ui/shell/src/CheckHere.svelte`. | High | W10 |
 | 63 | A page for a pull request: diff, comments, merging, stacks | **In part**: "Check it here" shows its files and its diff, cut when it is long. No comments, and Flab never merges, [0055](../decisions/0055-where-a-conversation-works.md). | Medium: the website does it | W10 for comments. Merging and stacks: No |
 | 64 | Watch a pull request and wake the agent | **Lacks**: a connection is asked about once a minute, only while a tool that shows it is in sight, and wakes nobody ([connectors](../connectors.md)) | Medium | W10: you send it on with a press. By itself: Later, V3 |

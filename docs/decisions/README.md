@@ -55,6 +55,7 @@ There is one record for each topic, and a large topic has up to three. A record 
 | # | Decision |
 | --- | --- |
 | 0014 | [Every tool runs in its own isolated frame, and what you press in it happens](0014-isolated-tools.md) |
+| 0111 | [The page of a server on this computer is shown in a frame whose holder lets it go nowhere else](0111-the-page-of-a-server-on-this-computer.md) |
 | 0017 | [Tools work together only through Flab: selection, shared data, actions and events](0017-tools-communicate-through-flab.md) |
 | 0016 | [A tool reaches your computer only through named commands, and you allow a tool once](0016-named-commands.md) |
 | 0015 | [A tool is made with a form, an agent or code, and every change from the page is a commit that you see first](0015-three-ways-to-make-a-tool.md) |
@@ -131,7 +132,7 @@ There was one record for each choice once. These were folded into the record of 
 | 0023 | [0012](0012-record-before-acting.md#the-core-keeps-no-state-in-memory) |
 | 0024 | [0018](0018-layouts-and-themes.md#how-it-reaches-a-tool) |
 | 0025 | [0012](0012-record-before-acting.md#what-is-synced-to-the-device) |
-| 0026 | [0014](0014-isolated-tools.md#a-tool-passes-on-ctrlk-and-only-while-it-has-the-keyboard) |
+| 0026 | [0014](0014-isolated-tools.md#the-keys-of-flab-are-a-list-that-you-can-change) |
 | 0029 | [0028](0028-shape-of-blocks.md#charts-group-colours-and-markdown) |
 | 0030 | [0027](0027-signing-in-a-page.md#who-asked) |
 | 0033 | [0017](0017-tools-communicate-through-flab.md#when-something-a-tool-has-read-is-different-its-watch-runs-again) |
