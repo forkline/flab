@@ -47,7 +47,8 @@ test('what writes, goes somewhere or can’t be taken back never just happens in
       .map(([type]) => type)
       .toSorted()
   expect(by('inside')).toEqual(['change', 'create', 'publish', 'remove', 'save'])
-  expect(by('press')).toEqual(['choose', 'commands', 'new-work', 'select', 'show', 'terminal'])
+  const press = ['choose', 'commands', 'goes-on', 'new-work', 'select', 'show', 'terminal']
+  expect(by('press')).toEqual(press)
   expect(by('line')).toEqual(['act', 'open'])
   // A command asks as in any tool: once for the conversation, which the core holds.
   expect(inPreview.run).toBe('happens')
