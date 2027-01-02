@@ -6,6 +6,7 @@ import type { OnPage } from '../point/spot.ts'
 import type { Services } from '../Slot.svelte'
 import type { Adds } from '../shared.ts'
 import type { Drafts } from './drafts.svelte.ts'
+import type { LeftBehind } from './left-behind.svelte.ts'
 import type { Pictures } from './pictures.svelte.ts'
 import type { Card, Talks } from './source.ts'
 
@@ -14,6 +15,8 @@ export interface TalkServices {
   readonly talks: Talks
   readonly drafts: Drafts
   readonly pictures: Pictures
+  /** First messages that went on without the person. */
+  readonly left: LeftBehind
   readonly products: Product[]
   /** The name of the one that the page is about. */
   readonly product: string | undefined

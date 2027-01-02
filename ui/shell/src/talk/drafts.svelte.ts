@@ -63,7 +63,8 @@ export const newOne = 'new'
 
 const placeOf = (id: string) => `draft ${id}`
 
-function read(kept: string | null): Draft | undefined {
+/** What this browser kept as a draft, if it is one. */
+export function read(kept: string | null): Draft | undefined {
   try {
     const { text, key, from, along, pictures, instead } = JSON.parse(kept ?? '{}')
     if (typeof text !== 'string' || typeof key !== 'string') return
@@ -407,6 +408,30 @@ export class Drafts {
     const going = this.#going[id]
     if (!going) return
     delete this.#going[id]
+    return this.comesBack(id, going)
+  }
+
+  /**
+   * The person went on to another new one while it was on its way. It is out of this place then, which
+   * is only for what they write now.
+   */
+  leaves(id: string) {
+    const going = this.#going[id]
+    if (!going) return
+    delete this.#going[id]
+    if (!this.#all[id] && load(id)?.key === going.key) this.#keep(id, undefined)
+    return going
+  }
+
+  /** Takes what is in the field out of it. */
+  takes(id: string) {
+    const draft = this.of(id)
+    this.#set(id, undefined)
+    return draft
+  }
+
+  /** As with `returns`, for one that isn't on its way from there any more. */
+  comesBack(id: string, going: Draft) {
     const kept = load(id)
     const now = this.#all[id] ?? (kept?.key === going.key ? undefined : kept)
     const isMore =

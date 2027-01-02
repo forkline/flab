@@ -136,6 +136,8 @@ interface Props {
   lead?: { path: string | undefined } | undefined
   /** The person wants to talk in this conversation, or in a new one. `isBegun`: they just began it. */
   onTalk?: (conversation: Ref | null, isBegun?: boolean) => void
+  /** Goes up each time that they want a new one, also where there is none yet. */
+  newAsked?: number | undefined
   /** On a phone: to the list that this panel came from. */
   onList?: (() => void) | undefined
   /** What it shows says what it is, so its bar is only there for a screen reader. */
@@ -206,6 +208,7 @@ const {
   onSelectByUser,
   onTogglePin,
   onTalk,
+  newAsked,
   onChange,
   onAside,
   lead,
@@ -1033,6 +1036,7 @@ function togglePins() {
       asksBelowTool={idsAsked}
       isAlone={settings?.list === 'beside'}
       {making}
+      {newAsked}
       onChoose={chose}
       {onChange}
       {onAside}

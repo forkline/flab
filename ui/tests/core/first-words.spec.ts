@@ -10,6 +10,7 @@ import {
   field,
   openTalk,
   press,
+  rowOf,
   status,
   strip,
   talk,
@@ -207,7 +208,7 @@ test('what was written here leaves the new one of another tab too', async ({
   await expect(status(other)).toContainText('It’s your turn.')
 })
 
-test('what “Work on this” puts there meanwhile doesn’t go into the made one', async ({
+test('what “Work on this” puts there meanwhile stays in the new one, and so do the words', async ({
   page,
   create,
 }) => {
@@ -238,9 +239,10 @@ test('what “Work on this” puts there meanwhile doesn’t go into the made on
   await field(page).press('End')
   await page.keyboard.type('And why')
   letGo('arrive')
-  await made(page)
+  await expect(rowOf(page, first)).toBeVisible()
+  await expect(field(page)).toHaveAttribute('aria-label', 'First message')
   await expect(field(page)).toHaveValue('And why')
-  await expect(strip(page)).not.toContainText('along.')
+  await expect(strip(page)).toContainText('2 cards go along.')
 })
 
 const second = `title: Second
