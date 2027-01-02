@@ -9,9 +9,9 @@ no_webkit := "WebKitGTK 4.1, 2.42 or later, isn't here, so flab-app is left out:
 # comes after it and takes its place.
 limits := "cargo test --package flab-app --features automation --test window -- too_much_memory another_name"
 
-# Run all tests
-test:
-    cargo test --workspace --exclude flab-app
+# Run all tests. `args` go to `cargo test`, such as `--no-fail-fast`
+test *args:
+    cargo test --workspace --exclude flab-app {{ args }}
     @{{ if webkit == "here" { limits + " && cargo test --package flab-app" } else { "echo " + quote(no_webkit) } }}
 
 # Record again what the real OpenCode and Claude Code say, which the tests play. Needs both programs,
@@ -19,6 +19,10 @@ test:
 record-engines:
     cargo build --package flab --example tape
     cargo test --package flab --test recordings record -- --ignored --nocapture
+
+# Check the formatting before each commit and merge, with `.githooks`. It counts for all worktrees
+hooks:
+    git config core.hooksPath .githooks
 
 # Check formatting and lints
 lint: old-name

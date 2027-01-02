@@ -4,7 +4,7 @@
 - **No crash or kill tests on someone's machine.** They run only in a disposable container with its own process space, and are planned for V3.
 - Never switch off a protection to see whether a test notices.
 - Tests use the fake model and temporary home folders. They never touch the user's own OpenCode data.
-- `just lint` and `just test` must pass.
+- `just lint` and `just test` must pass. `just hooks` checks the formatting before each commit and merge.
 - Don't design around small token costs, and don't show them to people. Choose what gives the better result ([principle 8](README.md#principles)). Do limit what can repeat without an end.
 
 ## Where things are written
