@@ -346,7 +346,8 @@ test('the second click of a double click on something above it opens nothing', a
     const dialog = document.createElement('dialog')
     const close = document.createElement('button')
     close.textContent = 'No'
-    close.style.cssText = 'position: fixed; inset: 0; width: 100vw; height: 100vh'
+    // Square: a pill as large as the window leaves its corners out, and that button is in one.
+    close.style.cssText = 'position: fixed; inset: 0; width: 100vw; height: 100vh; border-radius: 0'
     close.onclick = () => dialog.close()
     dialog.append(close)
     document.body.append(dialog)

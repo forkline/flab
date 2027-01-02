@@ -58,15 +58,17 @@ for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
 test('the navigation is at the bottom, with one panel at a time', async ({ page }) => {
   await page.goto('/#today')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Today')
-  await expect(nav(page).getByRole('link')).toHaveText([
-    /^\s*Today/,
-    /^\s*Work/,
-    /^\s*Runs 1 needs you/,
-  ])
+  await expect(nav(page).getByRole('link')).toHaveText([/^\s*Today/, /^\s*Queue/, /^\s*Work/])
   const box = await nav(page).boundingBox()
   expect((box?.y ?? 0) + (box?.height ?? 0)).toBeCloseTo(844, 0)
 
-  await nav(page).getByRole('link', { name: 'Runs' }).tap()
+  // The bar has no room for Runs. The button of the commands says that something there needs you,
+  // and so does the line that leads there.
+  const commands = page.getByRole('button', { name: 'Commands' })
+  await expect(commands).toHaveAccessibleName('Commands, 1 needs you in Runs')
+  await expect(commands).toHaveText('1')
+  await commands.tap()
+  await page.getByRole('option', { name: 'Go to Runs 1 needs you' }).tap()
   await expect(slot(page, 'Runs')).toBeVisible()
   // The list selects a run by itself when it opens. That isn't a reason to leave it.
   await expect(tool(page, 'Runs').locator('[aria-current]')).toHaveCount(1)

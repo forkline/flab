@@ -1,10 +1,12 @@
 /** Conversations for the tests and the pictures: what an engine does, and what a person sees. */
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { command, pressToOpen, slot, tool } from '../flab.ts'
 import type { Bench, Step } from './bench.ts'
 
 /** The tool that shows what was said. */
 export const talk = (page: Page, title = 'Conversation') => tool(page, title)
+/** The words of a message, without its row of time and buttons. */
+export const wordsOf = (message: Locator) => message.locator('.flab-words')
 /** Flab's own part below it. */
 export const strip = (page: Page, title = 'Conversation') =>
   slot(page, title).getByRole('region', { name: 'Write to the engine' })

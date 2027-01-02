@@ -13,6 +13,7 @@ import {
   status,
   strip,
   talk,
+  wordsOf,
   write,
 } from './talking.ts'
 import { add, choose as chooseItem, openWork } from './work.ts'
@@ -75,7 +76,7 @@ test('it is in the field of the conversation that the message made, where it was
   expect(await cursor(page)).toEqual([at, at])
   await page.keyboard.type('!')
   await expect(field(page)).toHaveValue(`${words.slice(0, at)}!${words.slice(at)}`)
-  await expect(talk(page).getByRole('article', { name: /^You, / })).toHaveText(first)
+  await expect(wordsOf(talk(page).getByRole('article', { name: /^You, / }))).toHaveText(first)
 
   await command(page, 'New conversation')
   await expect(field(page)).toHaveAttribute('aria-label', 'First message')

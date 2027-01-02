@@ -112,6 +112,7 @@ flab.watch('run', async (run, view) => {
 | `flab.store.get(key)`, `flab.store.set(key, value)` | Small things that only this tool reads |
 | `flab.onFind(hear)` | The person pressed Ctrl+F or ⌘F beside your tool, or chose it in the menu of its panel. In your tool itself, the key is yours. |
 | `flab.onGo(hear)` | The person wants to see an entry of the conversation that your tool shows. `hear` gets its number. |
+| `flab.onSent(hear)` | The person began a conversation from the field below your tool. `hear` gets its id, before or after your input points at it. |
 | `flab.onFile(hear)` | The person wants to see a file in the change that your tool shows. `hear` gets its path. |
 | `flab.settings`, `flab.onSettings(hear)` | The values of your `settings` as they are now, and when one changed |
 

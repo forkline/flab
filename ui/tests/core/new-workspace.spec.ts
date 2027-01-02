@@ -280,11 +280,11 @@ test('a copy is yours alone, ordered, hidden, removed and brought back', async (
 
   // Moving it to the front is what Flab opens on, and survives a reload.
   await button(nav(page), 'Workspaces').click()
-  for (let at = 0; at < 4; at++) await button(dialog(page), 'Move My runs up').click()
+  for (let at = 0; at < 5; at++) await button(dialog(page), 'Move My runs up').click()
   await expect(dialog(page).getByRole('listitem').first()).toContainText('Opens first')
   await expect(dialog(page).getByRole('listitem').first()).toContainText('My runs')
   // Said when Flab has it.
-  await expect(dialog(page)).toContainText('My runs is now 1 of 5.')
+  await expect(dialog(page)).toContainText('My runs is now 1 of 6.')
   await button(dialog(page), 'Close').click()
   await expect(nav(page).getByRole('list').getByRole('link').first()).toHaveText(/My runs/)
   await page.goto(new URL('/', page.url()).href)
@@ -292,7 +292,7 @@ test('a copy is yours alone, ordered, hidden, removed and brought back', async (
 
   // Flab's own can be hidden, but not all of them.
   await button(nav(page), 'Workspaces').click()
-  for (const one of ['Today', 'Work', 'Runs', 'Factories']) {
+  for (const one of ['Today', 'Queue', 'Work', 'Runs', 'Factories']) {
     await button(dialog(page), `Hide ${one}`).click()
     await expect(button(dialog(page), `Show ${one}`)).toBeVisible()
   }
@@ -463,6 +463,8 @@ test('on a phone, everything of it is in the commands and fits', async ({ page, 
   const bench = await create()
   await open(page, bench)
   await resize(page, { width: 390, height: 844 })
+  // Nothing needs you in what the bar has no room for.
+  await expect(page.getByRole('button', { name: 'Commands' })).toHaveAccessibleName('Commands')
   await command(page, 'New workspace')
   await expectReadable(page)
   expect(await sticksOut(page)).toEqual(fits)
@@ -498,7 +500,7 @@ test('on a phone, everything of it is in the commands and fits', async ({ page, 
   expect(await sticksOut(page)).toEqual(fits)
   expect(await lowControls(page)).toEqual([])
   await button(dialog(page), 'Move Small up').click()
-  await expect(dialog(page)).toContainText('Small is now 4 of 5')
+  await expect(dialog(page)).toContainText('Small is now 5 of 6')
 })
 
 test('the form of a panel says what a line shows that nobody chose', async ({ page, create }) => {
