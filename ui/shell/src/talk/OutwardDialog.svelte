@@ -210,12 +210,8 @@ const notes = $derived.by(() => {
       `Git runs ${list(hooks.map(name))}.${own.length ? ` The agent can have changed ${own.length === hooks.length ? 'it' : list(own.map(name))}.` : ''}`,
     )
   }
-  const ofHttp = programs?.filter((one) => one.startsWith('http.')) ?? []
-  const own = programs?.filter((one) => !one.startsWith('http.')) ?? []
-  if (own.length)
-    lines.push(`Git uses a program that is set in this repository: ${list(own)}.`)
-  if (ofHttp.length && isIn('push'))
-    lines.push(`This repository sets how Git connects: ${list(ofHttp)}.`)
+  if (programs?.length)
+    lines.push(`Git follows what this repository sets in ${list(programs)}.`)
   if (remote?.pushes_elsewhere && isIn('push'))
     lines.push(
       `The settings of Git send the push to \`${visibly(remote.address)}\`. The pull request is for \`${visibly(remote.github ?? '')}\`.`,
