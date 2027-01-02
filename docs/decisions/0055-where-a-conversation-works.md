@@ -121,9 +121,9 @@ A run that starts from what is in the copy gets a branch `flab/<name>` of Flab's
 
 #### What the settings of a repository can do to a push
 
-The settings of the checkout count for a push, as for your own `git push`, and in "my folder" the agent can have written them. Read in the source of Git 2.56.1 (`http.c`, `remote.c`, `connect.c`, `credential.c`, `transport.c`, `send-pack.c`). **Your own settings are yours:** only what stands in the repository, also in a file that it includes or in `config.worktree`, is refused for `http.*` or named.
+The settings of the checkout count for a push, as for your own `git push`. Read in the source of Git 2.56.1 (`http.c`, `remote.c`, `connect.c`, `credential.c`, `transport.c`, `send-pack.c`). **Your own settings are yours:** only what stands in the repository, also in a file that it includes or in `config.worktree`, is refused for `http.*` or named.
 
-| Setting | What it can do | What Flab does |
+| Setting | What it sets | What Flab does |
 | --- | --- | --- |
 | `url.<base>.insteadOf`, `pushInsteadOf` | Puts another address in the place of this one | Refuses if it changes this one, wherever it is set |
 | `remote.<address>.*` (`pushurl`, `url`, `receivepack`, `proxy`, `vcs`, `mirror` …), a file `remotes/<address>` or `branches/<address>` | Git takes the address for the name of this remote | Refuses, wherever it is set |

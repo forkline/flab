@@ -515,8 +515,8 @@ async fn what_the_repository_sets_for_the_connection_is_named() {
         [
             "http.proxy",
             "http.sslcainfo",
-            "http.https://host/.sslverify",
             "http.followredirects",
+            "http.https://host/.sslverify",
             "credential.username",
             "credential.helper",
             "ssh.variant",
