@@ -11,6 +11,7 @@ use std::sync::{Arc, PoisonError, Weak};
 use flab_runner::asker::{self, Asker, Who};
 use flab_runner::git::{self, StartBranch};
 use flab_runner::harness::{self, Check, InRepository, RepositoryFiles, Starts};
+use flab_runner::run::StopState;
 use flab_runner::talk::{
     self, Allowed, Asks, Card, Changed, Choice, Closing, Included, Long, Look, Makes, Open,
     Picture, Place, Said, ShownMode, Started, State, Usage, What, WithBytes,
@@ -539,6 +540,14 @@ pub struct Stop {
     /// Send the messages that wait afterwards, instead of taking them back.
     #[serde(default)]
     pub send: bool,
+}
+
+/// Which agent below the main one is to stop. The others go on.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StopAgent {
+    /// Its `id`, as in the agents of the conversation.
+    pub agent: String,
 }
 
 /// What came of a [`Stop`], or of taking back one message.
@@ -1520,6 +1529,27 @@ impl Core {
             conversation: self.after(id).await?,
             taken_back,
         })
+    }
+
+    /// Asks the engine to stop one agent, and those below it. Returns before it has: `stop` of the
+    /// agent says how far that is.
+    pub async fn stop_agent(&self, id: &str, stop: StopAgent, by: &Asker) -> Result<Conversation> {
+        may_talk(by)?;
+        let all = [What::StopAgent {
+            agent: stop.agent.clone(),
+        }];
+        if let Err(error) = self.say(id, None, &all, by).await {
+            // A second press while the first is under way changes nothing.
+            let report = talk::inspect(&self.conversation_folder(id)?)?;
+            let is_asked = report.agents.iter().any(|one| {
+                let state = one.stop.as_ref().map(|stop| stop.state);
+                one.id == stop.agent && state == Some(StopState::Stopping)
+            });
+            if !matches!(error, Error::Conflict(_)) || !is_asked {
+                return Err(error);
+            }
+        }
+        self.after(id).await
     }
 
     pub async fn change_conversation(

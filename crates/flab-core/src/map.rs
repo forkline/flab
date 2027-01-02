@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use flab_runner::run::{Agent, AgentState, Span};
+use flab_runner::run::{Agent, AgentState, AgentStop, Span, StopState};
 use flab_runner::{Cost, Tokens};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -60,6 +60,9 @@ pub struct MapAgent {
     /// and `ended` are known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spans: Option<Vec<Span>>,
+    /// A person asked to stop this one, and what came of it. Only of a conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<AgentStop>,
     /// What can be done with it now.
     pub can: Vec<Ability>,
     /// Why the rest can't.
@@ -119,8 +122,11 @@ pub(crate) fn of_conversation(
         let message = (!main)
             .then_some("The engine takes messages for the agent that you talk to only")
             .or(over);
+        let stopping = agent.stop.as_ref().map(|stop| stop.state) == Some(StopState::Stopping);
         let stop = match (main, works) {
-            (false, _) => Some("Stop ends all agents of the conversation, and not one of them"),
+            (false, _) if agent.stoppable => None,
+            (false, _) if stopping => Some("It is being stopped"),
+            (false, _) => Some("Stop ends all agents of the conversation, and not this one alone"),
             (true, false) => Some("Nothing works"),
             (true, true) => None,
         };
@@ -157,6 +163,7 @@ pub(crate) fn of_conversation(
             seen: Some(agent.ended.unwrap_or(seen)),
             // Of the main one, all turns are recorded, so an empty list says something too.
             spans: (main || !agent.spans.is_empty()).then_some(agent.spans),
+            stop: agent.stop,
             can,
             cannot,
             id: agent.id,
@@ -222,6 +229,7 @@ pub(crate) fn of_visit(main: StageAgent, below: &[Agent]) -> Vec<MapAgent> {
         place: None,
         seen: None,
         spans: None,
+        stop: None,
         can,
         cannot,
     };
@@ -265,6 +273,7 @@ pub(crate) fn of_visit(main: StageAgent, below: &[Agent]) -> Vec<MapAgent> {
             place: None,
             seen: agent.ended,
             spans: (!agent.spans.is_empty()).then_some(agent.spans),
+            stop: None,
             can,
             cannot,
             id: agent.id,

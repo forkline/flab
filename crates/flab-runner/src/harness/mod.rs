@@ -52,11 +52,14 @@ pub const LIST_TASKS: &str = "list_tasks";
 pub const ADD_TO_TURN: &str = "add_to_turn";
 /// Take one of those back with "Stop", as long as the model didn't get it.
 pub const TAKE_BACK_ADDED: &str = "take_back_added";
+/// Stop one of the agents below the main one, and not the others.
+pub const STOP_AGENT: &str = "stop_agent";
 
 const CANT_CONTINUE: &str = "this engine can't continue a session";
 const CANT_DELETE: &str = "this engine doesn't offer to delete a session";
 const CANT_SEE: &str = "this engine doesn't say that it takes pictures";
 const CANT_ADD: &str = "this engine doesn't say that it takes a message into a running turn";
+const CANT_STOP: &str = "this engine doesn't say that it stops one agent by itself";
 const NOT_KNOWN: &str = "Flab doesn't know whether this engine can do that";
 const CANNOT: &str = "this engine can't do that";
 
@@ -420,6 +423,12 @@ pub(crate) trait Harness: Sync {
         None
     }
 
+    /// The request that stops one agent of this session, and not the others: ACP has none. The
+    /// engine's later updates say when it has stopped, and the answer doesn't.
+    fn stopping_agent(&self, _session: &str, _agent: &str) -> Option<(&'static str, Value)> {
+        None
+    }
+
     /// Fills in what it says in its answer to opening a session.
     fn opened(&self, _meta: Option<&Meta>, _description: &mut Description) {}
 
@@ -648,6 +657,9 @@ pub(crate) fn describe(about: &InitializeResponse) -> (&'static dyn Harness, Des
     description.set(TAKE_PICTURES, can(pictures, CANT_SEE));
     if harness.steering().is_none() {
         description.set(ADD_TO_TURN, Err(CANT_ADD));
+    }
+    if harness.stopping_agent("", "").is_none() {
+        description.set(STOP_AGENT, Err(CANT_STOP));
     }
     harness.initialized(about, &mut description);
     (harness, description)
@@ -937,6 +949,7 @@ mod tests {
             SAY_IF_WORKING,
             SHOW_AGENTS,
             ADD_TO_TURN,
+            STOP_AGENT,
         ] {
             assert_eq!(description.require(operation), Ok(()), "{operation}");
         }
@@ -1008,6 +1021,8 @@ mod tests {
         assert_eq!(description.require(SAY_IF_WORKING), Err(NOT_KNOWN));
         assert_eq!(description.cannot(ADD_TO_TURN), Some(CANT_ADD));
         assert_eq!(harness.steering(), None);
+        assert_eq!(description.cannot(STOP_AGENT), Some(CANT_STOP));
+        assert_eq!(harness.stopping_agent("s", "a"), None);
         assert!(!description.operations.contains_key(SHOW_AGENTS));
         assert_eq!(harness.question("s"), None);
 

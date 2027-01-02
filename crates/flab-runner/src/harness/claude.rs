@@ -6,13 +6,13 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use agent_client_protocol::v1::schema::{InitializeResponse, Meta};
-use flab_claude::{CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION, STEER};
-use serde_json::Value;
+use flab_claude::{CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION, STEER, STOP_AGENT as STOP_ONE};
+use serde_json::{Value, json};
 
 use super::{
     ADD_TO_TURN, BuiltIn, CANT_DELETE, CONTINUE_SESSION, Check, Checking, DELETE_SESSION,
     Description, Harness, Holder, Installed, LONGEST_NAME, LONGEST_VERSION, ListSwitch,
-    RepositoryFiles, SAY_IF_WORKING, SHOW_AGENTS, TAKE_BACK_ADDED, TAKE_PICTURES, Theirs,
+    RepositoryFiles, SAY_IF_WORKING, SHOW_AGENTS, STOP_AGENT, TAKE_BACK_ADDED, TAKE_PICTURES, Theirs,
 };
 use crate::models::shown;
 use crate::talk::ContextUse;
@@ -88,11 +88,16 @@ impl Harness for Claude {
         known.set(TAKE_PICTURES, Ok(()));
         known.set(ADD_TO_TURN, Ok(()));
         known.set(TAKE_BACK_ADDED, Ok(()));
+        known.set(STOP_AGENT, Ok(()));
         known
     }
 
     fn steering(&self) -> Option<&'static str> {
         Some(STEER)
+    }
+
+    fn stopping_agent(&self, session: &str, agent: &str) -> Option<(&'static str, Value)> {
+        Some((STOP_ONE, json!({"sessionId": session, "agentId": agent})))
     }
 
     /// The name and version there are the adapter's. Those of Claude Code come with the session.

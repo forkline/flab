@@ -128,8 +128,8 @@ pub use changes::Change;
 pub use conversations::{
     BeginsElsewhere, BeginsHere, ChangeConversation, ChoosePreparing, Chosen, Conversation,
     ConversationFilter, ConversationSummary, Conversations, Details, EngineAbout, Engines, Named,
-    NewBranch, NewConversation, NewMessage, NewPlace, Reply, RepositoryStarts, Stop, Stopping,
-    Waiting, Where, may_talk, state_name,
+    NewBranch, NewConversation, NewMessage, NewPlace, Reply, RepositoryStarts, Stop, StopAgent,
+    Stopping, Waiting, Where, may_talk, state_name,
 };
 pub use day::{Day, DayFile};
 pub use definition_guide::DEFINITIONS;

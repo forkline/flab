@@ -109,6 +109,18 @@ One that the engine didn't take (`waits`) is no entry. It is among those that wa
 - **"Stop" ends what you added too.** What waits comes back into the field, and so does one on its way that the engine didn't take. What the engine has can't come back into the field, so its entry says what became of it. After "Stop", a message begins the next turn.
 - **It answers nothing.** A question that is open stays open.
 
+### Stopping one agent
+
+Decided on 2 January 2027. "Stop" ends all that works. A "Stop" at one running agent, where the conversation shows it and in the list of agents, ends that one and those that it started, and the others go on. It asks nothing, because the agent can be asked again.
+
+**Whether an engine can is in its description,** as `stop_agent`. ACP has no method for it. OpenCode takes `session/close` with the id of the subagent ([experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)). The adapter for Claude Code offers `_flab/stop_agent`, which is `stop_task` ([experiment 97](../experiments/0097-what-claude-code-can-do-beyond-a-turn.md)). Flab never ends a process for this: a subagent is none of its children.
+
+- **The lowest first, one at a time.** In OpenCode one that ends wakes whoever started it, and in Claude Code one below a stopped one goes on. So the next one is asked when the last has ended.
+- **Nothing says that it stopped before its engine has.** An answer to the request is not that. The record has who asked, in `said.jsonl`, and in `events.jsonl` `agent.stopping` and `agent.stop_ended` with one of: `stopped`, `ended` (it was over by itself), `refused`, `no_answer` (after 15 seconds, and it may still work) and `lost` (the engine or the runner ended first).
+- **A second press changes nothing** while the first is under way. "Stop" for the turn goes on as before.
+- **What it asked is cancelled**, so that no question stays of one that is ending.
+- **Only a person can,** as for "Stop". A tool that you added can ask for it with `flab/conversation.stop_agent`, as for the other things that it asks Flab for.
+
 ### Another engine in the middle
 
 **Accepted on 28 December 2026, not built.** The model can change at any time, for the next message. An engine can't, because a session belongs to the one that made it. So another engine **goes on in a new session of its own, in the same conversation and the same folder**.

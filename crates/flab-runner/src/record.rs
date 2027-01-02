@@ -19,6 +19,7 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::agents::{AgentState, Agents, Speaker};
+use crate::agents::StopState;
 use crate::asker::{self, Asker};
 use crate::git::trees::LeftOut;
 use crate::harness::{self, Description};
@@ -323,6 +324,20 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         why: Option<String>,
     },
+    /// The engine is about to be asked to stop one agent, as the line `stop` of `said.jsonl`
+    /// says, and before it those below that agent.
+    #[serde(rename = "agent.stopping")]
+    AgentStopping { stop: String, agent: String },
+    /// What came of that line. Never `stopping`.
+    #[serde(rename = "agent.stop_ended")]
+    AgentStopEnded {
+        stop: String,
+        agent: String,
+        came: StopState,
+        /// The engine's words, if it refused.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
+    },
     /// The messages that wait can't go out. None of them was sent. The runner tries again when
     /// something new is said, and a new runner tries again too.
     #[serde(rename = "messages.held")]
@@ -438,6 +453,8 @@ impl Event {
                 | Self::MessageSending { .. }
                 | Self::MessageAdding { .. }
                 | Self::MessageAdded { .. }
+                | Self::AgentStopping { .. }
+                | Self::AgentStopEnded { .. }
                 | Self::TurnEnded { turn: Some(_), .. }
                 | Self::TurnInterrupted { .. }
                 | Self::Stopped { .. }

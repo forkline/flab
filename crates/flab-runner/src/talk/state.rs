@@ -4,7 +4,7 @@
 //! place that works it out. It depends on nothing but the files, and not on which of the two is read
 //! first.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use jiff::{SignedDuration, Timestamp};
@@ -23,7 +23,9 @@ use super::tasks::Tasks;
 use super::title::{name_of, of_message, short};
 use super::wide::Wide;
 use crate::Preparation;
-use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
+use crate::agents::{
+    Agent, AgentState, AgentStop, Agents, Span, SpanState, Speaker, StopState,
+};
 use crate::asker::{Asker, Who};
 use crate::engine;
 use crate::harness::opencode::is_placeholder_title;
@@ -481,6 +483,8 @@ pub struct Talk {
     held: Option<(usize, String)>,
     /// The ids of the "Stop"s that were done.
     stopped: HashSet<String>,
+    /// What came of each line that asked to stop one agent, by its id.
+    agent_stops: HashMap<String, (StopState, Option<String>)>,
     session: Option<String>,
     /// How many turns there were when the latest session was first opened.
     turns_before_session: usize,
@@ -737,6 +741,7 @@ impl Talk {
             interrupted: None,
             held: None,
             stopped: HashSet::new(),
+            agent_stops: HashMap::new(),
             session: None,
             turns_before_session: 0,
             sessions: Vec::new(),
@@ -1174,6 +1179,11 @@ impl Talk {
                 self.interrupted = None;
                 self.settling = false;
                 self.close_wait(at);
+            }
+            Event::AgentStopEnded {
+                stop, came, why, ..
+            } => {
+                self.agent_stops.insert(stop, (came, why));
             }
             Event::PermissionWaiting {
                 id,
@@ -1947,6 +1957,82 @@ impl Talk {
         })
     }
 
+    /// The lines that ask to stop one agent, and with which nothing is done with yet: the line
+    /// and the agent.
+    pub fn asked_agent_stops(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.said().filter_map(|said| match &said.what {
+            What::StopAgent { agent } if !self.agent_stops.contains_key(&said.id) => {
+                Some((said.id.as_str(), agent.as_str()))
+            }
+            _ => None,
+        })
+    }
+
+    /// Below the main agent, as the engine said last.
+    pub fn agent_state(&self, agent: &str) -> Option<AgentState> {
+        self.agents.get(agent).map(|agent| agent.state)
+    }
+
+    /// See [`Agents::working_below`].
+    pub fn working_below(&self, agent: &str) -> Vec<String> {
+        self.agents.working_below(agent)
+    }
+
+    /// Whose question this is.
+    pub fn asked_by(&self, request: &str) -> Option<&str> {
+        let asked = self.asked.iter().find(|asked| asked.id == request)?;
+        Some(&asked.agent)
+    }
+
+    /// What came of the latest line that asked to stop this agent, if it still says something.
+    fn stop_of(&self, agent: &Agent, alive: bool) -> Option<AgentStop> {
+        let line = self.said().rev().find(
+            |said| matches!(&said.what, What::StopAgent { agent: of } if *of == agent.id),
+        )?;
+        let came = self.agent_stops.get(&line.id);
+        let (state, why) = match came {
+            // What the engine said since counts for more than that it didn't say it in time.
+            _ if agent.state.ended() => {
+                let was = came.map(|(state, _)| *state);
+                let now = match (was, stop_came_to(agent.state)) {
+                    (Some(StopState::Stopped), _) => Some(StopState::Stopped),
+                    (_, now) => now,
+                };
+                (now?, None)
+            }
+            Some((state, why)) => (*state, why.clone()),
+            None => match stop_came_to(agent.state) {
+                Some(state) => (state, None),
+                None if alive => (StopState::Stopping, None),
+                None => (StopState::Lost, None),
+            },
+        };
+        // It got more work since, so this is of the work before.
+        let is_old =
+            agent.state.works() && matches!(state, StopState::Stopped | StopState::Ended);
+        (!is_old).then_some(AgentStop { state, why })
+    }
+
+    /// Whether a person can stop this agent now, and why not.
+    fn can_stop(&self, agent: &str, alive: bool) -> std::result::Result<(), String> {
+        let harness = self.harness.as_ref();
+        harness
+            .ok_or("Flab doesn't know yet what this engine can do")
+            .and_then(|harness| harness.require(harness::STOP_AGENT))?;
+        let Some(found) = self.agents.get(agent) else {
+            return Err(format!("there is no agent {agent}"));
+        };
+        if !alive || !found.state.works() {
+            Err("it doesn't work any more".to_owned())
+        } else if !self.agents.is_told(agent) {
+            Err("the engine doesn't say how it is doing, so Flab can't stop it".to_owned())
+        } else if self.asked_agent_stops().any(|(_, of)| of == agent) {
+            Err("it is being stopped already".to_owned())
+        } else {
+            Ok(())
+        }
+    }
+
     pub fn state(&self, alive: bool) -> State {
         if alive && self.open().next().is_some() {
             State::Asking
@@ -2069,6 +2155,9 @@ impl Talk {
                     Ok(())
                 }
             }
+            What::StopAgent { agent } => self
+                .can_stop(agent, alive)
+                .map_or_else(|why| refuse(&why), Ok),
             What::Stop { turn } => {
                 if !matches!(self.state(alive), State::Working | State::Asking) {
                     refuse("nothing works, so there is nothing to stop")
@@ -2379,6 +2468,10 @@ impl Talk {
         let mut agents: Vec<_> = self.main_agent(alive).into_iter().chain(below).collect();
         let open: Vec<_> = self.open().map(Asked::report).collect();
         for agent in &mut agents {
+            if agent.id != MAIN {
+                agent.stoppable = self.can_stop(&agent.id, alive).is_ok();
+                agent.stop = self.stop_of(agent, alive);
+            }
             if open.iter().any(|one| one.agent == agent.id) {
                 agent.state = AgentState::Asking;
             }
@@ -2485,6 +2578,16 @@ impl Talk {
             unread: self.unread,
             closing: self.closing(),
         }
+    }
+}
+
+/// What an agent that isn't at work any more says about a stop that was asked for.
+pub(crate) fn stop_came_to(state: AgentState) -> Option<StopState> {
+    match state {
+        AgentState::Stopped => Some(StopState::Stopped),
+        AgentState::Done | AgentState::Failed => Some(StopState::Ended),
+        AgentState::Unknown => Some(StopState::Lost),
+        _ => None,
     }
 }
 

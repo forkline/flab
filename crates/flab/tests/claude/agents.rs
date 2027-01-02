@@ -1,6 +1,7 @@
 //! Subagents on the map, and when a turn with them is over.
 
-use flab_runner::talk::{Choice, State};
+use flab_runner::run::StopState;
+use flab_runner::talk::{Choice, State, What};
 use serde_json::{Value, json};
 
 use crate::bench::{Chat, wait_until};
@@ -264,5 +265,96 @@ fn a_message_that_waits_is_not_sent_by_stop_but_by_the_next_engine() {
     wait_until("the answer", || chat.words().contains("Second."));
     wait_until("the end", || chat.look().state == State::Ready);
     assert_eq!(chat.events_of("engine.starting").len(), 2);
+    assert!(runner.wait().unwrap().success());
+}
+
+/// As `started`, by an agent of its own.
+fn started_below(id: &str, call: &str, title: &str, parent: &str) -> Value {
+    line(
+        &json!({"type": "system", "subtype": "task_started", "task_type": "local_agent",
+        "task_id": id, "tool_use_id": call, "description": title, "parent_task_id": parent}),
+    )
+}
+
+fn stop_agent(chat: &Chat, agent: &str) {
+    chat.say_it(What::StopAgent {
+        agent: agent.to_owned(),
+    });
+}
+
+/// What `claude` was asked to stop, in order.
+fn asked_to_stop(chat: &Chat) -> Vec<String> {
+    let got = chat.got().into_iter().map(|one| one["in"].clone());
+    let stops = got.filter(|one| one["request"]["subtype"] == "stop_task");
+    stops
+        .map(|one| one["request"]["task_id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// `claude` stops only the task that it is asked to, and one below it goes on. So Flab stops that
+/// one first, and the others work on. The question of a stopped one is asked no more.
+#[test]
+fn one_agent_is_stopped_with_the_one_below_it_and_the_others_go_on() {
+    let chat = Chat::new(&json!({"turns": [[
+        {"state": "running"},
+        started("outer", "call-o", "Look at the tests"),
+        started_below("inner", "call-i", "Read one", "outer"),
+        started("other", "call-x", "Look at the docs"),
+        {"say": "Started three."},
+        {"result": true},
+        {"ask": {"id": "r", "tool_name": "Bash", "tool_use_id": "use-r", "agent_id": "inner",
+            "input": {"command": "sleep 9"}, "waits": false}},
+        {"until_stopped": 2},
+        ended("other", "completed"),
+        {"say": "I heard."},
+        {"state": "idle"},
+    ]]}));
+    chat.say("First");
+    let mut runner = chat.runner("0.1");
+    chat.wait_for_request("r1");
+    stop_agent(&chat, "outer");
+    assert!(runner.wait().unwrap().success());
+    assert_eq!(asked_to_stop(&chat), ["inner", "outer"]);
+    let all = [
+        ("Look at the tests", "stopped"),
+        ("Read one", "stopped"),
+        ("Look at the docs", "done"),
+    ];
+    assert_eq!(agents(&chat), all.map(|(a, b)| (a.to_owned(), b.to_owned())));
+    let report = chat.look();
+    assert!(report.open.is_empty(), "{:?}", report.open);
+    let stop = report.agents.iter().find(|one| one.id == "outer");
+    assert_eq!(stop.unwrap().stop.as_ref().unwrap().state, StopState::Stopped);
+    let ends = chat.events_of("agent.stop_ended");
+    assert_eq!(ends.len(), 1);
+    assert_eq!(ends[0]["came"], "stopped");
+    assert_eq!(report.state, State::Ready);
+    assert!(chat.words().ends_with("I heard."), "{}", chat.words());
+}
+
+/// A refusal is said, and nothing claims that the agent stopped.
+#[test]
+fn a_claude_code_that_refuses_to_stop_one_is_said_so() {
+    let chat = Chat::new(&json!({"stop": "refused", "turns": [[
+        {"state": "running"},
+        started("a", "call-a", "Look"),
+        {"say": "Started."},
+        {"result": true},
+        {"until_stopped": 1},
+        {"until": "go"},
+        ended("a", "completed"),
+        {"state": "idle"},
+    ]]}));
+    chat.say("First");
+    let mut runner = chat.runner("0.1");
+    wait_until("the agent", || !agents(&chat).is_empty());
+    stop_agent(&chat, "a");
+    wait_until("the refusal", || !chat.events_of("agent.stop_ended").is_empty());
+    let came = chat.events_of("agent.stop_ended").pop().unwrap();
+    assert_eq!(came["came"], "refused");
+    assert_eq!(came["why"], "not this one");
+    assert_eq!(agents(&chat), [("Look".to_owned(), "working".to_owned())]);
+    // It is looked for in the folder in which it works.
+    std::fs::write(chat.run_dir().join("files/go"), "").unwrap();
     assert!(runner.wait().unwrap().success());
 }

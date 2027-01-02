@@ -232,6 +232,10 @@ pub enum What {
     Stop {
         turn: u32,
     },
+    /// One agent below the main one has to end, and those below it. The others go on.
+    StopAgent {
+        agent: String,
+    },
     Title {
         title: String,
     },
@@ -300,6 +304,7 @@ impl What {
             Self::Answer { .. } | Self::Form { .. } => 'a',
             Self::TakeBack { .. }
             | Self::Forget { .. }
+            | Self::StopAgent { .. }
             | Self::Title { .. }
             | Self::Model { .. }
             | Self::Effort { .. }

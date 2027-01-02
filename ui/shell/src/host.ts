@@ -88,6 +88,7 @@ const goesThroughPage = [
   'flab/conversation.comment',
   'flab/conversation.draft',
   'flab/conversation.start',
+  'flab/conversation.stop_agent',
   'flab/factory.save',
   'flab/note.confirm',
   'flab/note.edit',
@@ -101,6 +102,8 @@ const goesThroughPage = [
 ]
 /** These put something at the field of a conversation. */
 const ofField = ['flab/conversation.comment', 'flab/conversation.draft']
+/** These are about a conversation, which the tool has to read. */
+const ofConversation = [...ofField, 'flab/conversation.stop_agent']
 /** The one thing that Flab asks about, for every tool: nothing brings back the work that ends. */
 export const asksFirst = 'flab/run.cancel'
 
@@ -673,7 +676,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     if (action === 'flab/branch.check' && !reads('flab/ticket')) return notCheckedHere
     if (action === 'flab/work.create' && ref?.kind === 'flab/ticket' && !reads(ref.kind))
       return outOfReach(ref.kind)
-    if (ofField.includes(action ?? '') && !reads('flab/conversation'))
+    if (ofConversation.includes(action ?? '') && !reads('flab/conversation'))
       return '“reads” in extension.yaml doesn’t have flab/conversation.'
     if (ref?.kind !== 'flab/conversation' || !isThere(ref)) return
     const may = isShown(ref) || reads('flab/connection')

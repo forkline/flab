@@ -39,6 +39,10 @@ pub const CONTEXT_FOLLOWS: &str = "follows";
 /// with Flab's id of the message in `flab/message`, and answers at once with `outcome`: `injected`,
 /// or `promptRequired` if there is no turn that could take it, and then nothing was passed on.
 pub const STEER: &str = "_flab/steer";
+/// Stops one subagent, and not the turn. It isn't part of ACP. It takes the session and `agentId`,
+/// and is answered when `claude` answers. That isn't yet the end of the agent: a
+/// `subagent_update` says that, as for every end.
+pub const STOP_AGENT: &str = "_flab/stop_agent";
 /// Under this in `_meta`, the adapter says what became of such a message: its id as `message`, and
 /// `state`, which is `read` if the model got it in the turn that ran, `next` if Claude Code began a
 /// turn of its own with it, and `taken_back` if it never read it. All come before the answer to the
@@ -191,6 +195,9 @@ pub struct Adapter {
     /// How often it was asked.
     asked: u64,
     setting: Option<Setting>,
+    /// What the client waits for an answer to, by the id of the `stop_task` that `claude` got.
+    stopping: BTreeMap<String, Value>,
+    stops: u64,
     /// The model of the latest answer. Plan mode can use another than the one that was set.
     answering: String,
     /// What the session cost so far, as of the latest turn.
@@ -235,6 +242,8 @@ const HELLO: &str = "flab-initialize";
 const SETTINGS: &str = "flab-settings";
 /// The id of the request that sets something.
 const SET: &str = "flab-set";
+/// Of `stop_task`, with a number after it.
+const STOP_TASK: &str = "flab-stop";
 /// What the ids of the requests that ask how full the context is begin with.
 const CONTEXT: &str = "flab-context";
 /// The ids of the requests about MCP servers.
@@ -290,6 +299,7 @@ impl Adapter {
             }
             Some("session/prompt") => self.prompt(id, params),
             Some(STEER) => self.steer(&id, params),
+            Some(STOP_AGENT) => self.stop_agent(id, params),
             Some("session/set_config_option") => self.set(id, params),
             Some("session/cancel") => self.cancel(),
             Some(_) if !id.is_null() => self.refuse(&id, -32601, "this adapter doesn't do that"),
@@ -380,6 +390,23 @@ impl Adapter {
             }
             _ => self.refuse(&id, -32602, "there is no such session, or it is busy"),
         }
+    }
+
+    /// See [`STOP_AGENT`]. `claude` says yes also to a task that it doesn't have, so only one that
+    /// is known to work is passed on.
+    fn stop_agent(&mut self, id: Value, params: &Value) {
+        let session = self.session.as_ref();
+        if session.is_none_or(|session| params["sessionId"] != session.id.as_str()) {
+            return self.refuse(&id, -32602, "there is no such session");
+        }
+        let agent = params["agentId"].as_str().unwrap_or_default();
+        if !self.agents.works(agent) {
+            return self.refuse(&id, -32602, "no agent with this id is at work");
+        }
+        self.stops += 1;
+        let ours = format!("{STOP_TASK}-{}", self.stops);
+        self.stopping.insert(ours.clone(), id);
+        self.control(&ours, json!({"subtype": "stop_task", "task_id": agent}));
     }
 
     /// See [`STEER`]. Claude Code passes it on between two steps of the model. One that comes while
@@ -1064,6 +1091,17 @@ impl Adapter {
                 }
             }
             Some(SET) if self.setting.is_some() => self.was_set(response),
+            Some(id) if id.starts_with(STOP_TASK) => {
+                let Some(request) = self.stopping.remove(id) else {
+                    return self.skip("an answer to a question that nobody asked");
+                };
+                if response["subtype"] == "success" {
+                    self.reply(&request, json!({}));
+                } else {
+                    let why = response["error"].as_str().unwrap_or("no reason");
+                    self.refuse(&request, -32603, &tools::cut(why, 500));
+                }
+            }
             Some(id) if id.starts_with(CONTEXT) => self.said_context(id, response),
             Some(HELLO) if self.is_opening() => self.said_hello(response, outcome),
             Some(SETTINGS) if self.is_opening() => self.said_settings(response),

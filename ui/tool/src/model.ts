@@ -194,6 +194,17 @@ export interface Actions {
     values: { key: string; title: string; text: string; comment?: string; at?: number }
   }
   /**
+   * Stops one agent that the main agent of this conversation, or one below it, started. The others go
+   * on. Only an agent whose `can` has `stop`, and not the main one. Call it right after the person
+   * pressed something for it. Flab asks them first, unless the tool is its own. `stop` of the agent
+   * says how far it is.
+   * Needs `flab/conversation` in `reads`, or an input of that kind.
+   */
+  'flab/conversation.stop_agent': {
+    target: 'flab/conversation'
+    values: { agent: string }
+  }
+  /**
    * Opens Flab's form for a new panel, with this `query` and `show` as JSON. Only runs, work items and
    * products. Only the person can save there.
    */
@@ -932,11 +943,21 @@ export interface Agent {
   /** When Flab last heard of it. */
   seen?: string
   /** What can be done with it now, and why the rest can't. */
+  /** Only of a conversation of this computer. */
+  stop?: AgentStop
   can: AgentAbility[]
   cannot: Partial<Record<AgentAbility, string>>
 }
 
 export type AgentAbility = 'message' | 'answer' | 'stop' | 'wake'
+
+/** A person asked to stop this one agent, and how far that is. */
+export interface AgentStop {
+  /** `stopped` only once its engine has said so. */
+  state: 'stopping' | 'stopped' | 'ended' | 'refused' | 'no_answer' | 'lost'
+  /** The engine's words, where it said no. */
+  why?: string
+}
 
 /** A conversation with an engine, as in a list. */
 export interface ConversationSummary {

@@ -35,6 +35,9 @@ struct Fake {
     /// it got in this turn.
     queued: Vec<Value>,
     taken: Vec<Value>,
+    /// How often it was asked to stop a task, and what it does then.
+    stopped: u64,
+    stops: Option<String>,
     /// The mode that it is in, as each turn says it.
     mode: Value,
 }
@@ -113,6 +116,8 @@ fn main() {
         interrupted: false,
         queued: Vec::new(),
         taken: Vec::new(),
+        stopped: 0,
+        stops: script["stop"].as_str().map(str::to_owned),
         mode: Value::Null,
     };
 
@@ -217,6 +222,7 @@ fn main() {
                         success(id, &json!({"mcpServers": status}));
                     }
                     "interrupt" => success(id, &json!({"still_queued": []})),
+                    "stop_task" => fake.stop_task(&message),
                     "get_context_usage" => match &script["context"] {
                         Value::Null => refuse(id, "not supported"),
                         context => success(id, context),
@@ -433,6 +439,13 @@ impl Fake {
                         self.control(&message);
                     }
                 }
+                // Reads on until it was asked to stop so many tasks, of all turns.
+                "until_stopped" => {
+                    while self.stopped < value.as_u64().unwrap() {
+                        let message = self.read().expect("a task to stop");
+                        self.control(&message);
+                    }
+                }
                 // Reads on until so many messages wait for the model, and gives it all that do.
                 "until_queued" => {
                     while self.queued.len() < usize::try_from(value.as_u64().unwrap()).unwrap() {
@@ -550,11 +563,29 @@ impl Fake {
         self.say(&text);
     }
 
+    /// Stops a task as Claude Code does: it says that it did, and `stop` in the script says that it
+    /// answers nothing (`ignored`) or no (`refused`).
+    fn stop_task(&mut self, message: &Value) {
+        let (id, request) = (&message["request_id"], &message["request"]);
+        match self.stops.as_deref() {
+            Some("ignored") => {}
+            Some("refused") => refuse(id, "not this one"),
+            _ => {
+                send(&json!({"type": "system", "subtype": "task_notification",
+                    "task_id": request["task_id"], "status": "stopped"}));
+                success(id, &json!({}));
+            }
+        }
+        self.stopped += 1;
+    }
+
     /// An interrupt, a message while the turn runs, or the answer to a request.
     fn control(&mut self, message: &Value) {
         if message["type"] == "user" {
             became(&message["uuid"], "queued");
             self.queued.push(message.clone());
+        } else if message["request"]["subtype"] == "stop_task" {
+            self.stop_task(message);
         } else if message["request"]["subtype"] == "interrupt" {
             if message["request"]["cancel_queued"] == true {
                 for one in self.queued.drain(..) {

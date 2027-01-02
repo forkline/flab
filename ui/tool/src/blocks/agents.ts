@@ -29,6 +29,7 @@ import {
   lineage,
   linesOf,
   mainOf,
+  saidOfStop,
   tally,
   treeOf,
 } from './agents-tree.ts'
@@ -47,6 +48,7 @@ export {
   countWords,
   keyOf,
   lineage,
+  saidOfStop,
 } from './agents-tree.ts'
 
 export interface AgentsOptions extends BlockOptions {
@@ -58,6 +60,10 @@ export interface AgentsOptions extends BlockOptions {
   look?: 'tree' | 'time'
   /** The person chose the other look. */
   onLook?(look: 'tree' | 'time'): void
+  /** Whether this one gets a "Stop", which is said with its name, such as "Stop Look at the tests". */
+  canStop?(agent: AgentRow): boolean
+  /** The person pressed the "Stop" of this one. */
+  onStop?(agent: AgentRow): void
   /** The place that the whole list is about, such as `Forkline`. It isn't said again at each. */
   of?: string
 }
@@ -183,6 +189,8 @@ interface Row {
   end: HTMLElement
   state: HTMLElement
   time: HTMLElement
+  /** Only at one that can be stopped. */
+  stop?: HTMLButtonElement
   /** What was drawn last, so that only a change of state shows as one. */
   was?: AgentRowState | 'several'
 }
@@ -369,6 +377,8 @@ export function agents(
   function saidBy(agent: AgentRow) {
     if (agent.kind === 'group') return 'Which were started here isn’t known'
     const state = stateOf(agent)
+    // One that asks says its question first, and nothing is lost: it isn't asked while it stops.
+    if (agent.stop && state !== 'asking') return inside(saidOfStop(agent.stop))
     const words = {
       queued: agent.doing,
       starting: agent.doing,
@@ -393,6 +403,25 @@ export function agents(
     if (!word || word.toLowerCase() === states[stateOf(agent)].toLowerCase()) return ''
     return `“${inside(word)}” there`
   }
+
+  function paintStop(row: Row, agent: AgentRow | undefined) {
+    const has = !!agent && !!now.onStop && now.canStop?.(agent) === true
+    if (!has) {
+      // The keyboard stays on the line.
+      if (row.stop && row.stop === focused()) row.element.focus()
+      row.stop?.remove()
+      row.stop = undefined
+      return
+    }
+    if (!row.stop) {
+      row.stop = make('button', 'flab-stop', 'Stop')
+      row.stop.type = 'button'
+      row.element.insertBefore(row.stop, row.fold)
+    }
+    setAttribute(row.stop, 'aria-label', `Stop ${titleOf(agent)}`)
+  }
+
+  const focused = () => (tree.getRootNode() as Document | ShadowRoot).activeElement
 
   /** For one that is elsewhere: where, and since when there is no news. */
   function paintWhere(row: Row, line: Line, agent: AgentRow) {
@@ -537,6 +566,7 @@ export function agents(
     const low = !second && !row.where.textContent && line.hidden.length === 0
     element.dataset.low = String(low && kind !== 'run')
     paintLane(row, line)
+    paintStop(row, agent)
     return element
   }
 
@@ -800,7 +830,10 @@ export function agents(
   /** One line can be reached with Tab, and the arrows go on from there. */
   function tabTo(key: string | null | undefined) {
     const there = lines.some((line) => line.key === key) ? key : lines[0]?.key
-    for (const [name, row] of rows) row.element.tabIndex = name === there ? 0 : -1
+    for (const [name, row] of rows) {
+      row.element.tabIndex = name === there ? 0 : -1
+      if (row.stop) row.stop.tabIndex = row.element.tabIndex
+    }
   }
 
   function go(line: Line | undefined) {
@@ -855,6 +888,11 @@ export function agents(
   tree.addEventListener('click', (event) => {
     const line = lineAt(event.target)
     if (!line) return
+    // Its own button, which chooses nothing.
+    if ((event.target as Element).closest('.flab-stop')) {
+      if (line.node) now.onStop?.(line.node.agent)
+      return
+    }
     go(line)
     if ((event.target as Element).closest('.flab-fold')) fold(line, !line.open)
     else choose(line)
@@ -869,6 +907,8 @@ export function agents(
 
   tree.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.altKey || event.metaKey) return
+    // Enter and the space bar press it.
+    if ((event.target as Element).closest('.flab-stop')) return
     const line = lineAt(event.target)
     if (!line) return
     const at = lines.indexOf(line)
@@ -1002,6 +1042,10 @@ const style = `
 .flab-agents .flab-part[data-state=asking] { color: var(--flab-attention-text); font-weight: 600; }
 .flab-agents .flab-part[data-state=failed] { color: var(--flab-bad-text); font-weight: 600; }
 
+.flab-agents .flab-stop { flex: none; position: relative; align-self: start; margin-block: -3px; min-height: 28px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--flab-text-quiet) 55%, transparent); border-radius: var(--flab-shape-button); background: var(--flab-panel); color: var(--flab-text); font-size: var(--flab-type-size-small); font-weight: 600; cursor: pointer; }
+.flab-agents .flab-stop::after { position: absolute; inset: -6px -4px; content: ''; }
+.flab-agents .flab-stop:hover { background: var(--flab-quiet); }
+@media (pointer: coarse) { .flab-agents .flab-stop::after { inset: -9px -8px; } }
 .flab-agents .flab-end { display: flex; flex: none; flex-direction: column; align-items: end; font-size: var(--flab-type-size-small); line-height: 22px; text-align: right; white-space: nowrap; }
 .flab-agents .flab-state { color: var(--flab-text-quiet); }
 .flab-agents :is([data-state=working], [data-state=starting]) .flab-state { color: var(--flab-selected-text); font-weight: 600; }
