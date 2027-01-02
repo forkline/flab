@@ -5,7 +5,7 @@
  */
 
 /** What somebody can press or write in. */
-const controls = 'button, a, input, textarea, select, summary, iframe, [role="button"]'
+const controls = 'button, a, input, textarea, select, summary, .framed, [role="button"]'
 /** Away from the edge, and from what can be pressed. */
 const edge = 8
 const beside = 4

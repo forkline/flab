@@ -39,7 +39,7 @@ ${[
 const server = createServer((request, response) => {
   const isClosed = request.url === '/closed'
   response.writeHead(200, {
-    'Content-Type': 'text/html',
+    'Content-Type': 'text/html; charset=utf-8',
     ...(isClosed ? { 'X-Frame-Options': 'DENY' } : {}),
   })
   response.end(shop)
@@ -50,7 +50,7 @@ const address = `http://localhost:${(server.address() as AddressInfo).port}/`
 const button = (page: Page, name: string) =>
   page.locator('.local-page').getByRole('button', { name, exact: true })
 const openLink = async (page: Page, one: string) => {
-  const line = talk(page).locator('article.tool summary').first()
+  const line = talk(page).locator('article.tool summary', { hasText: 'npm run dev' })
   await line.click()
   await talk(page).getByRole('link', { name: one, exact: true }).click()
   await expect(page.locator('.local-page')).toBeVisible()
@@ -80,6 +80,8 @@ for (const name of choice('SCENES', Object.keys(scenes))) {
   for (const theme of choice('THEMES', ['paper', 'night'])) {
     for (const size of choice('SIZES', Object.keys(sizes))) {
       const [width, height] = sizes[size] as [number, number]
+      // A phone is that wide already, and shows one thing at a time.
+      if (width < 500 && ['phone', 'both'].includes(name)) continue
       const [first = [], ...rest] = changes
       const printed = `> shop@1.0.0 dev\n> node server.js\n\n  Shop:   ${address}\n  Admin:  ${address}closed\n  Images: http://localhost:1/\n`
       const bench = await Bench.create({

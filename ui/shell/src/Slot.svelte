@@ -516,7 +516,7 @@ function connect(frame: HTMLIFrameElement) {
 
 // For who wants the keyboard in the tool: before now, its frame couldn't take it.
 $effect(() => {
-  if (status === 'ready') page?.dispatchEvent(new Event('flab:ready', { bubbles: true }))
+  if (status === 'ready') page?.dispatchEvent(new Event('flab:ready', { bubbles: true, composed: true }))
 })
 $effect(() => host?.setTheme(theme))
 $effect(() => host?.setSettings(settings))

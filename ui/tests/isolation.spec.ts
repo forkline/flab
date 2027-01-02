@@ -158,12 +158,12 @@ test('a tool cannot touch the shell or keep browser data', async ({ page, contex
         results[name] = (error as Error).name
       }
     }
-    return { ...results, origin: self.origin }
+    return { ...results, origin: self.origin, frames: parent.length }
   })
   expect(errors).toEqual({
     document: 'SecurityError',
     location: 'SecurityError',
-    sibling: 'TypeError', // No tool finds another frame, not even to send it a message.
+    sibling: 'SecurityError',
     frameElement: 'TypeError', // It is null.
     cookie: 'SecurityError',
     localStorage: 'SecurityError',
@@ -173,6 +173,7 @@ test('a tool cannot touch the shell or keep browser data', async ({ page, contex
     serviceWorker: 'SecurityError',
     broadcast: 'worked', // Only reaches the same opaque origin, so nobody.
     origin: 'null',
+    frames: 0, // No tool finds another frame, not even to send it a message.
   })
 })
 

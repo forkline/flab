@@ -144,14 +144,17 @@ const openOutside = () => openWindow(address)
       <button aria-label="Load it again" title="Load it again" onclick={load}>
         <Icon path="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5" />
       </button>
-      <button
-        aria-label="As wide as a phone"
-        title="As wide as a phone"
-        aria-pressed={width === 'phone'}
-        onclick={() => look('phone')}
-      >
-        <Icon path="M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2" />
-      </button>
+      <!-- On a phone it is that already, and the address needs the room. -->
+      {#if width === 'phone' || room.width > widths.phone}
+        <button
+          aria-label="As wide as a phone"
+          title="As wide as a phone"
+          aria-pressed={width === 'phone'}
+          onclick={() => look('phone')}
+        >
+          <Icon path="M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2" />
+        </button>
+      {/if}
       <button
         aria-label="As wide as a desktop"
         title="As wide as a desktop"
@@ -249,7 +252,7 @@ const openOutside = () => openWindow(address)
     flex: 1;
     justify-content: center;
     min-height: 0;
-    margin: 0 10px 10px;
+    margin: 6px 10px 10px;
     overflow: hidden;
     border: 1px solid var(--flab-line);
     border-radius: min(8px, var(--flab-shape-item));

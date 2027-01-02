@@ -441,6 +441,8 @@ test('one changes between the page and the change', async ({ page, create, serve
     .getByRole('button', { name: /^\d+ files? changed$/ })
     .click()
   await expect(change(page).locator('.row').first()).toBeVisible()
+  // A person reads before they press. For 5 seconds after they wrote, Flab may take the keyboard back.
+  await page.waitForTimeout(5_500)
   await talk(page).locator('article.tool summary').first().click()
   await link(page, served.address).click()
   await expect(pageAt(page, served)).toBeVisible()

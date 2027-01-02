@@ -226,7 +226,7 @@ fn refuses_frames(answer: &str, flab: u16) -> bool {
             list.split_whitespace()
                 .any(|one| own.iter().any(|own| own == one))
         };
-        return !ancestors.iter().all(|list| allows(&list));
+        return !ancestors.iter().all(allows);
     }
     all("x-frame-options").any(|value| value.contains("deny") || value.contains("sameorigin"))
 }
