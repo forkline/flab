@@ -1417,7 +1417,7 @@ impl Core {
                 effort: checked_effort(new.effort.as_deref())?.or(last_effort),
                 mode: new.mode.clone(),
                 shown_mode: new.shown_mode.clone(),
-                begins: self.first_mode(engine, new, by)?,
+                begins: self.first_mode(engine, by)?,
             },
             makes: new.makes.clone(),
             asked: Some(asked(new)),
@@ -1426,15 +1426,9 @@ impl Core {
     }
 
     /// Where the first mode comes from if the person begins it in Flab's field. Nothing for what a
-    /// program, a tool or an agent begins, nor for what makes a tool or a workspace: those begin as
-    /// the engine does.
-    fn first_mode(
-        &self,
-        engine: &str,
-        new: &NewConversation,
-        by: &Asker,
-    ) -> Result<Option<BeginsIn>> {
-        if only_the_person(by).is_err() || new.makes.is_some() || new.workspace.is_some() {
+    /// program, a tool or an agent begins: those begin as the engine does.
+    fn first_mode(&self, engine: &str, by: &Asker) -> Result<Option<BeginsIn>> {
+        if only_the_person(by).is_err() {
             return Ok(None);
         }
         let last = self.chosen_last(engine)?;
@@ -2570,7 +2564,6 @@ mod tests {
         fs::write(data.join("settings.json"), engines.to_string()).unwrap();
         let core = Core::open(&data, vec!["true".into()]).unwrap();
         let person = || Asker::page(None);
-        let new = NewConversation::default();
         let mut second = 0;
         // As the core writes it, and then changed.
         let mut began = |engine: &str, mode: Option<&str>, change: fn(&mut talk::Conversation)| {
@@ -2591,7 +2584,7 @@ mod tests {
                     effort: None,
                     mode: mode.map(str::to_owned),
                     shown_mode: None,
-                    begins: core.first_mode(engine, &new, &person()).unwrap(),
+                    begins: core.first_mode(engine, &person()).unwrap(),
                 },
                 automation: None,
                 makes: None,
@@ -2603,7 +2596,7 @@ mod tests {
             dir
         };
         let last = |engine: &str| {
-            let first = core.first_mode(engine, &new, &person()).unwrap();
+            let first = core.first_mode(engine, &person()).unwrap();
             let chosen = core.engines().unwrap().about[engine].chosen_mode.clone();
             // The page says what the conversation then gets.
             match first.expect("the person begins it") {
@@ -2655,7 +2648,7 @@ mod tests {
         ] {
             choose(&second, "odd", &by);
             assert_eq!(last("one"), some("free"), "{by:?}");
-            let none = core.first_mode("one", &new, &by).unwrap();
+            let none = core.first_mode("one", &by).unwrap();
             assert!(none.is_none(), "{by:?}");
         }
         began("one", Some("odd"), |about| {
@@ -2663,9 +2656,6 @@ mod tests {
         });
         began("one", Some("odd"), |about| {
             about.by = Some(Asker::command());
-        });
-        began("one", Some("odd"), |about| {
-            about.makes = Some(Makes::default());
         });
         began("one", Some("odd"), |about| {
             about.automation = Some(talk::Automation {
@@ -2693,19 +2683,12 @@ mod tests {
         began("one", None, |about| about.engine.begins = None);
         assert_eq!(last("one"), some("free"));
 
-        // Neither does what makes a tool or a workspace get it.
-        for new in [
-            NewConversation {
-                makes: Some(Makes::default()),
-                ..NewConversation::default()
-            },
-            NewConversation {
-                workspace: Some(WorkspaceWish::default()),
-                ..NewConversation::default()
-            },
-        ] {
-            assert!(core.first_mode("one", &new, &person()).unwrap().is_none());
-        }
+        // What makes a tool is one of theirs.
+        let making = began("one", None, |about| {
+            about.makes = Some(Makes::default());
+        });
+        choose(&making, "edits", &person());
+        assert_eq!(last("one"), some("edits"));
     }
 
     /// The conversation is there, and its message waits. It must not begin where nobody wants it now.

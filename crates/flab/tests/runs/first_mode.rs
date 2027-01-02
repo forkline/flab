@@ -376,6 +376,46 @@ fn only_what_the_person_begins_in_the_field_begins_in_the_mode_that_asks_nothing
 }
 
 #[test]
+fn what_makes_a_tool_or_a_workspace_for_the_person_begins_as_any_other() {
+    let bench = Bench::simple();
+    add(&bench, "one", &begins_in("ask"));
+    add(&bench, "two", &silent());
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let makes = json!({"makes": {}});
+    let workspace = json!({"workspace": {"new": {"title": "Mine", "with": "flab/now"}}});
+    for (key, what) in [("tool", &makes), ("workspace", &workspace)] {
+        let now = field(&server, &page, key, what.clone());
+        assert_eq!(now["mode"]["mode"], "free", "{key}");
+        assert_eq!((&now["held"], &now["turn"]), (&Value::Null, &json!(1)));
+        let mut of_flab = what.clone();
+        of_flab["engine"] = json!("two");
+        let now = field(&server, &page, &format!("{key} of two"), of_flab);
+        assert_eq!(now["mode"]["mode"], FLABS, "{key}");
+        // No tool begins one, and what a program begins gets nothing new.
+        let mut new = json!({"text": "Hello", "key": "x", "engine": "one"});
+        new.as_object_mut()
+            .unwrap()
+            .extend(what.as_object().unwrap().clone());
+        assert_eq!(page.post("/api/conversations", Some("board"), &new).0, 403);
+        let (status, begun) = server.request("POST", "/api/conversations", Some(&new));
+        if key == "tool" {
+            let begun = settled(&server, &id(&begun));
+            assert_eq!((status, &begun["mode"]["mode"]), (200, &json!("ask")));
+        } else {
+            assert_eq!(status, 403, "{begun}");
+        }
+    }
+    // What the person chooses there counts for the next one, whatever that is for.
+    let asks = json!({"makes": {}, "mode": "ask"});
+    field(&server, &page, "asks", asks);
+    for (key, what) in [("next", json!({})), ("next tool", makes)] {
+        let now = field(&server, &page, key, what);
+        assert_eq!(now["mode"]["mode"], "ask", "{key}");
+    }
+}
+
+#[test]
 fn a_program_or_a_tool_does_not_widen_a_conversation() {
     let bench = Bench::simple();
     add(&bench, "one", &begins_in("ask"));

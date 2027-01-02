@@ -198,13 +198,15 @@ A conversation that a person begins in the field on Flab's page has, in this ord
 3. the default mode that their own Claude Code settings or their organisation's name,
 4. full access.
 
+**One that makes a tool or a workspace is no exception** (the owner, on the same day): "Ask an agent", "Ask for a change" and "Change with an agent". Full access is for the agent while it works. What Flab checks before a tool is kept, and what the finished tool may do, is as it was.
+
 The remembered one comes before the settings because it is the later choice, and it was made here. The settings come before full access because whoever wrote a default there has said what they want. **The `defaultMode` of a repository counts for none of it:** it doesn't widen anything, and doesn't make a conversation ask more than the field said either.
 
 - **How:** the adapter starts `claude` with `--allow-dangerously-skip-permissions`. The session then begins in its usual mode, and takes `bypassPermissions` when it is told to, before the first message ([experiment 172](../experiments/0172-full-access-without-beginning-in-it.md)). The other modes are as without it. Only the runner says that a conversation may have it, from what the core wrote down when a person began it.
 - **A narrower rule wins.** `disableBypassPermissionsMode` in any of Claude Code's settings switches full access off, also in those of a repository, which can narrow and not widen. As root, `claude` doesn't start with the option, so the adapter starts it once more without. In both cases the conversation begins in the mode that Claude Code takes by itself, the field shows that one, and the message goes.
 - **Your `deny` and `ask` rules stay,** because Claude Code keeps them in this mode too. So do its questions before a few commands that remove a home or a root folder, and the questions that an agent asks you.
 - **A repository can't set it from within.** A hook of a repository can answer an approval and set a mode with it, and with the option `claude` follows. If the mode becomes `bypassPermissions` and nobody chose that here, or allowed a plan in this turn after which it comes back, the adapter sets the one before again and writes it in the log. If Claude Code doesn't say by the end of the turn that it went back, the field shows full access until it does. What the same answer of the model had already started may have run by then, as a hook runs commands by itself anyway.
-- **Nothing else gets the option:** not a run or a stage of a factory, an automation, a conversation that the command line, a program, a tool or an agent begins, or one that makes a tool. Their mode is as it was. Nobody but a person on Flab's page can give a conversation full access: for everyone else the core refuses it.
+- **Nothing else gets the option:** not a run or a stage of a factory, an automation, or a conversation that the command line, a program, a tool or an agent begins. Their mode is as it was. Nobody but a person on Flab's page can give a conversation full access: for everyone else the core refuses it.
 - **A conversation that was there keeps its mode,** after a restart and after an update. Its list now offers full access too.
 
 ### Full access where the engine has none

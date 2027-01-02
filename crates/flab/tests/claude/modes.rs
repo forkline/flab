@@ -681,7 +681,8 @@ fn only_what_the_person_begins_on_the_page_can_have_full_access() {
         Chat::new(&script).by(Asker::api()),
         Chat::new(&script).by(Asker::conversation("c0")),
         Chat::new(&script).by(Asker::page(Some("a-tool".into()))),
-        makes(),
+        makes().by(Asker::command()),
+        makes().by(Asker::conversation("c0")),
         automation(),
     ];
     for chat in all {
@@ -694,6 +695,12 @@ fn only_what_the_person_begins_on_the_page_can_have_full_access() {
         assert_eq!(chat.words(), "");
         assert_eq!(may_bypass(&chat), [false]);
     }
+    // What makes a tool for them is theirs.
+    let chat = makes();
+    chat.choose_mode("bypassPermissions");
+    chat.say("First");
+    chat.work();
+    assert_eq!(now(&chat), ("bypassPermissions".to_owned(), None));
 }
 
 #[test]

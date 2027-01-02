@@ -1625,8 +1625,6 @@ impl Core {
             let by = one.started_by.as_ref();
             by.is_some_and(|by| by.who == Who::Person)
                 && one.automation.is_none()
-                && one.makes.is_none()
-                && one.workspace.is_none()
                 && one.engine.as_deref() == Some(engine)
         });
         let mut last: Option<(Timestamp, String)> = None;
