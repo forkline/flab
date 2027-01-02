@@ -221,3 +221,27 @@ export const portIsLate = (page: Page) =>
       },
     })
   })
+
+/**
+ * What Flab's script tells the window about a press in a tool comes this late. In Chromium that is some
+ * milliseconds after the keyboard went there, and more on a busy computer. Call it before the page opens.
+ */
+export const wordIsLate = (page: Page, by: number) =>
+  page.addInitScript((by) => {
+    if (window !== top) return
+    const late = new WeakSet<Event>()
+    addEventListener(
+      'message',
+      (event) => {
+        const { data, source } = event
+        // The secret, when the page told it, and when the press was.
+        const isPress = Array.isArray(data) && data.length === 3 && typeof data[2] === 'number'
+        if (!isPress || late.has(event)) return
+        event.stopImmediatePropagation()
+        const again = new MessageEvent('message', { data, source })
+        late.add(again)
+        setTimeout(() => dispatchEvent(again), by)
+      },
+      true,
+    )
+  }, by)

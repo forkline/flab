@@ -24,7 +24,7 @@ import {
   wish,
 } from './making.ts'
 import { cost, writePanel } from './panels.ts'
-import { asks, portIsLate, rowOf } from './talking.ts'
+import { asks, portIsLate, rowOf, wordIsLate } from './talking.ts'
 
 const read = (bench: Bench, file: string) => readFileSync(bench.path(`flab/tools/${file}`), 'utf8')
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 760
@@ -395,6 +395,15 @@ test('who goes from the field into the tool writes there, also when the port tel
   create,
 }) => {
   await portIsLate(page)
+  await goesIntoTheTool(page, create)
+})
+
+test('the first letter is in the tool, also when Flab hears of the press after the keyboard went there', async ({
+  page,
+  create,
+}) => {
+  await portIsLate(page)
+  await wordIsLate(page, 20)
   await goesIntoTheTool(page, create)
 })
 

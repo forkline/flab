@@ -35,7 +35,7 @@ import { copyOf } from './preview-copy.ts'
 import { isActivated, isPressedIn, notePresses } from './preview-keyboard.ts'
 import { needsPress } from './rights.ts'
 import { inOrder } from './shared.ts'
-import { isIn } from './talk/keyboard.ts'
+import { isDecided, isIn } from './talk/keyboard.ts'
 import { isThere } from './talk/there.ts'
 import { act as askFlab } from './tool-commands.svelte.ts'
 
@@ -884,9 +884,10 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   async function hasKeyboard(isHere = () => document.activeElement === frame) {
     const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
     if (!isHere()) await wait(150)
-    // Flab takes the keyboard back one task after a tool got it (`talk/keyboard.ts`), and the message
-    // can come before that task.
+    // Flab takes the keyboard back one task after a tool got it, or when it heard of no press for a
+    // moment (`talk/keyboard.ts`). The message can come before that.
     await wait(0)
+    await isDecided()
     return isHere()
   }
 
