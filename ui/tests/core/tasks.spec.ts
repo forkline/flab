@@ -120,6 +120,7 @@ test('a press or a key shows the list, which keeps its size while the list chang
 
   await button.click()
   const long = await list.boundingBox()
+  const first = page.viewportSize() ?? { width: 0, height: 0 }
   for (const [width, height] of [
     [390, 844],
     [320, 640],
@@ -129,7 +130,7 @@ test('a press or a key shows the list, which keeps its size while the list chang
     expect(await list.evaluate((it) => it.scrollWidth - it.clientWidth)).toBeLessThanOrEqual(0)
     expect(await wider(page)).toBeLessThanOrEqual(0)
   }
-  await resize(page, { width: 1280, height: 800 })
+  await resize(page, first)
   await expect.poll(() => list.boundingBox()).toEqual(long)
 
   bench.let('empty')
