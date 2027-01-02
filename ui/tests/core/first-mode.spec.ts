@@ -27,6 +27,7 @@ import {
   talk,
   write,
 } from './talking.ts'
+import { add, choose as chooseItem, goToWork } from './work.ts'
 
 const choices = [
   { value: 'ask', name: 'Ask', _meta: { 'flab/asks': 'changes' } },
@@ -891,6 +892,86 @@ test('the list fades where more is below, as the mode is in a low window', async
   await toItsEnd(page)
   await expect(mode).toBeInViewport({ ratio: 1 })
   await expect.poll(() => fades(page)).toBe(0)
+})
+
+/** Where the cards, the text and the buttons are, and in how many lines the words of the mode are. */
+const places = (page: Page) =>
+  strip(page).evaluate((strip) => {
+    const words = strip.querySelector('.how') as HTMLElement
+    const box = (part: string) => strip.querySelector(part)?.getBoundingClientRect()
+    return {
+      lines: Math.round(words.offsetHeight / Number.parseFloat(getComputedStyle(words).lineHeight)),
+      row: box('.row')?.height,
+      text: box('textarea')?.top,
+      cards: box('[aria-label="What goes along"]')?.bottom,
+    }
+  })
+
+test('a longer name on the button beside the mode moves neither the field nor the cards', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [] })
+  await add(bench, 'Round')
+  await add(bench, 'Send the receipt to everybody who has bought something')
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await goToWork(page)
+  await chooseItem(page, /^Round/)
+  await command(page, 'New conversation')
+  await click(page, 'Add Work item: Round')
+  const remove = strip(page).getByRole('button', { name: /^Remove “/ })
+  await expect(remove).toHaveAttribute('aria-disabled', 'false')
+  await says(page, 'Mode not known yet')
+  // How wide letters are is another thing on each computer. Here the words just fit on one line.
+  await how(page).evaluate((words) => {
+    const line = Number.parseFloat(getComputedStyle(words).lineHeight)
+    for (let less = 0; less < 3 && words.getBoundingClientRect().height > line + 1; less += 0.05)
+      words.style.letterSpacing = `${-less}px`
+  })
+  await expect(remove).toHaveAttribute('aria-disabled', 'false')
+  const before = await places(page)
+  expect(before.lines).toBe(1)
+  await remove.evaluate((button) => {
+    const waits: (string | null)[] = []
+    new MutationObserver(() => waits.push(button.getAttribute('aria-disabled'))).observe(button, {
+      attributeFilter: ['aria-disabled'],
+    })
+    Object.assign(window, { waits })
+  })
+  await chooseItem(page, /^Send the receipt/)
+  await expect(press(page, /^Add (?!a picture)/)).toHaveAccessibleName(/Send the receipt/)
+  await expect.poll(async () => (await places(page)).lines).toBe(2)
+  expect(await places(page)).toEqual({ ...before, lines: 2 })
+  // Once “Add” counts again, “Remove” would have waited too, if it had moved.
+  await expect(press(page, /^Add (?!a picture)/)).toHaveAttribute('aria-disabled', 'false')
+  expect(await page.evaluate(() => (window as unknown as { waits: unknown[] }).waits)).toEqual([])
+})
+
+test('on a phone the field is as high with the words of the mode on one line as on two', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  engine(bench, 'ask')
+  await bench.serve()
+  await openTalk(page, bench)
+  await ask(page)
+  await says(page, 'Asks before changes')
+  for (const width of [390, 320]) {
+    await resize(page, { width, height: 640 })
+    const seen: Awaited<ReturnType<typeof places>>[] = []
+    for (const letters of ['-2px', '6px']) {
+      await how(page).evaluate((words, letters) => {
+        words.style.letterSpacing = letters
+      }, letters)
+      seen.push(await places(page))
+    }
+    expect(seen, `${width}`).toEqual([
+      { ...seen[0], lines: 1 },
+      { ...seen[0], lines: 2 },
+    ])
+  }
 })
 
 test('the list has the engine, the context, the models, the mode and the commands in this order', async ({

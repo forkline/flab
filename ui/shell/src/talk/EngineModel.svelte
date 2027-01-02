@@ -537,6 +537,14 @@ $effect(() => {
     }
   }
 
+  /* Always as high as the name and two lines. Otherwise a longer name on the button beside it could
+     take a word to the next line, and the field and the cards would move. */
+  @container strip (width < 460px) {
+    .choice {
+      min-height: calc(3 * round(1.25em, 1px));
+    }
+  }
+
   .choice.refused {
     background: var(--flab-attention-fill);
     color: var(--flab-attention-text);
