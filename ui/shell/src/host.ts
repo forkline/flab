@@ -12,6 +12,7 @@ import type {
   Query,
   QueryAnswer,
   Ref,
+  WaitingComment,
 } from '@forkline/flab-tool'
 import {
   type ActionValues,
@@ -35,7 +36,7 @@ import { copyOf } from './preview-copy.ts'
 import { isActivated, isPressedIn, notePresses } from './preview-keyboard.ts'
 import { needsPress } from './rights.ts'
 import { inOrder } from './shared.ts'
-import { isIn } from './talk/keyboard.ts'
+import { isDecided, isIn } from './talk/keyboard.ts'
 import { isThere } from './talk/there.ts'
 import { act as askFlab } from './tool-commands.svelte.ts'
 
@@ -84,6 +85,7 @@ const ofWork = [
  */
 const goesThroughPage = [
   'flab/branch.check',
+  'flab/conversation.comment',
   'flab/conversation.draft',
   'flab/conversation.start',
   'flab/factory.save',
@@ -97,6 +99,8 @@ const goesThroughPage = [
   'flab/work.link',
   'flab/work.notes',
 ]
+/** These put something at the field of a conversation. */
+const ofField = ['flab/conversation.comment', 'flab/conversation.draft']
 /** The one thing that Flab asks about, for every tool: nothing brings back the work that ends. */
 export const asksFirst = 'flab/run.cancel'
 
@@ -121,6 +125,7 @@ export const inPreview = {
   pointed: 'happens',
   stop: 'happens',
   // Reading, with the rights of its file
+  changes: 'happens',
   describe: 'happens',
   entries: 'happens',
   events: 'happens',
@@ -145,6 +150,7 @@ export const inPreview = {
   choose: 'press',
   commands: 'press',
   'new-work': 'press',
+  terminal: 'press',
   select: 'press',
   show: 'press',
   // What can't be taken back, or leaves Flab
@@ -224,6 +230,8 @@ interface Options {
   onCommands(): void
   /** The same for a new work item. */
   onNewWork(below?: Ref): void
+  /** Missing for a tool that may not ask for it, which is every one that isn't Flab's own. */
+  onTerminal?: (() => void) | undefined
   /** The tool wants to go to where Flab shows this. True if it did. */
   onShow(ref: Ref): Promise<boolean>
   /**
@@ -278,6 +286,8 @@ export interface Host {
   setInput(name: string, ref: Ref | null): void
   /** Tells the tool about a selection that it didn't make itself. */
   setSelection(name: string, ref: Ref | null): void
+  /** Tells the tool which of its comments on this conversation wait at the field. */
+  setComments(name: string, comments: WaitingComment[]): void
   setTheme(theme: Theme): void
   /** Tells the tool if a value is another one. It gets only those that it declares. */
   setSettings(values: Settings | undefined): void
@@ -305,6 +315,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   const ongoing = new Map<number, Ongoing>()
   /** They can change before the frame has loaded, and then it starts with the last ones. */
   const selections = { ...options.selections }
+  const comments: Record<string, WaitingComment[]> = {}
   let isPointing = false
   let theme = options.theme
   const own = (values: Settings | undefined): Settings =>
@@ -386,6 +397,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     const flows = options.onHeight !== undefined
     const message: Start = { theme, inputs, selections, flows, settings }
     frame.contentWindow?.postMessage(message, '*', [channel.port2])
+    for (const [name, waiting] of Object.entries(comments))
+      send({ type: 'comments', name, comments: waiting })
   }
 
   /**
@@ -423,6 +436,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       return
     }
     if (message.type === 'height') return options.onHeight?.(message.height)
+    if (message.type === 'terminal') return void showTerminal()
     if (message.type !== 'commands' && message.type !== 'new-work') return void answer(message)
     void openForm(message)
   }
@@ -439,6 +453,11 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     if (message.type === 'commands') options.onCommands()
     // The id is only looked up, and the person sees the title before they make anything.
     else options.onNewWork(message.below?.kind === 'flab/work' ? message.below : undefined)
+  }
+
+  async function showTerminal() {
+    if (!options.onTerminal || !(await mayGo('terminal')) || status === 'stopped') return
+    options.onTerminal()
   }
 
   function took(id: number) {
@@ -459,6 +478,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         request.type === 'follow' ||
         request.type === 'entries' ||
         request.type === 'picture' ||
+        request.type === 'changes' ||
         (request.type === 'read' && request.ref.kind === 'flab/evidence')
       if (lasts && request.input !== undefined)
         return !((begins[request.input] ?? Infinity) <= request.binding)
@@ -634,7 +654,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     if (action === 'flab/branch.check' && !reads('flab/ticket')) return notCheckedHere
     if (action === 'flab/work.create' && ref?.kind === 'flab/ticket' && !reads(ref.kind))
       return outOfReach(ref.kind)
-    if (action === 'flab/conversation.draft' && !reads('flab/conversation'))
+    if (ofField.includes(action ?? '') && !reads('flab/conversation'))
       return '“reads” in extension.yaml doesn’t have flab/conversation.'
     if (ref?.kind !== 'flab/conversation' || !isThere(ref)) return
     const may = isShown(ref) || reads('flab/connection')
@@ -677,6 +697,15 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         if (ref.kind !== 'flab/conversation' || isThere(ref))
           throw new Error('Only a conversation on this computer has pictures.')
         return api.picture(ref, picture)
+      }
+      case 'changes': {
+        const { ref, turn } = request
+        declared(manifest.reads.includes(ref.kind), 'reads', ref.kind)
+        // It has the lines of files, which is what evidence is for.
+        declared(manifest.reads.includes('flab/evidence'), 'reads', 'flab/evidence')
+        if (ref.kind !== 'flab/conversation' || isThere(ref))
+          throw new Error('Only a conversation on this computer has changes.')
+        return api.changes(ref, turn)
       }
       case 'list':
         declared(manifest.reads.includes(request.kind), 'reads', request.kind)
@@ -884,9 +913,10 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   async function hasKeyboard(isHere = () => document.activeElement === frame) {
     const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
     if (!isHere()) await wait(150)
-    // Flab takes the keyboard back one task after a tool got it (`talk/keyboard.ts`), and the message
-    // can come before that task.
+    // Flab takes the keyboard back one task after a tool got it, or when it heard of no press for a
+    // moment (`talk/keyboard.ts`). The message can come before that.
     await wait(0)
+    await isDecided()
     return isHere()
   }
 
@@ -980,6 +1010,11 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     setSelection(name, ref) {
       selections[name] = ref
       send({ type: 'selected', name, ref })
+    },
+    setComments(name, next) {
+      if (JSON.stringify(next) === JSON.stringify(comments[name] ?? [])) return
+      comments[name] = next
+      send({ type: 'comments', name, comments: next })
     },
     setSettings(values) {
       const next = own(values)

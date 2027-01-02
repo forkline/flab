@@ -1171,6 +1171,7 @@ impl Core {
             along,
             pictures: Vec::new(),
             key: new.key,
+            add: false,
         };
         self.write_message(id, message, by).await
     }
@@ -1190,6 +1191,7 @@ fn card(title: &str, mut text: String, url: Option<String>) -> Card {
         text,
         whole: None,
         lost: None,
+        comment: None,
     }
 }
 

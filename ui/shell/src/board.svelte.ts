@@ -638,33 +638,39 @@ export class Board {
   }
 
   /**
-   * The map of the agents of the conversation that this panel shows, directly after it. Each panel
-   * has one at most: the one that it opened before is used again, or one that shows the same.
-   * Closing it leads back.
+   * A tool about the conversation that this panel shows, directly after it, such as the map of its
+   * agents or its change. Each panel has one at most of each tool: the one that it opened before is
+   * used again, or one that shows the same. Closing it leads back. `without` are inputs that have to
+   * be empty: a map with a run shows that one, whatever its other input points at.
    */
-  openMap(tool: Tool, by: number): number | undefined {
+  openBeside(tool: Tool, by: number, without: readonly string[] = []): number | undefined {
     const at = this.slots.findIndex(({ id }) => id === by)
     const asker = this.slots[at]
     const conversation = asker && this.#conversationIn(asker)
-    if (!asker || !conversation) return
-    // A map with a run shows that one, whatever its other input points at.
+    const input = Object.entries(tool.inputs).find(([, kind]) => kind === 'flab/conversation')?.[0]
+    if (!asker || !conversation || !input) return
     const shows = (slot: Opened) => {
-      const ref = this.#shownBy(slot, 'conversation')
-      return ref !== null && isSameRef(ref, conversation) && !this.#shownBy(slot, 'run')
+      const ref = this.#shownBy(slot, input)
+      const isEmpty = without.every((name) => !this.#shownBy(slot, name))
+      return ref !== null && isSameRef(ref, conversation) && isEmpty
     }
     const talk = this.talk(asker)
     const source: Source =
       talk && isSameRef(talk, conversation) ? { follow: `${by}${talked}` } : { pin: conversation }
-    // It shows this conversation, and not a run that is selected nearby.
-    const inputs = { conversation: source, run: { pin: null, before: { pin: null } } }
-    const maps = this.slots.filter((slot) => slot.tool.name === tool.name)
-    const map = maps.find((slot) => slot.moves && slot.from === by) ?? maps.find(shows)
-    if (map) {
-      if (map.moves) {
-        if (!shows(map)) map.inputs = inputs
-        map.from = by
+    // It shows this conversation, and nothing that is selected nearby.
+    const nothing: Source = { pin: null, before: { pin: null } }
+    const inputs = {
+      [input]: source,
+      ...Object.fromEntries(without.map((name) => [name, { ...nothing }])),
+    }
+    const same = this.slots.filter((slot) => slot.tool.name === tool.name)
+    const open = same.find((slot) => slot.moves && slot.from === by) ?? same.find(shows)
+    if (open) {
+      if (open.moves) {
+        if (!shows(open)) open.inputs = inputs
+        open.from = by
       }
-      return map.id
+      return open.id
     }
     const id = ++lastId
     const added = { id, tool, gone: false, load: 0, inputs, from: by, moves: true }

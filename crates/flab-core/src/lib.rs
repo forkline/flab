@@ -75,6 +75,7 @@ mod outdated;
 mod outward;
 mod pictures;
 pub mod places;
+mod preparing;
 pub mod private;
 mod product_notes;
 #[cfg(test)]
@@ -92,6 +93,7 @@ mod serving;
 mod sign_in;
 pub mod stored;
 pub mod telling;
+pub mod terminals;
 mod there;
 pub mod tickets;
 pub mod tools;
@@ -123,10 +125,10 @@ pub use attention::{Attended, Attention, Done, Fact, Later};
 pub use branches::{Look, NewLook, NewOf, TicketOf};
 pub use changes::Change;
 pub use conversations::{
-    BeginsElsewhere, BeginsHere, ChangeConversation, Conversation, ConversationFilter,
-    ConversationSummary, Conversations, Details, EngineAbout, Engines, Named, NewBranch,
-    NewConversation, NewMessage, NewPlace, Reply, RepositoryStarts, Stop, Stopping, Waiting, Where,
-    may_talk, state_name,
+    BeginsElsewhere, BeginsHere, ChangeConversation, ChoosePreparing, Chosen, Conversation,
+    ConversationFilter, ConversationSummary, Conversations, Details, EngineAbout, Engines, Named,
+    NewBranch, NewConversation, NewMessage, NewPlace, Reply, RepositoryStarts, Stop, Stopping,
+    Waiting, Where, may_talk, state_name,
 };
 pub use day::{Day, DayFile};
 pub use definition_guide::DEFINITIONS;
@@ -151,6 +153,7 @@ pub use outward::{
     Check, Checks, Comment, GitLook, HookAbout, NewChecks, NewCommitPress, NewFailures, NewGitLook,
     NewPullRequest, NewPush, PullRequest, RemoteAbout, Seen, Step, StepKind, StepState,
 };
+pub use preparing::Preparing;
 pub use product_notes::{NoteList, NoteShown, NoteSummary};
 pub use query::{Answer, Moment, Row};
 pub use removal::{CopyChange, CopyRemoved, LeftOver, Loses, LosesCopy, Removal, Sure};
@@ -684,6 +687,7 @@ impl Core {
         };
         let (notes_then, notes) = notes.unzip();
         let request = Request {
+            prepare: self.preparation(&product, &repository)?,
             factory,
             checks: product.checks.clone(),
             repository,

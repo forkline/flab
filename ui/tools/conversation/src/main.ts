@@ -18,6 +18,7 @@ import {
 import { type Lives, lives, oldAfter } from '@forkline/flab-tool/answer'
 import { arrivals } from './arriving.ts'
 import { inTheMiddle, neighbour, showAgent, showAll } from './entries.ts'
+import { type Folding, foldings, type Reading } from './folding.ts'
 import { gathered } from './gather.ts'
 import { make, setText } from './make.ts'
 import { isPerson, replies } from './replies.ts'
@@ -171,15 +172,48 @@ keep.onclick = () => {
 let following = true
 let lastTop = 0
 let lastHeight = 0
+/**
+ * A conversation whose last turn has ended is opened where that turn begins, if not all of it fits.
+ * It stays there until somebody moves, or something new comes.
+ */
+let isOpening = false
+/** Whether that is the place where it is. */
+let isAtTurn = false
+let folding: Folding | undefined
+/** What stands above the first message, so that an answer stays where it is when steps fold. */
+let room = 0
 function setFollowing(isOn: boolean) {
   following = isOn
+  isOpening = false
+  isAtTurn = false
   toEnd.hidden = isOn
 }
+function setRoom(height: number) {
+  room = height
+  main.style.setProperty('--room', `${height}px`)
+}
+const isAtEnd = () => main.scrollHeight - main.scrollTop - main.clientHeight < 8
+/** What somebody does ends the beginning, wherever they are then. */
+function endOpening() {
+  if (isAtTurn) setFollowing(isAtEnd())
+  isOpening = false
+}
+for (const type of ['wheel', 'pointerdown', 'keydown'])
+  main.addEventListener(type, endOpening, { passive: true })
 main.addEventListener(
   'scroll',
   () => {
     const { scrollTop, scrollHeight, clientHeight } = main
-    if (scrollHeight - scrollTop - clientHeight < 8) setFollowing(true)
+    if (isAtTurn) {
+      if (Math.abs(scrollTop - lastTop) < 1) return
+      endOpening()
+    }
+    if (scrollHeight - scrollTop - clientHeight < 8) {
+      // Nobody did anything yet if the page moved by itself, as when it gets another conversation.
+      const isStill = isOpening
+      setFollowing(true)
+      isOpening = isStill
+    }
     // When the part below gets smaller, the browser moves the page too, and nobody scrolled. When it
     // gets larger, the browser moves nothing, so somebody did.
     else if (scrollTop < lastTop && clientHeight <= lastHeight) setFollowing(false)
@@ -207,6 +241,7 @@ function seek() {
   setFollowing(false)
   main.querySelector('article.sought')?.classList.remove('sought')
   entry.classList.add('sought')
+  folding?.reveal(entry)
   if (entry.hidden) entry.hidden = false
   // One that is higher than the page shows its beginning.
   const show = () =>
@@ -215,8 +250,29 @@ function seek() {
   // What was skipped above it gets its real height only now.
   requestAnimationFrame(show)
 }
+/** Where the last turn begins, if it has ended and not all of it can be seen at the end. */
+function topOfTurn() {
+  const last = isOpening ? folding?.last() : undefined
+  if (!last) return
+  const from = main.getBoundingClientRect().top - main.scrollTop
+  const top = last.first.getBoundingClientRect().top - from - 8
+  if (main.scrollHeight - top <= main.clientHeight) return
+  // A very long message leaves room for the beginning of its answer.
+  const answer = (last.answer?.getBoundingClientRect().top ?? 0) - from
+  return Math.max(top, answer - main.clientHeight * 0.6)
+}
 function stay() {
   seek()
+  const top = topOfTurn()
+  isAtTurn = top !== undefined
+  if (top !== undefined) {
+    main.scrollTop = top
+    lastTop = main.scrollTop
+    lastHeight = main.clientHeight
+    toEnd.hidden = isAtEnd()
+    return
+  }
+  if (room > 0) useRoom()
   if (following) {
     main.scrollTop = main.scrollHeight
     // As it is now. Somebody can go up before the browser says that the page moved, and next to
@@ -227,6 +283,58 @@ function stay() {
   // At the very top, the browser doesn't keep the place when older ones come.
   // What is known is enough: asking would make it lay out everything with each new word.
   else if (lastTop < 1) main.scrollTop = 1
+}
+/** What has come since takes the room above the first message, and nothing moves. */
+function useRoom() {
+  if (following) main.scrollTop = main.scrollHeight
+  const less = Math.min(room, main.scrollTop)
+  if (less < 1) return
+  const top = main.scrollTop - less
+  setRoom(room - less)
+  main.scrollTop = top
+  lastTop = main.scrollTop
+}
+/** The entries in view, from above. */
+function inView() {
+  const { left, top, width, height } = main.getBoundingClientRect()
+  const found = new Set<HTMLElement>()
+  for (let y = 4; y < height; y += 16) {
+    // A message stands at the right and a step at the left, and a line of text in the middle.
+    for (const x of [0.5, 0.25, 0.75]) {
+      const at = document.elementFromPoint(left + width * x, top + y)
+      // Not those of another agent, which are in its line.
+      const all = at?.closest('main > div > .box > article')
+      if (all) found.add(all as HTMLElement)
+    }
+  }
+  return found
+}
+const reading: Reading = {
+  goesOn: () => arriving.goesOn(),
+  hold(change, { goes, place }) {
+    const seen = place ? [place] : [...inView()].filter((one) => !goes?.has(one))
+    // At the end, that is the newest thing, and the first one otherwise.
+    const kept = following && !place ? seen.at(-1) : seen[0]
+    const before = kept?.getBoundingClientRect().top ?? 0
+    change()
+    if (kept) {
+      const moved = () => kept.getBoundingClientRect().top - before
+      main.scrollTop += moved()
+      // There is nothing more above that could come down.
+      const missing = -moved()
+      if (!place && missing > 0.5) setRoom(room + missing)
+    }
+    lastTop = main.scrollTop
+    lastHeight = main.clientHeight
+    if (place) setFollowing(isAtEnd())
+  },
+  isReading(elements) {
+    const now = document.activeElement
+    for (const one of elements) {
+      if (one.contains(now) || one.querySelector('details[open]')) return true
+    }
+    return !following && [...inView()].some((one) => elements.has(one))
+  },
 }
 /** The messages of the person that this page knew to wait. Missing until it knows the conversation. */
 let waited: Set<string> | undefined
@@ -262,7 +370,9 @@ main.addEventListener('keydown', (event) => {
   if (!next) return
   event.preventDefault()
   setFollowing(false)
-  next.focus({ preventScroll: true })
+  // A line of steps is there to be pressed.
+  const press = next.querySelector<HTMLElement>(':scope.fold > button') ?? next
+  press.focus({ preventScroll: true })
   next.scrollIntoView({ block: 'nearest' })
 })
 
@@ -355,8 +465,11 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
   about.textContent = ''
   notices.replaceChildren()
   setFollowing(true)
+  isOpening = true
+  setRoom(0)
   waited = undefined
   arriving = arrivals()
+  folding = foldings(reading)
   /** What the last press put into the field, which the next one may take the place of. */
   const putKey = `put ${ref.connection} ${ref.id}`
   let put: string | undefined
@@ -398,9 +511,12 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
       void showAgent(place, ref, id, uses, AbortSignal.any([signal, inside])),
   }
   const came = (entry: Entry) => {
+    // Whoever reads the last answer goes on reading it.
+    if (isAtTurn) setFollowing(isAtEnd())
+    isOpening = false
     if (entry.type === 'message' && isPerson(entry.by) && !waited?.has(entry.id)) sent()
   }
-  showAll(main, ref, uses, signal, stay, came).catch((error: Error) => {
+  showAll(main, ref, uses, signal, stay, came, folding).catch((error: Error) => {
     if (signal.aborted) return
     main.setAttribute('aria-busy', 'false')
     main.append(make('p', 'problem', `The messages can’t be read. ${error.message}`))
@@ -443,6 +559,11 @@ function showHead(now: Conversation) {
   // What a service lists is whole, or was cut there. Nothing of it still arrives.
   const goes = now.ref.connection === 'local' && (now.state === 'working' || now.state === 'asking')
   arriving.head(goes, now.turn)
+  // What ends while somebody looks is read at the end, where it came.
+  if (goes) isOpening = false
+  folding?.hear()
+  // An answer that nothing more comes to can be drawn in another way, and get longer.
+  if (following) stay()
   const { unsure = [] } = now
   setText(title, plain(now.title))
   showMap(now)

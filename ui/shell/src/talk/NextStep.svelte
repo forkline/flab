@@ -5,6 +5,7 @@
  * `docs/decisions/0057-the-field-is-flabs.md#next-step-makes-work`.
  */
 import type { Conversation, Product } from '@forkline/flab-tool'
+import { diff } from '@forkline/flab-tool/diff'
 import { onDestroy, untrack } from 'svelte'
 import type { FlabApi } from '../api.ts'
 import NotesList from '../NotesGoing.svelte'
@@ -160,6 +161,13 @@ const text = $derived(
 const hasCopy = $derived(talk.place?.type === 'copy')
 const copy = $derived(look?.copy ?? undefined)
 const changed = $derived((copy?.files.length ?? 0) > 0)
+/** Without the lines that only Git needs. They would be in the way of the code. */
+const patch = $derived(visibly(copy?.diff.replace(/^index [0-9a-f.]+( \d+)?\n/gm, '') ?? ''))
+function showChange(place: HTMLElement) {
+  const block = diff(place, { label: 'What changed' })
+  $effect(() => block.show(patch))
+  return () => block.remove()
+}
 /** A run can start from the copy if the copy is one of its product's repository. */
 const fromCopy = $derived(changed && talk.product === productName)
 const from = $derived(fromCopy ? form.from : 'commit')
@@ -459,6 +467,19 @@ const wrote = {
       </div>
     {/if}
 
+    <!-- First what there is, and then what should become of it. -->
+    {#if copy && changed}
+      <section aria-labelledby="next-change">
+        <h3 id="next-change">
+          {copy.files.length + copy.more_files === 1
+            ? '1 file changed'
+            : `${copy.files.length + copy.more_files} files changed`}
+        </h3>
+        <div class="change" {@attach showChange}></div>
+        {#if copy.cut}<p class="small quiet">It goes on. Flab shows the beginning.</p>{/if}
+      </section>
+    {/if}
+
     <fieldset disabled={phase === 'sending'}>
       <legend>What should this become?</legend>
       <label>
@@ -662,11 +683,6 @@ const wrote = {
                 {/each}
                 {#if copy.more_files > 0}<li class="quiet">and {copy.more_files} more</li>{/if}
               </ul>
-              <details open={make === 'branch'}>
-                <summary>See the change</summary>
-                <pre class="diff">{visibly(copy.diff.replace(/^index [0-9a-f.]+( \d+)?\n/gm, ''))}</pre>
-                {#if copy.cut}<p class="small quiet">It goes on. Flab shows the beginning.</p>{/if}
-              </details>
             {:else}
               <p>The copy has no changes.</p>
             {/if}
@@ -773,6 +789,31 @@ const wrote = {
     outline: none;
   }
 
+  section[aria-labelledby='next-change'] {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  h3 {
+    margin: 0;
+    font: inherit;
+    font-weight: 600;
+  }
+
+  /* The question below it stays in view. */
+  .change {
+    display: flex;
+    min-width: 0;
+    max-height: 38vh;
+  }
+
+  .change > :global(.flab-block) {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
   fieldset {
     display: flex;
     flex-wrap: wrap;
@@ -867,11 +908,6 @@ const wrote = {
     gap: 2px;
     margin: 0;
     padding-left: 18px;
-  }
-
-  summary {
-    min-height: 44px;
-    line-height: 44px;
   }
 
   pre {

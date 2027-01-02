@@ -10,7 +10,7 @@ use std::path::Path;
 
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD_NO_PAD;
-use flab_factory::{hidden_in_line, secret_in_line};
+use flab_factory::{hidden_in_line, is_private_name, secret_in_line};
 use serde::Serialize;
 
 use crate::Result;
@@ -103,32 +103,8 @@ const NOBODY: &[&str] = &[
     "you", "user", "username", "me", "name", "someone", "somebody", "runner", "alice", "bob",
     "robin", "kim",
 ];
-/// Names of files that are usually private, and their ends.
-const PRIVATE_NAMES: &[&str] = &[
-    "credentials",
-    "credentials.json",
-    "id_rsa",
-    "id_ecdsa",
-    "id_ed25519",
-    "kubeconfig",
-    "secrets.json",
-    "secrets.yaml",
-    "secrets.yml",
-    "token",
-];
-const PRIVATE_ENDS: &[&str] = &[
-    ".env",
-    ".pem",
-    ".key",
-    ".p12",
-    ".pfx",
-    ".keystore",
-    ".kdbx",
-    ".token",
-    ".sqlite",
-    ".db",
-    ".log",
-];
+/// Ends of names of files that hold data of somebody, besides those that [`is_private_name`] knows.
+const DATA_ENDS: &[&str] = &[".sqlite", ".db", ".log"];
 
 /// One place that a person has to look at.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -269,10 +245,9 @@ pub fn search_files(files: &BTreeMap<String, Vec<u8>>, known: &Known) -> Vec<Pla
 fn in_file(path: &str, bytes: &[u8], known: &Known) -> Vec<Found> {
     let mut found = Vec::new();
     let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
-    if PRIVATE_NAMES.contains(&name.as_str())
-        || PRIVATE_ENDS.iter().any(|end| name.ends_with(end))
+    if is_private_name(&name)
         || name.starts_with(".env.")
-        || [".netrc", ".npmrc"].contains(&name.as_str())
+        || DATA_ENDS.iter().any(|end| name.ends_with(end))
     {
         found.push((
             None,

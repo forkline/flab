@@ -23,6 +23,7 @@ use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
 use tokio::process::Command;
 
 use crate::run::Branch;
@@ -54,6 +55,81 @@ pub async fn resolve(repository: &Path, commit: &str) -> Result<String> {
         ))
     })?;
     Ok(hash.trim().to_owned())
+}
+
+/// A branch that a private copy can start from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StartBranch {
+    /// As Git names it, so with the remote's name if it is only there.
+    pub name: String,
+    pub commit: String,
+    /// No branch of the user's own has this name.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub remote: bool,
+}
+
+/// So many of each kind are offered, the latest first.
+const MOST_BRANCHES: usize = 100;
+
+/// The user's branches, and those that only a remote has, as they are here now. Nothing is fetched.
+pub async fn start_branches(repository: &Path) -> Result<Vec<StartBranch>> {
+    let view = View::get(repository).await?;
+    let mut command = view.git_in(repository);
+    command.args(["for-each-ref", "--sort=-committerdate"]);
+    // A symbolic one, such as `origin/HEAD`, is another name for one that is listed.
+    command.arg("--format=%(if)%(symref)%(then)%(else)%(objectname) %(refname)%(end)");
+    command.args(["refs/heads", "refs/remotes"]);
+    let all = output(command).await?;
+    let all: Vec<_> = all
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .collect();
+    let mut own = Vec::new();
+    for (commit, name) in &all {
+        if let Some(name) = name.strip_prefix("refs/heads/") {
+            own.push((name, *commit));
+        }
+    }
+    let mut remote = Vec::new();
+    for (commit, name) in &all {
+        let Some(name) = name.strip_prefix("refs/remotes/") else {
+            continue;
+        };
+        let local = name.split_once('/').map(|(_, branch)| branch);
+        if !own.iter().any(|(own, _)| Some(*own) == local) {
+            remote.push((name, *commit));
+        }
+    }
+    let branch = |remote: bool| {
+        move |(name, commit): (&str, &str)| StartBranch {
+            name: name.to_owned(),
+            commit: commit.to_owned(),
+            remote,
+        }
+    };
+    let own = own.into_iter().take(MOST_BRANCHES).map(branch(false));
+    let remote = remote.into_iter().take(MOST_BRANCHES).map(branch(true));
+    Ok(own.chain(remote).collect())
+}
+
+/// Whether `commit` is what the checkout is on, or part of one of the user's own branches. Any other
+/// came from elsewhere, and may be somebody else's.
+pub async fn is_own(repository: &Path, commit: &str) -> bool {
+    let Ok(view) = View::get(repository).await else {
+        return false;
+    };
+    let mut head = view.git_in(repository);
+    head.args(["rev-parse", "--verify", "--quiet", "HEAD"]);
+    if output(head).await.is_ok_and(|head| head.trim() == commit) {
+        return true;
+    }
+    let mut containing = view.git_in(repository);
+    containing.args(["for-each-ref", "--count=1", "--format=%(refname)"]);
+    containing.arg(format!("--contains={commit}"));
+    containing.arg("refs/heads");
+    output(containing)
+        .await
+        .is_ok_and(|names| !names.trim().is_empty())
 }
 
 /// The name of the branch that the checkout of this folder is on. None if it is on no branch.

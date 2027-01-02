@@ -12,7 +12,7 @@
 //! repo.git/         private repository that borrows the user's objects
 //! fetched.git/      the same, with a commit that came from elsewhere. Then `repo.git` borrows from it
 //! worktree/         the working copy the engine changes
-//! evidence/<n>/     diff.patch, check-<name>.log and engine.log of attempt n
+//! evidence/<n>/     diff.patch, check-<name>.log, prepare-<n>.log and engine.log of attempt n
 //! ```
 //!
 //! A conversation is a folder too, with other files. See [`talk`].
@@ -24,6 +24,7 @@ mod engine;
 pub mod git;
 pub mod harness;
 mod models;
+mod prepare;
 mod probe;
 mod process;
 #[cfg(test)]
@@ -43,8 +44,9 @@ use std::time::Duration;
 
 pub use harness::Description;
 pub use models::{Begins, LONGEST_MODEL, Model, Offered, Spot, in_quotes, is_model, offered};
+pub use prepare::Preparation;
 pub use probe::{Answered, Unanswered, Why, try_engine};
-pub use process::leave_no_core_dumps;
+pub use process::{GIT_VARIABLES, leave_no_core_dumps};
 pub use record::{
     CheckResult, Cost, Event, Mode, Opened, Outcome, Report, Settled, State, Stopped, Tokens, Usage,
 };
@@ -311,6 +313,49 @@ impl Work<'_> {
             })?,
             Err(error) => return Ok(Some((Outcome::Error, Some(error.to_string())))),
         }
+        self.prepare_worktree().await
+    }
+
+    /// Runs what the product names to prepare the copy. An engine or a check only begins once all
+    /// of it went well, also after a retry, which makes the copy anew.
+    async fn prepare_worktree(&self) -> Result<Option<End>> {
+        let Some(preparation) = &self.stage.prepare else {
+            return Ok(None);
+        };
+        let limit = preparation.timeout_seconds;
+        for (number, command) in preparation.commands.iter().enumerate() {
+            let output = self.evidence.join(format!("prepare-{}.log", number + 1));
+            self.recorder.record(Event::PrepareStarting {
+                command: command.clone(),
+                output: output.clone(),
+            })?;
+            let run_dir = self.recorder.run_dir();
+            let path = run_dir.join(&output);
+            let cancelled = self.cancel.cancelled();
+            let (ran, cancelled) =
+                prepare::run(command, run_dir, &self.worktree, &path, limit, cancelled).await?;
+            self.recorder.record(Event::PrepareFinished {
+                command: command.clone(),
+                exit_code: ran.exit_code,
+                stopped: ran.stopped,
+                output,
+                end: ran.end.clone(),
+            })?;
+            if cancelled.is_some() {
+                return Ok(Some((Outcome::Cancelled, None)));
+            }
+            if let Some(failure) = ran.failure(command, limit) {
+                let reason = format!("{failure}, and it prepares the copy");
+                self.recorder.record(Event::PrepareFailed {
+                    command: Some(command.clone()),
+                    reason: reason.clone(),
+                })?;
+                let reason = format!("{reason}. Its last lines:\n{}", ran.last_lines());
+                return Ok(Some((Outcome::Error, Some(reason))));
+            }
+        }
+        self.recorder
+            .record(Event::PrepareDone { skipped: false })?;
         Ok(None)
     }
 

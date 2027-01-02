@@ -11,6 +11,7 @@
 | API for agents | An MCP server, `flab mcp`, with a few operations on the same core | Every engine we care about can already use MCP |
 | Engines | Agent Client Protocol (ACP) | One integration covers OpenCode, Claude Code, Codex and others |
 | UI | Svelte 5 and TypeScript, served by the core | Opens in any browser, and release builds have it inside the program. |
+| Terminal | A pseudo terminal through `rustix`, with no `unsafe` code of Flab's own | `rustix` is small, maintained and in use already. The crates for pseudo terminals leave a moment in which another program that Flab starts would get the terminal. The screen is xterm.js 6 (MIT), a mature one with support for screen readers, and is loaded only when somebody opens a terminal. See [0110](decisions/0110-a-terminal-is-a-part-of-flab.md). |
 | Window | Tauri 2 with the WebKitGTK of the system, in a second program | Small, and WebKit is fixed with the system. Only `flab-app` needs WebKitGTK, so everything else builds and runs without it. See [0108](decisions/0108-the-desktop-app.md). |
 | Notifications | zbus, a D-Bus library in Rust, without its defaults and on Tokio | Flab talks to the desktop's own service, and a server without one needs nothing for it. See [0108](decisions/0108-the-desktop-app.md#a-notification-besides-the-window). |
 | Tools | Web pages in isolated frames, with a small TypeScript library | Agents write web UI well, it reloads instantly, and browsers already isolate it |
@@ -40,7 +41,7 @@ The details are in [experiment 1](experiments/0001-interrupting-an-engine.md). S
 
 A run folder has a lock, so only one runner works on it. The lock can outlive its owner for a moment, because a child process still holds a copy, so Flab doesn't conclude a state from the lock alone. A run shows its question before the runner that asked is gone, so an answer waits a few seconds for the lock before it takes the holder for another runner.
 
-The core stops a runner only through the run's own cancel request, and a runner stops only its own direct child. Flab never searches the system for processes. See [0008](decisions/0008-one-runner-per-run.md#flab-stops-only-what-it-started).
+The core stops a runner only through the run's own cancel request, and a runner stops only its own direct child. Flab never searches the system for processes to stop them. See [0008](decisions/0008-one-runner-per-run.md#flab-stops-only-what-it-started).
 
 The runner is started in a process group of its own, so Ctrl-C in the terminal doesn't reach it. Flab never signals that group.
 

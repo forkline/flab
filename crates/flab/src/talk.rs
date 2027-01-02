@@ -165,6 +165,7 @@ pub async fn talk(core: &Core, args: Talk) -> anyhow::Result<()> {
         None
     } else {
         Some(NewPlace::Copy {
+            unprepared: false,
             repository: None,
             commit: None,
             taken: args.take.clone(),

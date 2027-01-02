@@ -23,6 +23,7 @@ import {
   type Manifest,
   opensCommands,
   opensNewWork,
+  opensTerminal,
   type Theme,
 } from '@forkline/flab-tool/protocol'
 import { applyTheme } from '@forkline/flab-tool/theme'
@@ -102,7 +103,7 @@ import { type Adds, actionsOn, isSameRef, rowOf, titleOfKind } from './shared.ts
 import ThingView from './ThingView.svelte'
 import ToolsRoom from './ToolsRoom.svelte'
 import { addressOf, talkAt } from './talk/address.ts'
-import { Drafts } from './talk/drafts.svelte.ts'
+import { Drafts, mostComments } from './talk/drafts.svelte.ts'
 import Finder from './talk/Finder.svelte'
 import { createGoalCards } from './talk/goal.ts'
 import { brings, bringTo } from './talk/keyboard.ts'
@@ -1152,10 +1153,26 @@ async function askAgent(what: SetUp, product?: string) {
 async function showMap(by: number) {
   const asks = document.querySelector(`#slot-${by} iframe`)
   if (!asks || !(await isActivated(asks))) return false
+  return showBeside(by, 'flab/agents', ['run'])
+}
+
+/** A tool that somebody put there for a change, where one can comment on it. Else it is Flab's. */
+function showsChange() {
   const board = rooms.find(({ workspace }) => workspace.id === current)?.board
-  const tool = own.find(({ name }) => name === 'flab/agents')
+  const there = board?.slots.find(
+    ({ tool }) =>
+      tool.requests.includes('flab/conversation.comment') &&
+      Object.values(tool.inputs).includes('flab/conversation'),
+  )
+  return there?.tool ?? 'flab/change'
+}
+
+/** Opens a tool about the conversation of a panel, beside it. By its name, it is one of Flab's. */
+async function showBeside(by: number, which: string | Tool, without: string[] = []) {
+  const board = rooms.find(({ workspace }) => workspace.id === current)?.board
+  const tool = typeof which === 'string' ? own.find(({ name }) => name === which) : which
   const before = board?.slots.length
-  const id = tool && board?.openMap(tool, by)
+  const id = tool && board?.openBeside(tool, by, without)
   if (id === undefined) return false
   const isNew = board?.slots.length !== before
   views.get(current)?.show(id)
@@ -1163,7 +1180,7 @@ async function showMap(by: number) {
   const panel = document.getElementById(`slot-${id}`)
   panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   const frame = panel?.querySelector('iframe') ?? undefined
-  // The press was in the panel that wanted the map.
+  // The press was in the panel that wanted it.
   brings(frame)
   frame?.focus({ preventScroll: true })
   // A tool that is still loading gets it again, unless the person has gone elsewhere since.
@@ -1767,6 +1784,12 @@ const commands = $derived<Command[]>([
           label: 'Put this conversation on a work item',
           group: 'Conversation',
           run: () => workOnFor(talkInFront),
+        },
+        {
+          label: 'Show or hide the terminal',
+          group: 'Conversation',
+          words: 'shell console',
+          run: toggleTerminal,
         },
       ]
     : []),
@@ -2608,6 +2631,58 @@ function draftFor(tool: Tool, target: Ref, { text = '', instead }: ActionValues 
     : refused('There is a text in the field already.')
 }
 
+/** Someone wrote a comment in a tool. It waits at the field, and then the keyboard is there. */
+async function commentFor(
+  tool: Tool,
+  target: Ref,
+  { key = '', title = '', text = '', comment = '' }: ActionValues = {},
+): Promise<ActionResult> {
+  const refused = (reason: string): ActionResult => ({ result: 'refused', reason })
+  const isOpen = [...talk.open.values()].some((ref) => ref && isSameRef(ref, target))
+  if (target.kind !== 'flab/conversation' || !isOpen)
+    return refused('This conversation isn’t open, so there is no field for it.')
+  if (isThere(target)) return refused('It is elsewhere, and no comments can go there.')
+  const words = {
+    key: String(key),
+    by: tool.name,
+    title: exactly(String(title)).replace(/\s+/g, ' ').trim(),
+    text: String(text),
+    comment: String(comment).trim(),
+  }
+  if (!words.key || words.key.length > 500) return refused('Its “key” has to have 1 to 500 signs.')
+  if (!words.comment) {
+    talk.drafts.uncomment(target.id, tool.name, words.key)
+    return { result: 'done' }
+  }
+  if (!words.title || words.title.length > 200) return refused('Its title has to have 1 to 200 signs.')
+  const bytes = (words: string) => new Blob([words]).size
+  if (bytes(words.text) > mostOfComment) return refused('These are too many lines for one comment.')
+  if (bytes(words.comment) > mostOfComment) return refused('This is too long for a comment.')
+  const closed = [...talk.closed.values()].find((one) => one.place === target.id)
+  if (closed) return refused(closed.why)
+  // Flab's own tools are a part of it. Another one is named, so that nobody takes its words for theirs.
+  const from = tool.from === 'flab' ? {} : { from: `the tool ${quoted(tool.title)} in ${folderOf(tool)}` }
+  if (!talk.drafts.comment(target.id, { ...words, ...from }))
+    return refused(`At most ${mostComments} comments go with one message.`)
+  // The next "Enter" sends, so only a tool that is a part of Flab brings the keyboard there.
+  if (tool.from !== 'flab') return { result: 'done' }
+  await tick()
+  // On a phone the tool is in front of it, and there is more to read.
+  const field = document.querySelector<HTMLElement>(`textarea[data-draft="${CSS.escape(target.id)}"]`)
+  if (field?.checkVisibility() && isInSight(field)) {
+    field.focus({ preventScroll: true })
+    // The person wrote it, and goes on here.
+    if (document.activeElement === field) field.dispatchEvent(new Event('flab:chosen', { bubbles: true }))
+  }
+  return { result: 'done' }
+}
+/** In bytes, as Flab takes it. */
+const mostOfComment = 20 * 1024
+const isInSight = (element: Element) => {
+  const { left, right, top, bottom } = element.getBoundingClientRect()
+  return right > left && left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight
+}
+
 const drafts = new Drafts()
 const talk: Services['talk'] = {
   get talks() {
@@ -2689,6 +2764,7 @@ const services: Services = {
   },
   onCommands: openCommandsFromTool,
   onNewWork: newWorkFromTool,
+  onTerminal: () => void toggleTerminal(),
   isBusy: () => isBusy(),
   async onShow(ref, by) {
     if (isBusy()) return false
@@ -2697,6 +2773,7 @@ const services: Services = {
     await openThing(ref, true)
     return true
   },
+  onChange: (by) => (isBusy() ? Promise.resolve(false) : showBeside(by, showsChange())),
   // After they agreed to the action, this is about what they just did.
   onAllow: allowCommand,
   describe(kind) {
@@ -2738,6 +2815,7 @@ const services: Services = {
     const forms = ['flab/work.attach', 'flab/work.link', 'flab/work.notes', 'flab/conversation.start']
     if (forms.includes(action))
       return formForTool(tool, action, target, values)
+    if (action === 'flab/conversation.comment') return commentFor(tool, target, values)
     if (action === 'flab/conversation.draft') return draftFor(tool, target, values)
     if (action === 'flab/factory.save') return saveFactory(tool, target, values)
     if (action === 'flab/note.edit') return noteForTool(tool, target, values)
@@ -2836,7 +2914,25 @@ function giveBack() {
   })
 }
 
+/** Shows or hides the one of the conversation in front. False if there is none. */
+function toggleTerminal() {
+  if (document.querySelector('dialog[open]')) return false
+  const buttons = [...document.querySelectorAll<HTMLElement>('[data-terminal]')].filter((button) =>
+    button.checkVisibility(),
+  )
+  // Of several conversations, the one in which the person is.
+  const at = document.activeElement?.closest('section[id^="slot-"]')
+  const button = buttons.find((one) => at?.contains(one)) ?? buttons[0]
+  button?.click()
+  return button !== undefined
+}
+
 function onkeydown(event: KeyboardEvent) {
+  if (opensTerminal(event)) {
+    // Who holds the keys pressed them once.
+    if (event.repeat || toggleTerminal()) event.preventDefault()
+    return
+  }
   if (!opensCommands(event) && !opensNewWork(event)) return
   event.preventDefault()
   // What somebody writes there must not go away. A form that has closed says so a moment later,

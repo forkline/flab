@@ -46,6 +46,16 @@ pub const NESTED: [&str; 13] = [
     "CLAUDE_PID",
 ];
 
+/// The variables that it is started with, for the adapter alone.
+pub const SET_FOR_IT: [(&str, &str); 3] = [
+    // So that the same command of its shell always means the same folder, which "Allow in this
+    // conversation" counts on.
+    ("CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR", "1"),
+    // So that it says when nothing of it works any more, also no agent in the background.
+    ("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "1"),
+    ("CLAUDE_CODE_BG_TASKS_REPORT_RUNNING", "1"),
+];
+
 pub struct Claude {
     child: Child,
     pub lines: Lines<BufReader<ChildStdout>>,
@@ -58,12 +68,7 @@ fn command(program: &OsStr, folder: &Path) -> Command {
     command
         .current_dir(folder)
         .env("PWD", folder)
-        // So that the same command of its shell always means the same folder, which "Allow in
-        // this conversation" counts on.
-        .env("CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR", "1")
-        // So that it says when nothing of it works any more, also no agent in the background.
-        .env("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS", "1")
-        .env("CLAUDE_CODE_BG_TASKS_REPORT_RUNNING", "1")
+        .envs(SET_FOR_IT)
         .kill_on_drop(true);
     for name in NESTED {
         command.env_remove(name);
