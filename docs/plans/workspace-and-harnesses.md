@@ -236,7 +236,9 @@ Proposed, and looked at again at each milestone.
 
 **Changed on 31 December 2026:** the week in Flab, which stood between 2 and 3, is dropped. Work goes from one milestone to the next without a pause.
 
-**Within milestone 1,** decided on the same day:
+**Changed on 2 January 2027:** [the comparison with T3 Code](#the-last-step-side-by-side-until-it-feels-the-same) begins before the last parts of milestone 4.
+
+**Within milestone 1,** decided on 31 December 2026:
 
 - **W:** W1, W18, W20, W2 with W19, W3, W21, W4
 - **H:** H2, H15, H16, H4
@@ -264,7 +266,7 @@ The parts of the next milestone don't wait for this. What it finds is repaired b
 
 ### The last step: side by side, until it feels the same
 
-**When the parts of all milestones are merged,** the whole of Work is compared once more, and repaired in rounds. The walks at the milestones look at their own tasks. This step looks at a day.
+**It begins when milestones 1 to 3 and H12 and W14 are merged,** up to W7 and W25, which are built beside it, as H11 is. H14, W16 and W26 come after it, because they change least in how a day in Work feels. The whole of Work is compared, and repaired in rounds. The first round takes the place of the walks at the milestones that are still missing: it does their tasks, and then a whole day.
 
 1. **Compare.** Somebody who built none of it works in both programs with the same repository, the same tasks and both real engines: all tasks of [the tables](#the-tasks-and-their-targets), in the order of a day, with at least ten conversations, a long one and a large change. They take a picture of each state in both, at 1440 and 1024 pixels.
 2. **Write down each difference** in where things are, in the order of steps, in presses, in what is seen without a press, in words and notices on the screen, in keys, and in how fast it feels. Each one is "repair", or "on purpose" with its reason.
