@@ -487,11 +487,6 @@ let links: ReturnType<typeof fileLinks> | undefined
 /** When the change was read last, which is once for each turn and once at its end. */
 let changedIn: string | undefined
 
-/** The names of files in the answers, which lead to their change. */
-let links: ReturnType<typeof fileLinks> | undefined
-/** When the change was read last, which is once for each turn and once at its end. */
-let changedIn: string | undefined
-
 /** The conversation that the person began just now, before the input points at it. */
 let begunHere: string | undefined
 // They follow it, also if its turn ended before a slow page read it.
