@@ -26,15 +26,15 @@ use super::turns;
 use super::wide::Wide;
 use crate::access::{self, Access, Server};
 use crate::engine::{
-    self, Asked, Connected, Deletion, End, Engine, Keep, NoSession, Session, TurnEnd, Wanted,
-    internal,
+    self, Asked, Connected, Deletion, End, Engine, Keep, NoSession, Session, Steered, TurnEnd,
+    Wanted, internal,
 };
 use crate::git::checkout::{self, Copied};
 use crate::git::trees::{Pace, Taken};
 use crate::harness::{ENGINE_ENDED, by_command};
 use crate::models::{self, Spot};
 use crate::record::{
-    self, Event, Mode, Moment, Recorder, Settled, Stopped, TREE_FORMAT, TreeMoment,
+    self, Event, Joined, Mode, Moment, Recorder, Settled, Stopped, TREE_FORMAT, TreeMoment,
 };
 use crate::rest::Live;
 use crate::run::{Branch, Content, Leave, leave_branch, short_name};
@@ -48,6 +48,8 @@ const ASK: Duration = Duration::from_millis(200);
 const PATIENCE: Duration = Duration::from_secs(5);
 /// How long the engine may take to end a turn after "Stop".
 const STOP: Duration = Duration::from_secs(5);
+/// How long the engine may take to say whether it takes a message into the turn.
+const ADD: Duration = Duration::from_secs(15);
 /// For how long reading what was said may fail, again and again, before the runner gives up.
 const UNREADABLE: Duration = Duration::from_secs(10);
 /// How long the engine may take to delete its sessions, with its start.
@@ -970,6 +972,8 @@ impl<'a> Runner<'a> {
     ) -> acp::Result<Why> {
         let mut open: Vec<Request> = Vec::new();
         let mut turn: Pending<'_, acp::Result<TurnEnd>> = None;
+        // A message on its way into that turn.
+        let mut adding: Pending<'_, (Adding, Steered)> = None;
         // After a turn, while something may still work.
         let mut rest: Pending<'_, Settled> = None;
         // When the engine has to have ended the turn that somebody stopped.
@@ -990,6 +994,15 @@ impl<'a> Runner<'a> {
         let (mut ended, mut was_busy) = (false, self.talk.is_busy());
         loop {
             self.read().map_err(internal)?;
+            for (message, turn) in self.talk.left_in_the_engine() {
+                self.record(Event::MessageAdded {
+                    message,
+                    turn,
+                    became: Joined::Kept,
+                    why: None,
+                })
+                .map_err(internal)?;
+            }
             // Only when nothing works, so there is nothing to end but the engine.
             if let Some(closing) = self.talk.closing() {
                 if closing == Closing::Delete {
@@ -1031,6 +1044,17 @@ impl<'a> Runner<'a> {
                     self.finish_stops().map_err(internal)?;
                 }
             }
+            if turn.is_some()
+                && adding.is_none()
+                && stopping.is_none()
+                && let Some((about, Prompt { text, typed }, pictures)) = self.add_next(session)?
+            {
+                adding = Some(Box::pin(async move {
+                    let steer = session.steer(&about.message, &text, typed, &pictures);
+                    let came = timeout(ADD, steer).await.unwrap_or(Steered::Unsure);
+                    (about, came)
+                }));
+            }
             let is_free = turn.is_none() && rest.is_none() && open.is_empty();
             if is_free && self.talk.next_branch().is_some() {
                 self.make_branch().await.map_err(internal)?;
@@ -1055,7 +1079,8 @@ impl<'a> Runner<'a> {
             if self.talk.next_message().is_none() {
                 ready = None;
             }
-            let can_send = turn.is_none() && !self.talk.goes_on();
+            // One that the turn didn't take goes before those that were written after it.
+            let can_send = turn.is_none() && adding.is_none() && !self.talk.goes_on();
             let due = can_send && self.talk.next_message().is_some() && ask_at <= Instant::now();
             let next = self.talk.turn() + 1;
             if due && ready != Some(next) {
@@ -1111,6 +1136,15 @@ impl<'a> Runner<'a> {
                     while let Ok(request) = asked.try_recv() {
                         self.take(request, &mut open)?;
                     }
+                    // The same counts for an answer that is there already.
+                    let came = tokio::select! {
+                        biased;
+                        came = done(&mut adding) => Some(came),
+                        () = std::future::ready(()) => None,
+                    };
+                    if let Some((about, came)) = came {
+                        self.end_adding(about, came)?;
+                    }
                     seen = live.sign();
                     used = Instant::now();
                     ended = true;
@@ -1133,6 +1167,7 @@ impl<'a> Runner<'a> {
                         });
                     }
                 }
+                (about, came) = done(&mut adding) => self.end_adding(about, came)?,
                 // Nobody is done who waits for an answer.
                 by = done(&mut rest), if open.is_empty() => {
                     seen = live.sign();
@@ -1158,6 +1193,7 @@ impl<'a> Runner<'a> {
             let used = live.heard().map_or(used, |heard| heard.max(used));
             if let Some(idle) = self.context.idle
                 && turn.is_none()
+                && adding.is_none()
                 && rest.is_none()
                 && keeping.is_none()
                 && open.is_empty()
@@ -1334,6 +1370,7 @@ impl<'a> Runner<'a> {
             text,
             along,
             pictures,
+            ..
         }) = next.map(|said| said.what.clone())
         else {
             return Ok(Next::Nothing);
@@ -1354,6 +1391,81 @@ impl<'a> Runner<'a> {
         self.record(Event::MessageSending { message, turn })
             .map_err(internal)?;
         Ok(Next::Sent(prompt, pictures))
+    }
+
+    /// Writes down that a message goes into the turn that works, if there is one to add, and returns
+    /// what the engine gets.
+    fn add_next(
+        &mut self,
+        session: &Session<'_>,
+    ) -> acp::Result<Option<(Adding, Prompt, Vec<WithBytes>)>> {
+        if self.talk.next_to_add().is_none() {
+            return Ok(None);
+        }
+        let _pen = Pen::take(&self.dir).map_err(internal)?;
+        // Nobody can take it back from here on.
+        self.read().map_err(internal)?;
+        let next = self.talk.next_to_add();
+        let Some((message, what)) = next.map(|said| (said.id.clone(), said.what.clone())) else {
+            return Ok(None);
+        };
+        let What::Message {
+            text,
+            along,
+            pictures,
+            ..
+        } = what
+        else {
+            return Ok(None);
+        };
+        let turn = self.talk.turn();
+        let pictures = match self.load_pictures(session, &pictures) {
+            Ok(pictures) => pictures,
+            Err(why) => {
+                self.record(Event::MessageAdded {
+                    message,
+                    turn,
+                    became: Joined::Waits,
+                    why: Some(why),
+                })
+                .map_err(internal)?;
+                return Ok(None);
+            }
+        };
+        let mark = said::mark().map_err(internal)?;
+        let prompt = prompt(&message, &text, &along, &mark);
+        let about = Adding { message, turn };
+        self.record(Event::MessageAdding {
+            message: about.message.clone(),
+            turn,
+        })
+        .map_err(internal)?;
+        Ok(Some((about, prompt, pictures)))
+    }
+
+    /// Writes down whether the turn took a message.
+    fn end_adding(&mut self, about: Adding, came: Steered) -> acp::Result<()> {
+        // So that nobody takes it back between the look and the line.
+        let _pen = Pen::take(&self.dir).map_err(internal)?;
+        self.read().map_err(internal)?;
+        let Adding { message, turn } = about;
+        let (became, why) = match came {
+            Steered::Taken => (Joined::Added, None),
+            Steered::Unsure => (Joined::Unsure, None),
+            // It was on its way when somebody pressed "Stop".
+            Steered::NotTaken if self.talk.is_taken_back(&message) => (Joined::TakenBack, None),
+            Steered::NotTaken => {
+                let why = "the engine didn't take it into this turn";
+                (Joined::Waits, Some(why.to_owned()))
+            }
+        };
+        self.record(Event::MessageAdded {
+            message,
+            turn,
+            became,
+            why,
+        })
+        .map_err(internal)
     }
 
     /// The bytes of the pictures of a message, or why it can't be sent with them.
@@ -1438,6 +1550,13 @@ fn say_of_the_picture(words: &mut String) {
     );
 }
 
+/// A message on its way into a turn.
+struct Adding {
+    message: String,
+    /// The number of the turn.
+    turn: u32,
+}
+
 /// What came of the look for something to send.
 enum Next {
     /// This text has to go out now, with these pictures.
@@ -1516,6 +1635,7 @@ mod tests {
             text: "Just in time".into(),
             along: Vec::new(),
             pictures: Vec::new(),
+            add: false,
         };
         say(&dir, &Asker::command(), None, vec![message]).unwrap();
         // So nobody else starts a runner.

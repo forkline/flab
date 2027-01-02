@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use flab_fake_model::{FakeModel, Reply};
 use flab_runner::asker::Asker;
-use flab_runner::talk::{self, Conversation, Engine, Place, Report, State, What};
+use flab_runner::talk::{self, Conversation, Engine, Entries, Place, Report, State, Step, What};
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -500,7 +500,52 @@ impl<'a> Chat<'a> {
             text,
             along,
             pictures: Vec::new(),
+            add: false,
         })
+    }
+
+    /// A message for the turn that is going on.
+    pub fn add(&self, text: &str) -> Result<(), String> {
+        self.say(What::Message {
+            text: text.to_owned(),
+            along: Vec::new(),
+            pictures: Vec::new(),
+            add: true,
+        })
+    }
+
+    /// The reasons of the messages that couldn't be added.
+    pub fn why_they_wait(&self) -> Result<Vec<String>, String> {
+        let look = talk::Watch::default().look(&self.run_dir());
+        let look = look.map_err(|error| error.to_string())?;
+        Ok(look.why_they_wait.into_values().collect())
+    }
+
+    /// What a person reads of the latest message that was added to a turn.
+    pub fn became(&self) -> Result<String, String> {
+        let dir = fs::canonicalize(self.run_dir()).map_err(|error| error.to_string())?;
+        let read = Entries::new(&dir).and_then(|mut entries| entries.read(&dir, u64::MAX / 2));
+        let steps = read.map_err(|error| error.to_string())?.steps.into_iter();
+        let mut added = steps.filter_map(|step| match step {
+            Step::New { entry, .. } => entry.get("added").cloned(),
+            Step::Change { fields, .. } => fields.get("added").cloned(),
+            Step::Add { .. } => None,
+        });
+        let latest = added.next_back().unwrap_or_default();
+        Ok(latest.as_str().unwrap_or_default().to_owned())
+    }
+
+    /// Ends the turn that is going on, and waits until nothing works any more.
+    pub fn stop(&self, runner: &mut Running) -> Result<(), String> {
+        let turn = self.look()?.turn;
+        self.say(What::Stop { turn })?;
+        let ended = self.turns.get() + 1;
+        self.wait(runner, "the turn to stop", || {
+            let all = self.events("turn.ended").len();
+            Ok(all >= ended && self.look()?.state == State::Ready)
+        })?;
+        self.turns.set(ended);
+        Ok(())
     }
 
     /// A message with this picture, from a file of this name.
@@ -511,6 +556,7 @@ impl<'a> Chat<'a> {
             text: text.to_owned(),
             along: Vec::new(),
             pictures: vec![picture.about.clone()],
+            add: false,
         };
         let by = Asker::page(None);
         let said = talk::say_with_pictures(&self.run_dir(), &by, None, vec![what], &[picture]);

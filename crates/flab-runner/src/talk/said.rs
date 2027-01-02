@@ -183,6 +183,10 @@ pub enum What {
         /// Their bytes are in the conversation's folder.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pictures: Vec<Picture>,
+        /// If a turn works, it goes into that one. Without this, or if the engine can't do that, it
+        /// waits for the end of the turn.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        add: bool,
     },
     /// A message that waits isn't sent.
     TakeBack {

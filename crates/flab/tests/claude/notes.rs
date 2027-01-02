@@ -152,6 +152,7 @@ fn words_in_the_notes_are_no_command_and_name_no_file() {
         text,
         along,
         pictures: Vec::new(),
+        add: false,
     });
     chat.work();
     let got = chat.got().into_iter().map(|one| one["in"].clone());

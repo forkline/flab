@@ -177,7 +177,8 @@ pub struct Details {
     /// What the person read about its mode before the first message, if they chose none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shown_mode: Option<ShownMode>,
-    /// The messages that weren't sent yet. They aren't entries before they are.
+    /// The messages that weren't sent yet, and one that is just on its way into the turn. They
+    /// aren't entries before they are in it.
     pub waiting: Vec<Waiting<Named>>,
     pub open: Vec<Open>,
     pub allowed: Vec<Allowed>,
@@ -262,6 +263,12 @@ pub struct Waiting<C = Card> {
     pub along: Vec<C>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pictures: Vec<Picture>,
+    /// It is to go into the turn that works, and not to wait for its end.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub add: bool,
+    /// Why it waits although it is to be added, in words to show. Without this, it goes in soon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 /// Which conversations to list. Without a filter, the newest of all.
@@ -461,6 +468,9 @@ pub struct NewMessage {
     pub pictures: Vec<String>,
     /// As in [`NewConversation`].
     pub key: Option<String>,
+    /// If a turn works, add the message to it. Without this, or if the engine can't do that, it waits
+    /// for the end of the turn. Then [`Waiting::why`] says why.
+    pub add: bool,
 }
 
 /// An answer to an open request for permission or to a form.
@@ -1306,7 +1316,7 @@ impl Core {
         })
     }
 
-    /// Another message. If something works, it waits for the end of the turn.
+    /// Another message. If a turn works, it is added to it or waits for its end, as the person says.
     pub async fn write_message(
         &self,
         id: &str,
@@ -1318,7 +1328,12 @@ impl Core {
         along::check_message(&new.text, &new.along)?;
         let dir = self.conversation_folder(id)?;
         let pictures = self.pictures_for(&new.pictures, Some(&dir))?;
-        let wanted = vec![message(new.text, new.along, about_pictures(&pictures))];
+        let wanted = vec![What::Message {
+            text: new.text,
+            along: new.along,
+            pictures: about_pictures(&pictures),
+            add: new.add,
+        }];
         let key = new.key.as_deref();
         let said = self.say_with(id, key, &wanted, pictures, by).await?;
         if said.into_iter().map(|said| said.what).ne(wanted) {
@@ -1357,22 +1372,34 @@ impl Core {
         let mut tries = 0;
         let taken_back = loop {
             tries += 1;
-            let waiting = if stop.send {
-                Vec::new()
+            let (waiting, adding) = if stop.send {
+                Default::default()
             } else {
-                self.waiting(id)?
+                let look = talk::Watch::default().look(&self.conversation_folder(id)?)?;
+                (look.waiting, look.adding)
             };
             let mut all = vec![What::Stop { turn: stop.turn }];
-            let take_back = |one: &Waiting| What::TakeBack {
+            // One that is on its way never goes out later, if the turn doesn't take it.
+            let back = waiting.iter().chain(&adding);
+            all.extend(back.map(|one| What::TakeBack {
                 message: one.id.clone(),
-            };
-            all.extend(waiting.iter().map(take_back));
+            }));
             match self.say(id, None, &all, by).await {
                 Ok(_) => break waiting,
                 // One of them went out since then, or somebody took it back.
-                Err(Error::Conflict(_)) if tries < 3 && !waiting.is_empty() => {}
+                Err(Error::Conflict(_)) if tries < 3 && all.len() > 1 => {}
                 Err(error) => return Err(error),
             }
+        };
+        // One can have gone into the turn in the moment before. Its entry says what became of it.
+        let taken_back = if taken_back.is_empty() {
+            Vec::new()
+        } else {
+            let sent = talk::Watch::default()
+                .look(&self.conversation_folder(id)?)?
+                .sent;
+            let back = taken_back.into_iter().filter(|one| !sent.contains(&one.id));
+            back.filter_map(waiting_of).collect()
         };
         Ok(Stopping {
             conversation: self.after(id).await?,
@@ -1585,6 +1612,7 @@ fn waiting_of(said: Said) -> Option<Waiting> {
             text,
             along,
             pictures,
+            add,
         } => Some(Waiting {
             id: said.id,
             at: said.at,
@@ -1592,6 +1620,8 @@ fn waiting_of(said: Said) -> Option<Waiting> {
             text,
             along,
             pictures,
+            add,
+            why: None,
         }),
         _ => None,
     }
@@ -1606,6 +1636,7 @@ fn message(text: String, along: Vec<Card>, pictures: Vec<Picture>) -> What {
         text,
         along,
         pictures,
+        add: false,
     }
 }
 
@@ -1725,14 +1756,21 @@ pub(crate) fn read(
     let Look {
         about,
         key,
-        waiting,
+        mut waiting,
+        mut why_they_wait,
+        adding,
+        sent: _,
         report,
         beginning,
     } = look;
+    waiting.extend(adding);
+    waiting.sort_by_key(|said| said.at);
     let waiting = waiting
         .into_iter()
         .filter_map(waiting_of)
         .map(|one| Waiting {
+            why: why_they_wait.remove(&one.id),
+            add: one.add,
             id: one.id,
             at: one.at,
             by: one.by,

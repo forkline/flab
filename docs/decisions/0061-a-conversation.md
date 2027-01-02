@@ -1,6 +1,6 @@
 # 0061. A conversation is a thing of its own, and a runner holds its engine
 
-**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [Pictures in a message](#pictures-in-a-message) was decided on 31 December 2026. It is built, and [how they get into the field](0057-the-field-is-flabs.md#pictures) is in 0057. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026, and [its address](#its-address) on 1 January 2027.
+**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [Pictures in a message](#pictures-in-a-message) was decided on 31 December 2026. It is built, and [how they get into the field](0057-the-field-is-flabs.md#pictures) is in 0057. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026, and [its address](#its-address) on 1 January 2027. [A message for the turn that works](#a-message-for-the-turn-that-works) was decided on 2 January 2027, and is built up to the API.
 
 ## Context
 
@@ -34,7 +34,7 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 
 **Sent once, or nobody knows.** The runner records that it is about to send a message, then sends it. If it dies in between, the conversation says "it may have arrived". Flab never sends it again by itself.
 
-**A message during a turn waits** for the end of that turn. It is shown as waiting, and you can take it back. It doesn't wait for agents in the background, or you couldn't talk to the main one while they work. It does wait while the main agent goes on by itself, because OpenCode would leave out the rest of its words ([experiment 28](../experiments/0028-writing-while-agents-work.md)). This doesn't save all of them: OpenCode can say that nothing works before it has written the last words, and a message can then cut them off ([experiment 141](../experiments/0141-words-of-opencode-that-a-message-cuts-off.md)). If you press "Stop", the messages that wait are sent afterwards, unless you take them back. A message also waits while the private copy is made and the engine starts. No turn runs then, so the page has no "Stop and send", also in a conversation that had turns before, and "Stop" stays usable however long the engine takes. A "Stop" that leaves a message waiting doesn't keep the engine from starting.
+**A message during a turn waits** for the end of that turn, or [goes into it](#a-message-for-the-turn-that-works), as the person chooses. One that waits is shown as waiting, and you can take it back. It doesn't wait for agents in the background, or you couldn't talk to the main one while they work. It does wait while the main agent goes on by itself, because OpenCode would leave out the rest of its words ([experiment 28](../experiments/0028-writing-while-agents-work.md)). This doesn't save all of them: OpenCode can say that nothing works before it has written the last words, and a message can then cut them off ([experiment 141](../experiments/0141-words-of-opencode-that-a-message-cuts-off.md)). If you press "Stop", the messages that wait are sent afterwards, unless you take them back. A message also waits while the private copy is made and the engine starts. No turn runs then, so the page has no "Stop and send", also in a conversation that had turns before, and "Stop" stays usable however long the engine takes. A "Stop" that leaves a message waiting doesn't keep the engine from starting.
 
 **A message that can't be sent stays,** for example if the engine doesn't start. The conversation says why (`messages.held`). Flab tries again when you write something, choose another model, or start a runner again. A request that is only sent again, as after an answer that got lost, is none of these. After a turn that was interrupted, what waited isn't sent by itself either, because you wrote it for the end of that turn. A runner that can't read back what it wrote, because the conversation's folder was removed or moved, ends: it wouldn't see that it holds a message, and would try it without an end.
 
@@ -75,6 +75,39 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 **An engine that nobody uses ends after 10 minutes.** It costs about half a gigabyte and comes back in under a second ([experiment 25](../experiments/0025-what-a-conversation-needs.md)). The time counts only in `ready`, and from the last thing that the engine wrote. So it never counts while an agent works or asks. An engine that can't load a session stays. It can be changed or switched off in `settings.json`. The screen doesn't mention it, because nothing is lost.
 
 **Continuing** needs only a new message, a minute or a year later. The runner starts the engine and loads the session. What the engine repeats is dropped, because Flab has it.
+
+### A message for the turn that works
+
+Decided on 2 January 2027. Until then every message waited, and "Stop and send" was the only way to be heard sooner. Now you can add a message to the turn: the agent reads it between two steps and goes on. **Enter adds, and waiting is the second choice,** as in [T3 Code](../research/t3-code.md#the-field).
+
+**Whether an engine can is in [its description](0007-acp-for-engines.md#a-harness-describes-itself),** as `add_to_turn`, and as `take_back_added` whether "Stop" takes a message back that the model didn't get. ACP has no method for it. OpenCode has one of its own, `_session/steering`, and the adapter for Claude Code offers `_flab/steer`, which takes and answers the same.
+
+**If it can't be added, it waits,** and the conversation says why: the engine can't, or there is another reason:
+
+- It begins with a `/`. A command begins a turn of its own.
+- You chose another mode or model since the turn began. That counts from the next turn on, and you wrote the message for it.
+- One that you wrote before, also to be added, waits. They go in the order in which you wrote them.
+- The engine didn't take it. Flab asks a second time only if the first was before the engine had said anything in this turn, because OpenCode says in that moment that nothing works.
+
+A message that is to be added goes past those that are to wait.
+
+**The record says what became of it.** `message.adding` is written before it goes out, and `message.added` with one of these words, which the page gets as `added` in the entry of the message:
+
+| Word | Meaning | OpenCode | Claude Code |
+| --- | --- | --- | --- |
+| `added` | The engine has it. Whether the model read it isn't known. | The last word, if nobody presses "Stop" | Until one of the next three |
+| `read` | The model got it in this turn | Never said | Yes |
+| `next` | It came while the model wrote its answer, so it gets an answer of its own, right after that one | Never said | Yes |
+| `taken_back` | "Stop" took it back, and the model never gets it | Only if it was still on its way | Yes |
+| `kept` | After "Stop" the engine still has it. If the model hadn't got it, it does with your next message. | Yes | If it doesn't take it back |
+| `unsure` | It may have arrived. The engine or the runner ended in that moment. | Yes | Yes |
+
+One that the engine didn't take (`waits`) is no entry. It is among those that wait.
+
+- **It belongs to the turn that it was added to,** also as `next`: Flab keeps one turn open for both answers, and [the tree of that turn](#the-change-of-each-turn) has what came of both.
+- **Once, or nobody knows,** as for every message. If the turn ends before the engine has answered, nothing else goes out until it has, for 15 seconds at most. Only one that it said it didn't take is sent as a turn of its own.
+- **"Stop" ends what you added too.** What waits comes back into the field, and so does one on its way that the engine didn't take. What the engine has can't come back into the field, so its entry says what became of it. After "Stop", a message begins the next turn.
+- **It answers nothing.** A question that is open stays open.
 
 ### Another engine in the middle
 

@@ -267,6 +267,20 @@ pub enum Event {
     /// out, which begins a turn. It is never sent a second time.
     #[serde(rename = "message.sending")]
     MessageSending { message: String, turn: u32 },
+    /// This one is about to go into the turn that works, and begins none. It is never sent a second
+    /// time, unless [`Event::MessageAdded`] says that the turn didn't take it.
+    #[serde(rename = "message.adding")]
+    MessageAdding { message: String, turn: u32 },
+    /// What is now known of it. There can be more than one of these for a message.
+    #[serde(rename = "message.added")]
+    MessageAdded {
+        message: String,
+        turn: u32,
+        became: Joined,
+        /// Only if it waits.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
+    },
     /// The messages that wait can't go out. None of them was sent. The runner tries again when
     /// something new is said, and a new runner tries again too.
     #[serde(rename = "messages.held")]
@@ -380,6 +394,8 @@ impl Event {
                 | Self::BranchCreating(_)
                 // What was sent, and what came of it.
                 | Self::MessageSending { .. }
+                | Self::MessageAdding { .. }
+                | Self::MessageAdded { .. }
                 | Self::TurnEnded { turn: Some(_), .. }
                 | Self::TurnInterrupted { .. }
                 | Self::Stopped { .. }
@@ -387,6 +403,58 @@ impl Event {
                 | Self::PermissionAnswering { request: Some(_), .. }
                 | Self::FormAnswering { .. }
         )
+    }
+}
+
+/// What became of a message that was to be added to the turn that works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Joined {
+    /// The engine has it. Most engines never say when the model gets it.
+    Added,
+    /// The model got it in the middle of its work.
+    Read,
+    /// The model was about to end, so it answers this one afterwards, in the same turn of Flab.
+    Next,
+    /// "Stop" came first, and the model never gets it.
+    TakenBack,
+    /// "Stop" came, and the engine keeps it. If the model didn't get it until then, it does with the
+    /// next message.
+    Kept,
+    /// The turn didn't take it, so it waits for the end of the turn as any other.
+    Waits,
+    /// Nobody knows whether it arrived.
+    Unsure,
+}
+
+impl Joined {
+    /// Whether the engine has it, or may have it. Then Flab doesn't send it again.
+    pub fn is_out(self) -> bool {
+        !matches!(self, Self::Waits | Self::TakenBack)
+    }
+
+    /// What holds if this is heard after `before`. The engine can say what the model got before the
+    /// runner wrote down that the engine has it.
+    pub(crate) fn after(self, before: Option<Self>) -> Self {
+        match (before, self) {
+            (
+                Some(known @ (Self::Read | Self::Next | Self::TakenBack)),
+                Self::Added | Self::Unsure,
+            ) => known,
+            _ => self,
+        }
+    }
+
+    /// What an engine says about a message that it got, in an update of its session.
+    pub(crate) fn said_in(update: &Value) -> Option<(&str, Self)> {
+        let steered = &update["_meta"]["flab/steered"];
+        let became = match steered["state"].as_str()? {
+            "read" => Self::Read,
+            "next" => Self::Next,
+            "taken_back" => Self::TakenBack,
+            _ => return None,
+        };
+        Some((steered["message"].as_str()?, became))
     }
 }
 
