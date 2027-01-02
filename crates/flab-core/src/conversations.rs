@@ -229,14 +229,14 @@ pub struct Details {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elsewhere: Vec<flab_runner::talk::Elsewhere>,
     /// Each time that the person went back or undid that, in order.
-    #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub backs: Vec<talk::Went>,
     /// The conversation that this one went on from.
-    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aside_of: Option<talk::AsideOf>,
     /// What going back and going on aside didn't do, if one of them happened.
-    #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
-    pub limits: Vec<&'static str>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub limits: Vec<String>,
     /// Since when the private copy is gone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub copy_removed: Option<CopyRemoved>,
@@ -2221,7 +2221,7 @@ pub(crate) fn read(
         tasks: report.tasks,
         backs: report.backs,
         aside_of: report.aside_of,
-        limits: report.limits,
+        limits: report.limits.into_iter().map(str::to_owned).collect(),
         elsewhere: flab_runner::talk::elsewhere(dir),
         copy_removed: removal::copy_removed_so_far(dir),
         kept_diff: removal::kept_diff(dir, id),

@@ -128,7 +128,8 @@ fn a_person_goes_on_aside_and_back_with_opencode() {
     assert_eq!(seen["aside_of"]["conversation"], made, "{seen:#}");
     assert_eq!(seen["aside_of"]["before"], "m2");
     assert_eq!(seen["aside_of"]["ready"], true, "{seen:#}");
-    assert_eq!(seen["title"], "Make one");
+    let source = server.get(&format!("/api/conversations/{made}"));
+    assert_eq!(seen["title"], source["title"], "{seen:#}");
     assert!(!seen["limits"].as_array().unwrap().is_empty(), "{seen:#}");
     let copy = bench.talk_dir(&other).join("worktree");
     assert!(copy.join("one.txt").is_file());

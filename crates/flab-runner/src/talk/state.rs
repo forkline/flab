@@ -388,7 +388,7 @@ pub(super) struct Before {
 
 /// A time that somebody went back, or undid that, as a page shows it. See
 /// `docs/decisions/0061-a-conversation.md#going-back-and-going-on-aside`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Went {
     /// The line that asked for it.
     pub id: String,
@@ -403,21 +403,21 @@ pub struct Went {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
     /// The files that stayed as they were, and why.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<Left>,
     /// The files that had changed while no turn ran, and changed back too. Undo brings those
     /// changes back.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub also: Vec<String>,
     /// Somebody undid it.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub undone: bool,
     /// It can be undone now.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub can_undo: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WentState {
     Going,
@@ -426,7 +426,7 @@ pub enum WentState {
 }
 
 /// The conversation that this one went on from.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AsideOf {
     pub conversation: String,
     /// The message before which it left off. Missing if it went on from where that one was.
@@ -440,7 +440,7 @@ pub struct AsideOf {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
     /// The files that it doesn't have as they were there, and why.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<Left>,
 }
 
