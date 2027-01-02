@@ -32,6 +32,7 @@ export class Wish {
   engine = $state('')
   /** The model of that engine, which nobody has to choose. */
   #model = $state.raw({ engine: '', name: '' })
+  #effort = $state.raw({ engine: '', name: '' })
   #mode = $state.raw({ engine: '', name: '' })
   about = $state.raw<Record<string, EngineAbout>>({})
   readonly #checks: Checks
@@ -125,6 +126,18 @@ export class Wish {
 
   set model(name: string) {
     this.#model = { engine: this.engine, name }
+  }
+
+  /**
+   * How much effort the model takes, empty for what it takes by itself. Whoever sets another model says
+   * whether it goes with that one.
+   */
+  get effort() {
+    return this.#effort.engine === this.engine ? this.#effort.name : ''
+  }
+
+  set effort(name: string) {
+    this.#effort = { engine: this.engine, name }
   }
 
   /** What is known now is about your Flab repository. */
@@ -243,8 +256,8 @@ export class Wish {
     const place = this.place(product)
     const repository = place && 'repository' in place ? place.repository : undefined
     const seen = place && 'seen' in place ? place.seen : undefined
-    const { engine, model, mode } = this
-    return JSON.stringify([product, place?.type, repository, seen, engine, model, mode])
+    const { engine, model, effort, mode } = this
+    return JSON.stringify([product, place?.type, repository, seen, engine, model, effort, mode])
   }
 
   /** Changes when other files would be there, such as after a commit. */

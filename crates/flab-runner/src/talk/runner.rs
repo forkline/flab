@@ -783,8 +783,14 @@ impl<'a> Runner<'a> {
         // or already for the mode. Until then the record keeps the one before, so that it names each
         // change once.
         if !needed_model {
-            let model = session.model();
-            self.record(Event::ModelSet { model }).map_err(internal)?;
+            // So is the effort.
+            let needs_effort = self.needs_effort(&session);
+            let before = self.talk.effort().map(str::to_owned);
+            self.record(Event::ModelSet {
+                model: session.model(),
+                effort: before.filter(|_| needs_effort).or_else(|| session.effort()),
+            })
+            .map_err(internal)?;
         }
         self.converse(&session, live, asked).await
     }
@@ -890,19 +896,54 @@ impl<'a> Runner<'a> {
                 "the engine doesn't take the model “{wanted}” ({reason})"
             )));
         }
-        let model = session.model();
-        self.record(Event::ModelSet { model }).map_err(internal)?;
+        self.record_model(session)?;
         Ok(None)
     }
 
-    /// Tells the engine the mode and the model that a person chose since the last message. `false`
-    /// if it doesn't take them, and then nothing is sent.
+    fn record_model(&mut self, session: &Session<'_>) -> acp::Result<()> {
+        self.record(Event::ModelSet {
+            model: session.model(),
+            effort: session.effort(),
+        })
+        .map_err(internal)
+    }
+
+    /// Whether the engine uses another level of effort than the one that a person chose. A model
+    /// without levels needs none.
+    fn needs_effort(&self, session: &Session<'_>) -> bool {
+        let (wanted, now) = (self.talk.wanted_effort(), session.effort());
+        wanted.is_some() && now.is_some() && now.as_deref() != wanted
+    }
+
+    /// Tells the engine the level of effort that a person chose, and returns why it doesn't take it.
+    async fn enter_effort(&mut self, session: &Session<'_>) -> acp::Result<Option<String>> {
+        let Some(wanted) = self.talk.wanted_effort().map(str::to_owned) else {
+            return Ok(None);
+        };
+        let set = session.set_effort(&wanted).await;
+        if session.is_closed() {
+            return Err(closed());
+        }
+        if let Err(error) = set {
+            let reason = engine::report(&self.recorder, &error);
+            let wanted = models::in_quotes(&wanted, 100);
+            // The page knows these words, and says what to do.
+            return Ok(Some(format!(
+                "the engine doesn't take the effort “{wanted}” ({reason})"
+            )));
+        }
+        self.record_model(session)?;
+        Ok(None)
+    }
+
+    /// Tells the engine the mode, the model and the effort that a person chose since the last message.
+    /// `false` if it doesn't take them, and then nothing is sent.
     async fn take_choices(&mut self, session: &Session<'_>) -> acp::Result<bool> {
         let chosen = self.talk.wanted_mode();
         let chosen = chosen.map(|(from, mode)| (from.to_owned(), mode.to_owned()));
         let mode = chosen.as_ref().map(|(_, mode)| mode.as_str());
         let needs_model = self.needs_model(session);
-        if mode.is_none() && !needs_model {
+        if mode.is_none() && !needs_model && !self.needs_effort(session) {
             return Ok(true);
         }
         let lines = self.talk.lines();
@@ -924,6 +965,11 @@ impl<'a> Runner<'a> {
         {
             self.offers_now(session, mode)?;
         }
+        // The levels are those of the model, so it comes last.
+        let why = match why {
+            None if self.needs_effort(session) => self.enter_effort(session).await?,
+            why => why,
+        };
         let Some(why) = why else { return Ok(true) };
         self.hold(&why, lines).map_err(internal)?;
         Ok(false)
@@ -1492,6 +1538,7 @@ mod tests {
                 name: "x".into(),
                 command: vec!["x".into()],
                 model: None,
+                effort: None,
                 mode: None,
                 shown_mode: None,
             },

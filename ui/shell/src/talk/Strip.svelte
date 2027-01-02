@@ -20,6 +20,7 @@ import { agentIn, askedOf } from './asks.ts'
 import { isOldIn } from './context.ts'
 import { mostCards, newOne } from './drafts.svelte.ts'
 import EngineModel from './EngineModel.svelte'
+import { effortFor, nameOfLevel } from './effort.ts'
 import { noPicturesWith } from './engines.ts'
 import Finder from './Finder.svelte'
 import { createFieldPictures } from './field-pictures.svelte.ts'
@@ -65,6 +66,7 @@ import {
   hasTurn,
   helpFor,
   reasonOf,
+  refusesEffort,
   refusesModel,
   saysNothing,
   statusOf,
@@ -220,7 +222,9 @@ const known = $derived(models?.of(engine) ?? noModels)
 /** Another model is on its way to Flab. Nothing is sent meanwhile, or it could go to the old one. */
 let choosing = $state(false)
 let chooser = $state<EngineModel>()
-const refused = $derived(waiting.length > 0 && refusesModel(talk?.held))
+const refused = $derived(
+  waiting.length > 0 && (refusesModel(talk?.held) || refusesEffort(talk?.held)),
+)
 /** The field said something else about the mode in which the engine began. */
 const surprises = $derived(waiting.length > 0 && beganOtherwise(talk?.held))
 /** What the field says while the engine hasn’t said a mode of this conversation. */
@@ -230,26 +234,41 @@ const shownMode = $derived.by((): ShownMode | undefined => {
   return talk.turn || hasJustSaid(talk.held) ? { type: 'none' } : talk.shown_mode
 })
 
-/** From which message on another model counts, while the engine still has the one before. */
+/** From which message on another model or effort counts, while the engine still has the one before. */
 const fromNext = $derived.by(() => {
-  const { chosen_model: chosen, model, held, closing } = talk ?? {}
-  if (!chosen || !model || chosen === model || held || closing) return ''
-  const [next, now] = [chosen, model].map((value) => visibly(nameOfModel(known, value)))
+  const { model, chosen_model: chosen = model, effort, chosen_effort: level, held, closing } =
+    talk ?? {}
+  if (!chosen || !model || held || closing) return ''
+  const isOther = level && (chosen !== model || effort) && level !== effort
+  if (chosen === model && !isOther) return ''
+  const says = (model: string, effort = '') =>
+    visibly(nameOfModel(known, model)) +
+    (isOther && effort ? `, ${nameOfLevel(known, model, effort)}` : '')
+  const [next, now] = [says(chosen, level), says(model, effort)]
   const from = waiting.length > 0 ? 'the message that waits' : 'your next message'
   return `From ${from} on: ${next}.${isWorking ? ` This turn goes on with ${now}.` : ''}`
 })
-/** A message that couldn’t go. Another mode or model would try it again at once. */
+/** A message that couldn’t go. Another mode, model or effort would try it again at once. */
 const isHeld = $derived(Boolean(talk?.held && !talk.lost && waiting.length > 0))
 /**
- * The mode that was chosen while it waits, and the model that was chosen after it. It is the message’s
+ * The mode that was chosen while it waits, and the model and effort that were chosen after it. It is the message’s
  * too, which goes at once when Flab hears it. So that is only with a press: on the button that names the
  * mode, or on “Send”.
  */
-let picked = $state<{ id: string; mode: string; model?: string | undefined }>()
+let picked = $state<{
+  id: string
+  mode: string
+  model?: string | undefined
+  effort?: string | undefined
+}>()
 const pickedMode = $derived(isHeld && picked?.id === conversation?.id ? picked?.mode : undefined)
 const pickedModel = $derived(pickedMode && picked?.model)
 /** The model that counts for the next message. Empty for the one that the engine has. */
 const nextModel = $derived(pickedModel ?? talk?.chosen_model)
+/** The same for its effort. A level is one of a model, so another model begins with its own. */
+const nextEffort = $derived(
+  pickedMode && (picked?.model || picked?.effort) ? picked.effort : talk?.chosen_effort,
+)
 /** What is known of the models and the engines is read anew, when somebody is about to choose. */
 function learnAnew() {
   void models?.read()
@@ -262,15 +281,21 @@ const context = $derived(!nextModel || nextModel === talk?.model ? talk?.usage.c
 const isOld = $derived(talk !== undefined && isOldIn(talk))
 /** The same, as Flab hears it. */
 const pickedBoth = $derived(
-  pickedMode && { mode: pickedMode, ...(pickedModel && { model: pickedModel }) },
+  pickedMode && {
+    mode: pickedMode,
+    ...(pickedModel && { model: pickedModel }),
+    ...(picked?.effort && { effort: picked.effort }),
+  },
 )
 $effect(() => {
   if (!isHeld) picked = undefined
 })
 /** It changes when somebody chooses something else, and when Flab has what was picked. */
-const choiceSign = $derived(JSON.stringify([talk?.chosen_model, talk?.chosen_mode, pickedBoth]))
-/** The engine doesn’t take the model that would go with it. */
-const needsModel = $derived(refused && !pickedModel)
+const choiceSign = $derived(
+  JSON.stringify([talk?.chosen_model, talk?.chosen_effort, talk?.chosen_mode, pickedBoth]),
+)
+/** The engine doesn’t take the model or the effort that would go with it. */
+const needsModel = $derived(refused && !pickedModel && !(pickedMode && picked?.effort))
 /** The one in which the button sends what waits: the chosen one, or the one in which it began. */
 const sendMode = $derived(
   pickedMode
@@ -282,7 +307,7 @@ const sendMode = $derived(
 
 function chooseMode(mode: string) {
   if (!conversation) wish.mode = mode
-  else if (isHeld) picked = { id: conversation.id, mode, model: pickedModel }
+  else if (isHeld) picked = { id: conversation.id, mode, model: pickedModel, effort: pickedMode && picked?.effort }
   else void change({ mode })
 }
 
@@ -297,16 +322,26 @@ async function sendInMode(event: MouseEvent) {
 }
 
 async function chooseModel(model: string) {
+  // It goes on with the same effort, if it has a level of that name.
   if (!conversation) {
+    const { list } = known
+    wish.effort = effortFor(known, model || list?.usual || (list?.own ?? ''), wish.effort) ?? ''
     wish.model = model
     return
   }
-  if (pickedMode) picked = { id: conversation.id, mode: pickedMode, model }
-  else await change({ model })
+  const effort = effortFor(known, model, nextEffort)
+  if (pickedMode) picked = { id: conversation.id, mode: pickedMode, model, effort }
+  else await change({ model, ...(effort && { effort }) })
+}
+
+async function chooseEffort(effort: string) {
+  if (!conversation) wish.effort = effort
+  else if (pickedMode) picked = { id: conversation.id, mode: pickedMode, model: pickedModel, effort }
+  else await change({ effort })
 }
 
 /** Whether Flab has it. */
-async function change(wanted: { model?: string; mode?: string }) {
+async function change(wanted: { model?: string; effort?: string; mode?: string }) {
   if (!conversation) return false
   const { id } = conversation
   choosing = true
@@ -758,7 +793,7 @@ const sendSign = $derived(
   JSON.stringify([
     conversation?.id,
     conversation
-      ? [nextModel, pickedMode ?? talk?.chosen_mode]
+      ? [nextModel, nextEffort, pickedMode ?? talk?.chosen_mode]
       : // A press was for the mode that the field said then, also if nobody chose one.
         [wish.sign(product), wish.files(product), wish.mode || shownMode],
     conversation ? '' : services.workOn?.ref.id,
@@ -1019,7 +1054,7 @@ function go() {
     )
     return
   }
-  const { engine, model, mode } = wish
+  const { engine, model, effort, mode } = wish
   const work = making ? undefined : services.workOn?.ref.id
   // The key stays the same wherever it goes. If this arrived before with other choices, Flab says so.
   const wanted: New = {
@@ -1034,6 +1069,7 @@ function go() {
     ...(inFlab && titleOf(text) && { title: titleOf(text) }),
     ...(engine && { engine }),
     ...(model && { model }),
+    ...(effort && { effort }),
     ...(mode ? { mode } : { shown_mode: shownOf(wish.ownMode(product)) }),
     ...(work && { works_on: work }),
     ...(making && { makes: { ...(making.tool && { tool: making.tool }) } }),
@@ -1952,9 +1988,11 @@ $effect(() => {
                   : wish.engines.map((name) => wish.shown(name))}
                 {known}
                 chosen={conversation ? nextModel : wish.model || undefined}
+                effort={(conversation ? nextEffort : wish.effort) || undefined}
                 conversation={conversation
                   ? {
                       model: talk?.model,
+                      effort: talk?.effort,
                       context,
                       isOld,
                       commands: talk?.commands ?? [],
@@ -1970,6 +2008,7 @@ $effect(() => {
                   wish.engine = name
                 }}
                 onModel={chooseModel}
+                onEffort={chooseEffort}
                 onOpen={learnAnew}
                 onAsk={models && !(conversation ? undefined : wish.missing)
                   ? () => void models.ask(engine).then(() => wish.learn())

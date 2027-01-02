@@ -211,7 +211,7 @@ For a new conversation, a request for a tool and a first run, the strongest coun
 2. The usual one of its engine, in `models`.
 3. The engine's own. Flab says nothing then.
 
-Nobody gets the model of another engine. A factory names its model itself, and a first run writes the one that counts into it.
+Nobody gets the model of another engine. Flab keeps how much effort each model can take with the list of its engine, and has no usual effort of its own: without a choice for the conversation, the engine picks. A factory names its model itself, and a first run writes the one that counts into it.
 
 **Older files keep their meaning.** `conversation.model` and `tool_maker.model` were written for the engine beside them, and without one for OpenCode. Each counts for that use and that engine while `models` says nothing of the engine. Saving a usual model leaves them in the file, so taking it back brings the older one back.
 

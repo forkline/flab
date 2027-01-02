@@ -462,6 +462,7 @@ impl<'a> Chat<'a> {
                 name: "harness".into(),
                 command: (harness.command)(chat.dir.path()),
                 model: harness.model.map(str::to_owned),
+                effort: None,
                 mode: None,
                 shown_mode: None,
             },

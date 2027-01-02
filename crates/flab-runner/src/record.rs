@@ -200,6 +200,8 @@ pub enum Event {
     ToolsMissing { waited_seconds: u64 },
     #[serde(rename = "model.setting")]
     ModelSetting { model: String },
+    #[serde(rename = "effort.setting")]
+    EffortSetting { effort: String },
     #[serde(rename = "mode.setting")]
     ModeSetting { mode: String },
     /// The mode the engine says it uses.
@@ -214,9 +216,13 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         chosen: Option<String>,
     },
-    /// The model the engine says it uses.
+    /// The model the engine says it uses, and how much effort it takes, if that model has levels.
     #[serde(rename = "model.set")]
-    ModelSet { model: Option<String> },
+    ModelSet {
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+    },
 
     #[serde(rename = "prompt.sending")]
     PromptSending { text: String },

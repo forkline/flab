@@ -108,6 +108,8 @@ export interface NewTalk {
   key: string
   /** The id of the work item that it works on, which the person sees before they send. */
   works_on?: string | undefined
+  /** How much effort it takes, as the engine calls the level. Without one, the engine picks. */
+  effort?: string | undefined
   /** It is to make a tool, or to change the one in this folder. It allows nothing. */
   makes?: { tool?: string } | undefined
   /** The one that the agent changes as a draft. */
@@ -444,10 +446,10 @@ export interface Talks {
   change(
     id: string,
     change:
-      | { take_back: string; mode?: string; model?: string }
+      | { take_back: string; mode?: string; model?: string; effort?: string }
       | { forget: string }
       | { works_on: string | null }
-      | { model?: string | null; mode?: string }
+      | { model?: string | null; effort?: string; mode?: string }
       | { title: string },
   ): Promise<Talked>
   /** The person doesn’t want this tool, as its agent shows it now. */

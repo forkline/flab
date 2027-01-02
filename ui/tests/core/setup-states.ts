@@ -76,10 +76,15 @@ const choices = ['Anthropic', 'OpenAI', 'Local'].map((name) => ({
   })),
 }))
 
-/** The engine of this name, which says these models. */
-export function withModels(bench: Bench, name: string, turns: Turns = []) {
+/** The engine of this name, which says these models, and the levels of effort of some of them. */
+export function withModels(
+  bench: Bench,
+  name: string,
+  turns: Turns = [],
+  efforts?: Record<string, string[]>,
+) {
   const current = 'openai/middle'
-  bench.write(`${name}.models`, JSON.stringify({ current, choices }))
+  bench.write(`${name}.models`, JSON.stringify({ current, choices, ...(efforts && { efforts }) }))
   return [...bench.engine(name, turns), `models=${bench.path(`${name}.models`)}`]
 }
 

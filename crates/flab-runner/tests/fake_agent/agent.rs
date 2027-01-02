@@ -115,6 +115,8 @@ fn main() {
     // One that says it is OpenCode for another reason lists them at once.
     // With `models=<file>`, it has the models that the file says, read each time: `current` and
     // `choices`, as ACP has them, or `null` for an engine without a choice. It refuses any other.
+    // `efforts` in it has the levels of some of the models. Like Claude Code, it says yes to another
+    // level, and changes nothing. Until one is chosen, it uses the second.
     // `modes=<file>` is the same for its modes, with the one that some models bring in `with`. A folder that has this file too has modes of its own.
     let named = |prefix: &str| {
         let mut more = args.iter().skip(3);
@@ -135,6 +137,10 @@ fn main() {
     let listed = move || -> Option<Value> {
         let file = models.as_ref()?;
         Some(serde_json::from_slice(&fs::read(file).unwrap()).unwrap())
+    };
+    let levels_of = |chosen: &Value| {
+        let model = chosen["model"].as_str()?;
+        listed()?["efforts"][model].as_array().cloned()
     };
     let current = listed().map_or_else(|| json!("default"), |all| all["current"].clone());
     let modes = modes.map(|file| {
@@ -183,6 +189,18 @@ fn main() {
                     "id": "model", "name": "model", "type": "select",
                     "currentValue": chosen["model"], "options": listed["choices"],
                 })),
+            }
+            if let Some(levels) = levels_of(chosen) {
+                let current = match &chosen["effort"] {
+                    Value::Null => &levels[1],
+                    effort => effort,
+                };
+                let choices = levels.iter().map(|one| json!({"value": one, "name": one}));
+                all.push(json!({
+                    "id": "effort", "name": "effort", "category": "thought_level",
+                    "type": "select", "currentValue": current,
+                    "options": choices.collect::<Vec<_>>(),
+                }));
             }
             Value::from(all)
         };
@@ -308,7 +326,11 @@ fn main() {
                     );
                     continue;
                 }
-                chosen[params["configId"].as_str().unwrap()] = params["value"].clone();
+                let is_unknown = params["configId"] == "effort"
+                    && !levels_of(&chosen).is_some_and(|levels| levels.contains(wanted));
+                if !is_unknown {
+                    chosen[params["configId"].as_str().unwrap()] = params["value"].clone();
+                }
                 let brings = modes.as_ref().map(|modes| &modes["with"]);
                 if params["configId"] == "model"
                     && let Some(mode) = brings.and_then(|with| with.get(wanted.as_str()?))

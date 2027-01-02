@@ -1105,6 +1105,10 @@ export interface ConversationDetails {
    * says it uses, which can still be the one before.
    */
   chosen_model?: string
+  /** How much effort that model takes, as the engine calls the level. Nothing if it has no levels. */
+  effort?: string
+  /** The level that was chosen for it, from the next message on. */
+  chosen_effort?: string
   /** The mode that was chosen for it, if its engine only gets it with the next message. */
   chosen_mode?: string
   /** What the person read about its mode before the first message, if they chose none. */

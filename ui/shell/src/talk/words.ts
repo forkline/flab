@@ -25,6 +25,10 @@ export const reasonOf = (text: string) => visibly(text).replace(/[.\s]+$/, '')
 export const refusesModel = (reason: string | undefined) =>
   reason?.startsWith("the engine doesn't take the model ") ?? false
 
+/** The same for the level of effort that it is to take. */
+export const refusesEffort = (reason: string | undefined) =>
+  reason?.startsWith("the engine doesn't take the effort ") ?? false
+
 const refusesMode = (reason: string | undefined) =>
   /^the engine doesn't (take|go back to) the mode /.test(reason ?? '')
 
@@ -38,7 +42,7 @@ const hasNoModesNow = (reason: string | undefined) =>
 
 /** The engine opened a session and then something was refused, so what it offers is known. */
 export const hasJustSaid = (reason: string | undefined) =>
-  hasNoModesNow(reason) || refusesMode(reason) || refusesModel(reason)
+  hasNoModesNow(reason) || refusesMode(reason) || refusesModel(reason) || refusesEffort(reason)
 
 /**
  * What a person can do about an engine that doesn't start, lets nobody in or lacks a model.
@@ -54,6 +58,10 @@ export function helpFor(reason: string, hasModes: boolean, isPicked: boolean) {
     return isPicked
       ? 'Choose another model in the field, and then press the button that names the mode.'
       : 'Choose another model in the field, and your message goes with that one.'
+  if (refusesEffort(reason))
+    return isPicked
+      ? 'Choose another effort in the list of the model, and then press the button that names the mode.'
+      : 'Choose another effort in the list of the model, and your message goes with that one.'
   if (refusesMode(reason))
     return 'Choose a mode beside the model, and then send your message in that one.'
   if (/could not start/i.test(reason))

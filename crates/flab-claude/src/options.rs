@@ -97,7 +97,12 @@ impl Options {
             let value = one["value"].as_str()?;
             let name = one["displayName"].as_str().unwrap_or(value);
             let description = one["description"].as_str().map(without_price);
-            Some(json!({"value": value, "name": name, "description": description}))
+            let mut about = json!({});
+            // ACP has only those of the one that is used.
+            if let Some(levels) = one["supportedEffortLevels"].as_array() {
+                about["flab/efforts"] = levels.clone().into();
+            }
+            Some(json!({"value": value, "name": name, "description": description, "_meta": about}))
         });
         all.push(option("model", "Model", model, models.collect()));
         let levels = self

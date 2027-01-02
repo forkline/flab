@@ -48,6 +48,16 @@ export interface Model {
   name: string
   group?: string
   description?: string
+  /** How much effort it can take, as far as the engine said it, from little to much. */
+  efforts?: Effort[]
+  /** The level that it takes if nobody chooses one. */
+  usual_effort?: string
+}
+
+/** A level of effort, as an engine calls it. */
+export interface Effort {
+  value: string
+  name: string
 }
 
 /** The models of one engine, as Flab last heard them. They can be old or incomplete. */
