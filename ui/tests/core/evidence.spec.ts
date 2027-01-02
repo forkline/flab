@@ -223,7 +223,8 @@ test('`read` and a list give a tool of yours only the named fields of a conversa
 
   // Each field that the core gives is here or below, so a new one is somebody's decision.
   const whole = await askCore(bench, url, `conversations/${ref.id}`)
-  const { allowed, harness, wanted, came, opened: session, waiting, open, ...rest } = whole
+  // `replies` is for Flab’s own notifications, and no tool is given it.
+  const { allowed, harness, replies, wanted, came, opened: session, waiting, open, ...rest } = whole
   expect([wanted, came, session.modes, waiting, open]).toEqual([
     'And then',
     'Change the greeting',
@@ -248,7 +249,8 @@ test('`read` and a list give a tool of yours only the named fields of a conversa
     (window as Tool).views?.at(-1)?.list('flab/conversation'),
   )
   const { conversations } = await askCore(bench, url, 'conversations')
-  const [{ harness: _, wanted: last, came: asked, opened: latest, ...summary }] = conversations
+  const [{ harness: _, replies: __, wanted: last, came: asked, opened: latest, ...summary }] =
+    conversations
   expect([last, asked, latest.modes]).toEqual([wanted, came, session.modes])
   expect(listed).toEqual([{ ...summary, opened: { at: latest.at, mode: latest.mode } }])
 })

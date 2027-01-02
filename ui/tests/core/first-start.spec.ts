@@ -249,7 +249,8 @@ test('a tool’s form opens also when the keyboard arrives after the message', a
   await bench.openToday(page)
   const now = tool(page, 'Now').getByRole('button', { name: 'New work item' })
   await expect(now).toBeVisible()
-  // Neither of these gives the tool the keyboard.
+  // Neither of these gives the tool the keyboard. A key that a script makes up asks for nothing:
+  // only a person’s press counts for Flab’s keys.
   const press = () => now.evaluate((element: HTMLElement) => element.click())
   const keys = () =>
     now.evaluate((element) => {
@@ -265,13 +266,10 @@ test('a tool’s form opens also when the keyboard arrives after the message', a
   await expect(dialog).toHaveCount(0)
 
   await page.evaluate(() => (document.body.dataset.keyboard = 'late'))
-  for (const ask of [keys, press]) {
-    await ask()
-    await expect(dialog).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(dialog).toHaveCount(0)
-    await page.evaluate(() => (document.activeElement as HTMLElement).blur())
-  }
+  await press()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
 })
 
 test('a press in a tool right after typing opens its form', async ({ page, create }) => {
