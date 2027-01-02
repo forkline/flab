@@ -499,6 +499,52 @@ test('a comment that nobody added yet stays with its conversation', async ({ pag
   await expect(lost).toBeHidden()
 })
 
+test('words that were added are no draft again, also if Flab hears late what is written', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: turns })
+  await ready(page, bench, 1)
+  await opener(page).click()
+  // As on a slow page: each write takes a while, and what still waits goes with the page.
+  let isSlow = false
+  await page.route('**/api/stored/flab/change', async (route) => {
+    if (isSlow) await new Promise((done) => setTimeout(done, 5_000))
+    await route.fallback().catch(() => {})
+  })
+  const kept = () =>
+    page.waitForResponse((answer) => answer.url().endsWith('/api/stored/flab/change'))
+  const first = kept()
+  await numberOf(page, 'src/cart.js', 'added line 27').click()
+  await page.keyboard.type('Half')
+  await first
+  isSlow = true
+  const form = change(page).getByRole('textbox', { name: /^Comment on/ })
+  // Written on and added in one step, so that no write goes in between.
+  await form.evaluate((input: HTMLTextAreaElement) => {
+    input.value = 'Half of it'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  })
+  await expect(going(page).getByText('Half of it')).toBeVisible()
+  await expect(form).toHaveCount(0)
+  isSlow = false
+  const gone = kept()
+  await page.reload()
+  const added = change(page).getByRole('button', { name: 'Half of it' })
+  await expect(added).toBeVisible()
+  await expect(form).toHaveCount(0)
+  // Flab hears now that there is no draft, so the words don't come back without their comment.
+  await gone
+  await going(page)
+    .getByRole('button', { name: /^Remove/ })
+    .click()
+  await expect(added).toHaveCount(0)
+  await page.reload()
+  await expect(file(page, 'src/cart.js')).toBeVisible()
+  await expect(form).toHaveCount(0)
+})
+
 test('a newer change waits for a comment that somebody writes', async ({ page, create }) => {
   const bench = await create({
     talk: [turns[0] ?? [], [Bench.until('go'), ...(turns[1] ?? [])]],

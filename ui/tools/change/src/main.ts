@@ -929,12 +929,25 @@ function keep() {
   unsent.set(ref.id, all.length > 0 ? all : undefined)
 }
 
+/** A form with words that were kept, which nobody wrote in since. */
+let restored: CommentForm | undefined
+
+/** The page can have gone before Flab heard that one was added. Its words are no draft then. */
+function dropAdded() {
+  const isThere = (key: string, words: string) =>
+    !words.trim() || comments.some((one) => one.key === key && one.comment === words.trim())
+  const left = others.filter((one) => !isThere(one.key, one.comment))
+  const isOpen = form !== undefined && form === restored && isThere(keyOf(form.spot), form.words)
+  if (!isOpen && left.length === others.length) return
+  others = left
+  if (isOpen) closeForm()
+  keep()
+  showLost()
+}
+
 /** Once the lines are there, the form is, too. */
 function goOnWriting() {
-  // The page can have gone before Flab heard that one was added.
-  const isThere = (one: Written) =>
-    comments.some(({ key, comment }) => key === one.key && comment === one.comment.trim())
-  others = others.filter((one) => !isThere(one))
+  dropAdded()
   if (others.length === 0 || shown?.changes.missing) return
   if (!form) {
     for (const one of others) {
@@ -946,6 +959,7 @@ function goOnWriting() {
       if (view) view.isFolded = false
       view?.rowOf(lastOf(spot), true)
       openForm(spot, { words: one.comment })
+      restored = form
       showBar()
       break
     }
@@ -1024,6 +1038,8 @@ flab.watchComments('conversation', (now) => {
   change(() => {
     comments = now
   })
+  // They can come after what was kept did.
+  dropAdded()
   void showCommented()
 })
 
@@ -1035,10 +1051,18 @@ function openForm(spot: Spot, { comment, words }: { comment?: Comment; words?: s
   const old = comment ?? placed.find((one) => one.comment.key === keyOf(spot))?.comment
   const before = old?.comment ?? ''
   const next = new CommentForm(spot, before, words ?? before, {
-    onWrite: keep,
+    onWrite() {
+      restored = undefined
+      keep()
+    },
     async onAdd(comment) {
       const values = { key: keyOf(spot), title: titleOf(spot), text: linesOf(spot), comment }
       const rest = others
+      restored = undefined
+      // What is added is kept before it is added: a page that is loaded again before Flab heard
+      // that there is no draft any more then finds these words, and not older ones.
+      keep()
+      await unsent.kept(ref.id)
       const answer = await flab.request('flab/conversation.comment', ref, values)
       if (answer.result !== 'done')
         return ('reason' in answer && answer.reason) || 'It didn’t work.'
