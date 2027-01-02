@@ -31,7 +31,6 @@ import {
   openTalk,
   press,
   rowOf,
-  silent,
   strip,
   talk,
   write,
@@ -311,7 +310,7 @@ test('a kept “Send” ends with a line when the model changes', async ({ page,
   await isTaken(page, 'slow.png')
   change.resolve()
   await expect(choice(page)).toHaveText('Engine and model: OpenCode · Anthropic Large')
-  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
+  await expect(modeButton(page)).toHaveText('Mode: Full access')
   await expect(strip(page).getByText(changed)).toBeVisible()
   await expect(field(page)).toHaveValue('Second')
   await click(page, 'Send')
