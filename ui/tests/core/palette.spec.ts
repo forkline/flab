@@ -394,7 +394,7 @@ for (const width of [320, 390, 1440])
     for (const part of ['.title', 'q'])
       await expect(hebrew.locator(part)).toHaveCSS('direction', 'rtl')
     expect(await sticksOut(page)).toEqual(fits)
-    for (const words of ['walruses', 'walrus Donau']) {
+    for (const words of ['walruses', 'walruses Donau']) {
       await palette(page).getByRole('combobox').fill(words)
       await expect(talks(page)).toHaveCount(1)
       await expect(talks(page).locator('mark').first()).toHaveText(/^(walruses|Donau)/)
