@@ -770,6 +770,10 @@ export interface Attending extends Attention {
   onChange(tell: () => void): () => void
 }
 
+/** `id` names the one page that holds it. `refused` is why it can't be shown in Flab. */
+export type LocalPage =
+  { id: string; refused?: undefined } | { id?: undefined; refused: 'flab' | 'silent' | 'framing' }
+
 /** Where the data comes from: the core in `core.ts`, or the sample data in `fixtures.ts`. */
 export interface Source {
   /** `onlyOfRuns`: evidence of anything else is refused, as if it weren't there. */
@@ -783,6 +787,11 @@ export interface Source {
   entries(ref: Ref, which: WhichEntries & { before?: number | undefined }): Promise<Entries>
   /** The bytes of a picture that a message of this conversation names. */
   picture(ref: Ref, id: string): Promise<PictureData>
+  /**
+   * Whether the page at this address on this computer can be shown here. Only after a press of the
+   * person. Missing with sample data.
+   */
+  localPage?(address: string): Promise<LocalPage>
   /** What a turn of this conversation changed in the files, or without a turn all of it. */
   changes(ref: Ref, turn?: number): Promise<Changes>
   /** What came after an earlier answer. */
@@ -1093,6 +1102,7 @@ export interface FlabApi {
   events: Source['events']
   entries(ref: Ref, which: Parameters<Source['entries']>[1], signal?: AbortSignal): Promise<Entries>
   picture: Source['picture']
+  localPage?: Source['localPage']
   changes: Source['changes']
   /**
    * Gives everything that comes after an earlier answer, one after the other: the next parts wait

@@ -148,7 +148,12 @@ test('what a preview would do is a line in its panel, and “Answer it” does i
   await page.waitForTimeout(500)
   await expect(async () => {
     await page.keyboard.press('Tab')
-    expect(await page.evaluate(() => document.activeElement?.localName)).toBe('iframe')
+    expect(
+      await page.evaluate(
+        () =>
+          (document.activeElement?.shadowRoot?.activeElement ?? document.activeElement)?.localName,
+      ),
+    ).toBe('iframe')
   }).toPass()
   await page.keyboard.press('Enter')
   await pressable(page, 'Answer it')
@@ -156,7 +161,14 @@ test('what a preview would do is a line in its panel, and “Answer it” does i
   await expect(await pressable(page, 'Leave it')).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(line(page)).toHaveCount(0)
-  await expect.poll(() => page.evaluate(() => document.activeElement?.localName)).toBe('iframe')
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (document.activeElement?.shadowRoot?.activeElement ?? document.activeElement)?.localName,
+      ),
+    )
+    .toBe('iframe')
   // Where the browser doesn't say where somebody pressed, there is no second line.
   if (isFirefox(page)) {
     await page.waitForTimeout(500)
@@ -314,7 +326,14 @@ test('a preview doesn’t get the keyboard while you write on its page', async (
   await page.waitForTimeout(500)
   // With the rights of a click, which last for a few seconds.
   await frame.click({ position: { x: 5, y: 100 } })
-  await expect.poll(() => page.evaluate(() => document.activeElement?.localName)).toBe('iframe')
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (document.activeElement?.shadowRoot?.activeElement ?? document.activeElement)?.localName,
+      ),
+    )
+    .toBe('iframe')
   const wish = form(page).getByLabel('What else should change?')
   await wish.click()
   await expect(page.getByRole('main')).toContainText('It took the keyboard while you wrote.')

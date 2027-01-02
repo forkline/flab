@@ -21,6 +21,7 @@ Isolation leaves three things to settle:
 - **A policy without network access:** a content security policy, plus `Connection-Allowlist` for what that misses.
 - **A tool talks to Flab through one message port.** Flab checks each message against what the tool declared.
 - **A heartbeat finds a stuck tool,** and Flab offers to reload or close it.
+- **No frame finds another.** Each is in a shadow tree, so `top` has none of them, and two tools can't send each other anything past Flab ([0111](0111-the-page-of-a-server-on-this-computer.md)).
 - **A tool can't draw outside its frame.** Flab draws the command palette, notifications, approvals and anything dragged between tools.
 - **A tool that goes to another page is stopped.** WebKit says that a frame loaded also after a link to a heading in the same page, so the shell asks the page that it knows whether it is still there, and stops the tool if it doesn't answer.
 - **An error names its file and line.** WebKit hides both for what a timer or an event throws in a page without an origin, so there the library runs those inside a `try`.
@@ -71,11 +72,13 @@ What you risk: after that yes, the tool can put what it reads into addresses of 
 
 In an answer an address is a link, and so it is in what a command printed, such as that of a server that it started: in the output of a step of a conversation, and in what a run shows of a check and of what the engine reported. A press on it goes the way of every other link of a tool, so what is said above holds, and there is one place that decides where it leads. A tool of your own gets the same with `onLink` of a `log`.
 
+- **An address on this computer opens beside the conversation** in a browser, and not in a new tab ([0111](0111-the-page-of-a-server-on-this-computer.md)). In the window of the app it opens in your browser.
 - **The link says exactly the address that opens.** Nothing of the output is read as markup. Colour codes of a terminal are left out before it is looked at, and with them the target of a terminal's own link.
 - **Where that isn't sure, the text stays text.** A link is `http` or `https`, in plain letters, with nothing before an `@`, and written as the browser reads it, apart from the case of the scheme and the host and the `/` of a bare one. So `http://2130706433` and `/a/../b` aren't links, and neither is an address with an invisible character or one that turns the text.
 - **A host of more than 100 characters isn't a link,** because its end says where it leads.
 - **An address that may be shortened isn't a link:** where a line was cut or ends in two dots or more, at the end of output that may still grow, and at the start of output of which only the end is there.
 - **`0.0.0.0` opens as printed.** A server says with it that it listens on all addresses of its computer. Chromium on Linux that goes there reaches this computer, and WebKit doesn't go there at all ([experiment 159](../experiments/0159-which-browsers-go-to-0.0.0.0.md)). `localhost` in its place would be another text than the one that you pressed, and can be another server.
+- **Beside the conversation, `0.0.0.0` is asked at `127.0.0.1`,** and its panel names the address that you pressed.
 - **Flab itself asks an address nothing and loads nothing of it** before the press. A browser may look up a name ahead ([experiment 3](../experiments/0003-frames-speed-and-network.md), [13](../experiments/0013-tools-in-firefox.md)).
 - **The work is limited.** In a log only the lines on the screen are looked at, and at most 20 addresses of a line and 200 of a step's output become links.
 

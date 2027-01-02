@@ -30,6 +30,7 @@ export function serveTools(folders: string[]): Plugin {
       return res.end(JSON.stringify(await manifests(folders)))
     }
     res.setHeader('Content-Security-Policy', shellPolicy(host))
+    res.setHeader('Origin-Agent-Cluster', '?1')
     next()
   }
 
@@ -56,7 +57,7 @@ function shellPolicy(host: string) {
     "default-src 'self'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
-    `frame-src http://*.localhost:${port}`,
+    `frame-src http://*.localhost:${port} http://localhost:${port}/local-page/`,
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",

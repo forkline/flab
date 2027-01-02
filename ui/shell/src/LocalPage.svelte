@@ -1,0 +1,298 @@
+<script lang="ts">
+/**
+ * The page of a server on this computer, in the place where a change is shown. It isn't Flab's: a page
+ * without a script holds it, whose policy names this one server. See `docs/decisions/0111`.
+ */
+import { onMount, untrack } from 'svelte'
+import type { FlabApi } from './api.ts'
+import Framed from './Framed.svelte'
+import { withKeyboard } from './frames.ts'
+import Icon from './Icon.svelte'
+import { widths } from './local-page.ts'
+import Panel from './Panel.svelte'
+import { openWindow } from './press.ts'
+import { mayStop, pressedIn } from './talk/keyboard.ts'
+
+interface Props {
+  id: number
+  address: string
+  api: FlabApi
+  flows: boolean
+  onSettled(): void
+  onClose(): void
+}
+
+const { id, address, api, flows, onSettled, onClose }: Props = $props()
+
+const server = $derived(new URL(address).host)
+/** What is in the place of the page. */
+type Instead = 'flab' | 'silent' | 'framing' | 'led' | 'greedy' | { failed: string }
+let instead = $state.raw<Instead>()
+let holder = $state<string>()
+/** The page went somewhere on its server by itself, and only it knows where. */
+let moved = $state(false)
+let width = $state<keyof typeof widths>()
+const room = $state({ width: 0, height: 0 })
+let tries = 0
+
+const words = $derived.by((): { text: string; again?: string } => {
+  if (typeof instead === 'object') return { text: instead.failed, again: 'Try again' }
+  switch (instead) {
+    case 'flab':
+      return { text: 'This is the address of Flab itself. It isn’t shown inside Flab.' }
+    case 'silent':
+      return {
+        text: `Nothing answers at ${server}. The server may have stopped, or it is still starting.`,
+        again: 'Try again',
+      }
+    case 'framing':
+      return { text: `The page at ${server} doesn’t allow others to show it, so Flab can’t either.` }
+    case 'led':
+      return {
+        text: `The page wanted to go to another address. Only what is at ${server} is shown here.`,
+        again: 'Back to the page',
+      }
+    case 'greedy':
+      return {
+        text: 'Flab closed this page. It took the keyboard while you wrote.',
+        again: 'Show it again',
+      }
+    default:
+      return { text: `Loading ${server}…` }
+  }
+})
+
+async function load() {
+  const mine = ++tries
+  ;[holder, instead, moved] = [undefined, undefined, false]
+  try {
+    const answer = await api.localPage?.(address)
+    if (mine !== tries || !answer) return
+    if (answer.refused) instead = answer.refused
+    else holder = answer.id
+  } catch (error) {
+    if (mine === tries) instead = { failed: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+function stop(why: Instead) {
+  ;[holder, instead] = [undefined, why]
+}
+
+/** Puts the page into its holder, once this listens for what the holder's policy stops. */
+function hold(frame: HTMLIFrameElement) {
+  const fill = () => {
+    const held = frame.contentDocument
+    const inner = held?.querySelector('iframe')
+    const shown = inner?.dataset.address
+    if (!held || !inner || !shown) return stop({ failed: 'Flab’s page for it is gone.' })
+    held.addEventListener('securitypolicyviolation', () => stop('led'))
+    let loads = 0
+    inner.addEventListener('load', () => {
+      loads++
+      moved = loads > 1
+    })
+    inner.src = shown
+  }
+  frame.addEventListener('load', fill, { once: true })
+  mayStop(frame, () => stop('greedy'))
+  /*
+   * No script of Flab's is in there that tells of a press. But who went there with the pointer after
+   * their last key means to press something there.
+   */
+  let isOver = false
+  const enter = () => (isOver = true)
+  const leave = () => (isOver = false)
+  const went = (event: Event) => {
+    if (isOver && withKeyboard() === frame) pressedIn(frame, event.timeStamp)
+  }
+  frame.addEventListener('pointerenter', enter)
+  frame.addEventListener('pointerleave', leave)
+  addEventListener('keydown', leave, true)
+  addEventListener('blur', went, true)
+  return () => {
+    removeEventListener('keydown', leave, true)
+    removeEventListener('blur', went, true)
+  }
+}
+
+onMount(() => {
+  void untrack(load)
+  onSettled()
+})
+
+const scale = $derived(width ? Math.min(1, room.width / widths[width]) : 1)
+const size = $derived(
+  width && room.width > 0
+    ? `width: ${widths[width]}px; height: ${room.height / scale}px; transform: scale(${scale})`
+    : 'width: 100%; height: 100%',
+)
+const look = (which: keyof typeof widths) => (width = width === which ? undefined : which)
+const openOutside = () => openWindow(address)
+</script>
+
+<Panel
+  id="slot-{id}"
+  tabindex={-1}
+  title="The page at {server}"
+  heading={moved ? server : address.replace(/^http:\/\//, '').replace(/\/$/, '')}
+  class="local-page"
+  style={flows ? 'height: 560px' : undefined}
+>
+  {#snippet buttons()}
+    <div class="menu">
+      <button aria-label="Load it again" title="Load it again" onclick={load}>
+        <Icon path="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5" />
+      </button>
+      <button
+        aria-label="As wide as a phone"
+        title="As wide as a phone"
+        aria-pressed={width === 'phone'}
+        onclick={() => look('phone')}
+      >
+        <Icon path="M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2" />
+      </button>
+      <button
+        aria-label="As wide as a desktop"
+        title="As wide as a desktop"
+        aria-pressed={width === 'desktop'}
+        onclick={() => look('desktop')}
+      >
+        <Icon path="M4 5h16v11H4zM9 20h6M12 16v4" />
+      </button>
+      <button aria-label="Open in your browser" title="Open in your browser" onclick={openOutside}>
+        <Icon path="M14 5h5v5M19 5l-8 8M17 14v5H5V7h5" />
+      </button>
+    </div>
+    <button class="close" aria-label="Close the page at {server}" onclick={onClose}>
+      <Icon path="M6 6l12 12M18 6L6 18" />
+    </button>
+  {/snippet}
+
+  <div
+    class={['room', holder !== undefined && 'shows']}
+    bind:clientWidth={room.width}
+    bind:clientHeight={room.height}
+  >
+    {#if holder !== undefined}
+      <div class="sheet" style={size}>
+        <Framed
+          src="/local-page/{holder}"
+          title="The page at {server}"
+          onFrame={hold}
+          style="width: 100%; height: 100%"
+        />
+      </div>
+    {/if}
+    <!-- Always there, so that a screen reader says it when it appears. -->
+    <div class={['instead', instead === undefined && 'soon']} role="status">
+      {#if holder === undefined}
+        <p>{words.text}</p>
+        {#if instead !== undefined}
+          <div class="ways">
+            {#if words.again}<button class="flab-act" onclick={load}>{words.again}</button>{/if}
+            <button class="flab-act" onclick={openOutside}>Open in your browser</button>
+          </div>
+        {/if}
+      {/if}
+    </div>
+  </div>
+</Panel>
+
+<style>
+  .menu {
+    display: flex;
+    flex: none;
+    gap: 2px;
+    margin-right: -6px;
+  }
+
+  .menu button,
+  .close {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 34px;
+    min-height: 34px;
+    padding: 0;
+    border-radius: min(8px, var(--flab-shape-item));
+    background: none;
+    color: var(--flab-text-quiet);
+  }
+
+  .menu button[aria-pressed='true'] {
+    background: var(--flab-selected-fill);
+    color: var(--flab-selected-text);
+  }
+
+  .close {
+    width: 44px;
+    min-height: 44px;
+    margin-right: calc(-1 * min(12px, var(--flab-space-panel)));
+  }
+
+  @media (pointer: coarse) {
+    .menu {
+      gap: 0;
+    }
+
+    .menu button {
+      width: 40px;
+      min-height: 44px;
+    }
+  }
+
+  /* What is in it isn't Flab's, so it lies in the panel like a picture, with an edge all around. */
+  .room {
+    position: relative;
+    display: flex;
+    flex: 1;
+    justify-content: center;
+    min-height: 0;
+    margin: 0 10px 10px;
+    overflow: hidden;
+    border: 1px solid var(--flab-line);
+    border-radius: min(8px, var(--flab-shape-item));
+    background: var(--flab-quiet);
+  }
+
+  .sheet {
+    flex: none;
+    background: #fff;
+    transform-origin: top center;
+  }
+
+  .instead {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 14px;
+    max-width: 40ch;
+    padding: 20px;
+    color: var(--flab-text-quiet);
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .shows .instead {
+    display: none;
+  }
+
+  /* Mostly the page is there before anybody could read that it loads. */
+  .soon p {
+    animation: come 0s 0.6s both;
+  }
+
+  @keyframes come {
+    from {
+      visibility: hidden;
+    }
+  }
+
+  .ways {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
+</style>

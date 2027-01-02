@@ -14,6 +14,7 @@ import {
   unchosenWords,
   usualWords,
 } from '../form/models.svelte.ts'
+import { withKeyboard } from '../frames.ts'
 import Icon from '../Icon.svelte'
 import { visibly } from '../visibly.ts'
 import Commands from './Commands.svelte'
@@ -268,7 +269,7 @@ $effect(() => {
     const at = event.target as Node
     if (!button.contains(at) && !panel?.contains(at)) close()
   }}
-  onblur={() => document.activeElement instanceof HTMLIFrameElement && close()}
+  onblur={() => withKeyboard() instanceof HTMLIFrameElement && close()}
 />
 
 <!-- Right after the last words, also where they have more room than they need. -->

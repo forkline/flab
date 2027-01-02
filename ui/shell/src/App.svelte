@@ -62,11 +62,13 @@ import DayEndRun from './DayEndRun.svelte'
 import { eodChanges } from './eod.svelte.ts'
 import FactorySave from './FactorySave.svelte'
 import FirstSteps from './FirstSteps.svelte'
+import { frameIn, withKeyboard } from './frames.ts'
 import { type Consent, type Hold, notCheckedHere, outOfReach, valuesOf, type Would } from './host.ts'
 import LinksForm, { type LinkWords } from './LinksForm.svelte'
 import { latePanels } from './late-automations.svelte.ts'
 import { add, addInSight, panelsIn, type Spot } from './layout.ts'
 import { isOnTheWay } from './leaving.ts'
+import { isLocal } from './local-page.ts'
 import { placeOfMade } from './made-in-talk.ts'
 import { makes } from './making-place.ts'
 import Navigation from './Navigation.svelte'
@@ -1150,7 +1152,7 @@ async function askAgent(what: SetUp, product?: string) {
  * that just happened.
  */
 async function showMap(by: number) {
-  const asks = document.querySelector(`#slot-${by} iframe`)
+  const asks = frameIn(document.getElementById(`slot-${by}`))
   if (!asks || !(await isActivated(asks))) return false
   return showBeside(by, 'flab/agents', ['run'])
 }
@@ -1178,19 +1180,30 @@ async function showBeside(by: number, which: string | Tool, without: string[] = 
   await tick()
   const panel = document.getElementById(`slot-${id}`)
   panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  const frame = panel?.querySelector('iframe') ?? undefined
+  const frame = frameIn(panel)
   // The press was in the panel that wanted it.
   brings(frame)
   frame?.focus({ preventScroll: true })
   // A tool that is still loading gets it again, unless the person has gone elsewhere since.
   const again = () => {
-    if (document.activeElement !== frame) return
+    if (withKeyboard() !== frame) return
     frame?.blur()
     brings(frame)
     frame?.focus({ preventScroll: true })
   }
   if (isNew) panel?.addEventListener('flab:ready', again, { once: true })
   return true
+}
+
+/** Shows the page of a server on this computer beside the panel where the person pressed its address. */
+async function showLocal(address: string, by: number) {
+  const id = rooms.find(({ workspace }) => workspace.id === current)?.board.openWeb(address, by)
+  if (id === undefined) return
+  views.get(current)?.show(id)
+  await tick()
+  const panel = document.getElementById(`slot-${id}`)
+  panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  panel?.focus({ preventScroll: true })
 }
 
 const hasTools = (id: WorkspaceId) =>
@@ -1257,7 +1270,7 @@ let next = $state.raw<{ said: string; does: string; go(): unknown }>()
 let saidIn: HTMLIFrameElement | undefined
 $effect(() => {
   if (!said) return
-  const at = document.activeElement
+  const at = withKeyboard()
   if (at instanceof HTMLIFrameElement) saidIn = at
   // On a button of these words, it came from where it was before.
   else if (!at?.closest('[role=status]')) saidIn = undefined
@@ -1941,7 +1954,7 @@ function findTalk(words: string) {
 let before: Element | null = null
 
 function openCommands() {
-  if (!dialog) before = document.activeElement
+  if (!dialog) before = withKeyboard()
   dialog = 'commands'
   inFront = []
   const board = rooms.find(({ workspace }) => workspace.id === current)?.board
@@ -1955,7 +1968,7 @@ async function openCommandsFromTool() {
 }
 
 function newWork(below?: Work) {
-  if (!dialog) before = document.activeElement
+  if (!dialog) before = withKeyboard()
   newBelow = below
   dialog = 'new-work'
 }
@@ -1977,19 +1990,19 @@ function wordsFor({ ref }: Work) {
 }
 
 function openLinks(work: Work, answer?: (changed: boolean) => void) {
-  if (!dialog) before = document.activeElement
+  if (!dialog) before = withKeyboard()
   linksOf = answer ? { work, answer } : { work }
   dialog = 'links'
 }
 
 function openAttached(work: Work, answer?: (changed: boolean) => void) {
-  if (!dialog) before = document.activeElement
+  if (!dialog) before = withKeyboard()
   attachedOf = answer ? { work, answer } : { work }
   dialog = 'attach'
 }
 
 function openNotes(work: Work, show: NotesShow = 'text', answer?: (changed: boolean) => void) {
-  if (!dialog) before = document.activeElement
+  if (!dialog) before = withKeyboard()
   notesOf = { work, show, ...(answer && { answer }) }
   dialog = 'notes'
 }
@@ -2055,7 +2068,7 @@ async function seenClosed() {
 /** The plan of the commit is the question here. */
 async function saveFactory(tool: Tool, target: Ref, values: ActionValues | undefined) {
   if (tool.from === 'flab' ? isBusy() : !mayInterrupt()) return { result: 'declined' } as const
-  before = document.activeElement
+  before = withKeyboard()
   const result = await factorySave?.save(tool.title, target, values)
   giveBack()
   return result ?? ({ result: 'declined' } as const)
@@ -2200,7 +2213,7 @@ const isWithoutProduct = () => products.value?.length === 0 || hasNoProducts()
 
 function startRun() {
   if (isWithoutProduct()) return toAddProduct()
-  if (!dialog) before = document.activeElement
+  if (!dialog) before = withKeyboard()
   dialog = 'start'
 }
 
@@ -2215,7 +2228,7 @@ async function startForTool(tool: Tool, target: Ref): Promise<ActionResult> {
   }
   // Flab's own tools ask only when somebody presses the button, also soon after another question.
   if (tool.from === 'flab' ? isBusy() : !mayInterrupt()) return { result: 'declined' }
-  before = document.activeElement
+  before = withKeyboard()
   const started = await new Promise<boolean>((answer) => {
     startFrom = { work, answer }
     dialog = 'start'
@@ -2245,7 +2258,7 @@ $effect(() => {
 
 function checkHere(ticket?: Ticket, answer?: (started: boolean) => void) {
   if (isWithoutProduct()) return toAddProduct()
-  if (!dialog) before = document.activeElement
+  if (!dialog) before = withKeyboard()
   checking = { ...(ticket && { ticket }), ...(answer && { answer }) }
   dialog = 'check'
 }
@@ -2258,7 +2271,7 @@ async function checkForTool(tool: Tool, target: Ref): Promise<ActionResult> {
     return { result: 'refused', reason: 'There is no product yet. Add one in Setup.' }
   }
   if (tool.from === 'flab' ? isBusy() : !mayInterrupt()) return { result: 'declined' }
-  before = document.activeElement
+  before = withKeyboard()
   const started = await new Promise<boolean>((answer) => checkHere(pull, answer))
   return { result: started ? 'done' : 'declined' }
 }
@@ -2269,7 +2282,7 @@ async function checkForTool(tool: Tool, target: Ref): Promise<ActionResult> {
  */
 function ask(question: Omit<Asking, 'answer'>, theyBegan = false) {
   if (asking || allowing || (!theyBegan && !mayInterrupt())) return Promise.resolve(false)
-  before = document.activeElement
+  before = withKeyboard()
   return new Promise<boolean>((resolve) => {
     asking = {
       ...question,
@@ -2285,7 +2298,7 @@ function ask(question: Omit<Asking, 'answer'>, theyBegan = false) {
 /** Shows the command of an action before it runs for the first time. The rest is as for `ask`. */
 function allowCommand(asks: ActionAsks, theyBegan: boolean) {
   if (asking || allowing || (!theyBegan && !mayInterrupt())) return Promise.resolve(false)
-  before = document.activeElement
+  before = withKeyboard()
   return new Promise<boolean>((resolve) => {
     allowing = {
       ...asks,
@@ -2822,7 +2835,7 @@ const services: Services = {
     const done = way.now && (await doneBy(action, target, values))
     return { agreed: true, ...(done && { after: sayAfter(done) }) }
   },
-  async onOpen(tool, address, { isGiven, open, isSure, hold }) {
+  async onOpen(tool, address, { isGiven, open, isSure, hold }, by) {
     await seenClosed()
     const isOwn = tool.from === 'flab'
     const url = URL.canParse(address) ? new URL(address) : undefined
@@ -2843,22 +2856,26 @@ const services: Services = {
     // Where it can have been a press beside the tool, Flab asks, as for all that happens at once.
     const isNow = !hold && isAllowed && isSure && !isNamed
     if (isNow && !(isOwn ? !isBusy() : mayInterrupt())) return false
-    if (isNow && open(url.href)) return true
+    // The window of the app lets nothing through to another port, so there it stays the browser.
+    const isHere = !hold && !inApp && api.localPage !== undefined && isLocal(url)
+    const show = isHere ? (href: string) => void showLocal(href, by) : undefined
+    const place = show ? 'beside it' : inApp ? 'in your browser' : 'in a new tab'
+    if (isNow && open(url.href, show)) return true
     // What comes too late or is in doubt needs one more press, and what isn't allowed yet a yes.
     const lasts = !hold && !isAllowed && !isNamed && api.links !== undefined
     const agreed = await askIn(hold, {
       title: lasts ? `Open links to ${url.host} from this tool?` : `Open ${url.host}?`,
-      text: `The tool ${quoted(tool.title)} wants to open this address in ${inApp ? 'your browser' : 'a new tab'}. Whoever is there can read all of it.${lasts ? ` After your yes, Flab doesn’t ask again for ${url.host} and this tool, and the tool can put what it reads into such an address.` : ''}`,
+      text: `The tool ${quoted(tool.title)} wants to open this address ${place}. Whoever is there can read all of it.${lasts ? ` After your yes, Flab doesn’t ask again for ${url.host} and this tool, and the tool can put what it reads into such an address.` : ''}`,
       exactly: url.href,
       yes: lasts ? 'Open them' : 'Open it',
       // From the press itself: WebKit opens nothing once the dialog has closed.
       press: () => {
-        openWindow(url.href)
+        ;(show ?? openWindow)(url.href)
         if (lasts) void api.links?.allow(tool.name, url.origin)
       },
       no: lasts ? 'Don’t open them' : 'Don’t open it',
       line: {
-        would: `open ${url.host} in ${inApp ? 'your browser' : 'a new tab'}`,
+        would: `open ${url.host} ${place}`,
         text: 'Whoever is there can read all of this address.',
       },
     }, isNow)

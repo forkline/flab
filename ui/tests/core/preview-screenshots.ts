@@ -148,7 +148,8 @@ async function take(
     // As if the frame had the process of the page, and worked all the time.
     await page.evaluate(() => {
       const work = () => {
-        if (document.querySelector('iframe[title="Factory floor"]'))
+        const places = [...document.querySelectorAll('.framed')]
+        if (places.some((one) => one.shadowRoot?.querySelector('iframe[title="Factory floor"]')))
           for (const end = performance.now() + 2_000; performance.now() < end; );
         setTimeout(work, 30)
       }

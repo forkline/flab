@@ -163,7 +163,7 @@ test('a tool cannot touch the shell or keep browser data', async ({ page, contex
   expect(errors).toEqual({
     document: 'SecurityError',
     location: 'SecurityError',
-    sibling: 'SecurityError',
+    sibling: 'TypeError', // No tool finds another frame, not even to send it a message.
     frameElement: 'TypeError', // It is null.
     cookie: 'SecurityError',
     localStorage: 'SecurityError',

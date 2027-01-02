@@ -4,6 +4,7 @@
  * `Escape`, with a press elsewhere, or when the keyboard leaves. It never covers the field.
  */
 import { type Snippet, tick, untrack } from 'svelte'
+import { withKeyboard } from '../frames.ts'
 
 interface Props {
   /** For the ids of elements. */
@@ -106,7 +107,7 @@ $effect(() => {
     const at = event.target as Node
     if (!button.contains(at) && !panel?.contains(at)) close()
   }}
-  onblur={() => document.activeElement instanceof HTMLIFrameElement && close()}
+  onblur={() => withKeyboard() instanceof HTMLIFrameElement && close()}
 />
 
 <div
