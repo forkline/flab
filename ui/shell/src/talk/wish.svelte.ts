@@ -23,7 +23,10 @@ export class Wish {
   #type = $state.raw<{ product: string; type: PlaceType }>()
   /** The files to take along. None is ticked at first. */
   readonly taken = new SvelteSet<string>()
+  /** What Flab found where it looked last, which can be at another product: see `at`. */
   where = $state.raw<Where>()
+  /** The repository that the page was about, which its product doesn't have any more. */
+  gone = $state<string>()
   problem = $state<string>()
   engines = $state.raw<string[]>([])
   engine = $state('')
@@ -39,6 +42,10 @@ export class Wish {
   /** Goes up each time that it looks. */
   #turn = 0
   #product = $state('')
+  /** The repository of that product, once the person chose one or saw which one it is. */
+  #repository = $state<string>()
+  /** All of that product, which stay known while Flab looks at one and when it can't. */
+  #repositories = $state.raw<string[]>([])
 
   constructor(talks: Talks, usual?: Usual) {
     this.#talks = talks
@@ -92,7 +99,8 @@ export class Wish {
   /** The mode of the engine's own settings where the message would go, as far as Flab knows it. */
   ownMode(product: string) {
     const about = this.about[this.engine]
-    return ownModeOf(this.engine, about, this.type(product), this.where)
+    const where = this.at(this.chosen === FLAB ? FLAB : product)
+    return ownModeOf(this.engine, about, this.type(product), where)
   }
 
   /** What the engine could be asked for when it last began there. */
@@ -124,15 +132,36 @@ export class Wish {
     return this.#product === FLAB
   }
 
-  /** Looks at the folder of the product, or your Flab repository, which changes nothing in it. */
+  /** What is known of this product, and nothing of the one before it. */
+  at(product: string): Where | undefined {
+    return this.#product === product ? this.where : undefined
+  }
+
+  /** The repositories to choose from, and the one that is chosen, whether Flab can look at it or not. */
+  repositories(product: string) {
+    return this.#product === product ? this.#repositories : []
+  }
+
+  isRepository(name: string) {
+    return this.#repository === name
+  }
+
+  /**
+   * Looks at the folder of the product, or your Flab repository, which changes nothing in it.
+   * Without a `repository` it stays the one that it was.
+   */
   async look(product: string, repository?: string) {
     const mine = ++this.#turn
     // Nothing of the last one counts any more.
     if (product !== this.#type?.product) this.#type = undefined
-    if (product !== this.#product || (repository && repository !== this.where?.repository)) {
+    if (product !== this.#product || (repository && repository !== this.#repository)) {
       this.where = undefined
+      this.#repository = repository
+      this.gone = undefined
+      // A file of the same name in another repository is another file.
       this.taken.clear()
     }
+    if (product !== this.#product) this.#repositories = []
     this.#product = product
     this.problem = undefined
     if (!product) return
@@ -140,8 +169,17 @@ export class Wish {
       const where =
         product === FLAB
           ? await this.#talks.flabPlace()
-          : await this.#talks.where(product, repository)
+          : await this.#find(product, this.#repository)
       if (mine !== this.#turn) return
+      if (product !== FLAB) {
+        if (this.#repository && this.#repository !== where.repository) {
+          this.gone = this.#repository
+          this.#type = undefined
+          this.taken.clear()
+        }
+        this.#repository = where.repository
+        this.#repositories = where.repositories
+      }
       this.where = where
       const known = new Set(where.changed.filter(({ stays }) => !stays).map(({ path }) => path))
       for (const path of this.taken) if (!known.has(path)) this.taken.delete(path)
@@ -150,26 +188,42 @@ export class Wish {
     }
   }
 
+  /** The first repository of the product only if it has this one no more. */
+  async #find(product: string, repository: string | undefined): Promise<Where> {
+    try {
+      return await this.#talks.where(product, repository)
+    } catch (error) {
+      const first = repository && (await this.#talks.where(product).catch(() => undefined))
+      if (!first || first.repositories.includes(repository)) throw error
+      return first
+    }
+  }
+
   /** What is chosen. A place that isn't possible is never replaced by another one without a word. */
   type(product: string): PlaceType | undefined {
     if (this.chosen === FLAB) return 'flab'
     if (!product) return 'empty'
-    const type = this.#type?.product === product ? this.#type.type : 'copy'
-    return type === 'copy' && this.where?.no_copy !== undefined ? undefined : type
+    const isGone = this.gone !== undefined && this.#product === product
+    const usual = isGone ? undefined : 'copy'
+    const type = this.#type?.product === product ? this.#type.type : usual
+    return type === 'copy' && this.at(product)?.no_copy !== undefined ? undefined : type
   }
 
   choose(product: string, type: PlaceType) {
     this.#type = { product, type }
+    this.gone = undefined
   }
 
   place(product: string): NewPlace | undefined {
     const type = this.type(product)
     if (type === 'empty') return { type }
     // Only once the person can see which folder it is.
-    if (type === 'flab') return this.looksAtFlab && this.where ? { type } : undefined
-    if (!this.where || !type) return
-    const { repository, commit, included } = this.where
-    if (type === 'folder') return { type, repository }
+    if (type === 'flab')
+      return this.looksAtFlab && this.where ? { type, seen: this.where.folder } : undefined
+    const where = this.at(product)
+    if (!where || !type) return
+    const { repository, commit, included, folder: seen } = where
+    if (type === 'folder') return { type, repository, seen }
     return {
       type,
       repository,
@@ -177,12 +231,25 @@ export class Wish {
       taken: [...this.taken],
       // Those that the person saw, and no others.
       included: included.map(({ path }) => path),
+      seen,
     }
   }
 
-  /** Changes when a message would go somewhere else, not when Flab learns how an engine begins. */
+  /**
+   * Changes when a message would go somewhere else, or to another engine, and not when Flab learns
+   * how an engine begins.
+   */
   sign(product: string) {
-    return JSON.stringify([product, this.place(product), this.engine, this.model, this.mode])
+    const place = this.place(product)
+    const repository = place && 'repository' in place ? place.repository : undefined
+    const seen = place && 'seen' in place ? place.seen : undefined
+    const { engine, model, mode } = this
+    return JSON.stringify([product, place?.type, repository, seen, engine, model, mode])
+  }
+
+  /** Changes when other files would be there, such as after a commit. */
+  files(product: string) {
+    return JSON.stringify(this.place(product))
   }
 
   /** The next conversation begins with the default again. */
@@ -190,5 +257,7 @@ export class Wish {
     this.#type = undefined
     this.#mode = { engine: '', name: '' }
     this.taken.clear()
+    this.where = undefined
+    this.#repository = undefined
   }
 }

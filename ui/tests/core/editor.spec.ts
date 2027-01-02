@@ -281,6 +281,8 @@ test('it names the editor that opened, also if another one is chosen meanwhile',
   await counts(button)
   await button.click()
   await expect(shown(page)).toHaveText('Opening VS Code…')
+  // Flab opens the one that is set when the press arrives there.
+  await expect.poll(() => desk.starts().length).toBe(1)
   bench.changeSettings({ editor: 'vscodium' })
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   const next = slot(page, 'Conversation').locator('.your-editor .says > :first-child')

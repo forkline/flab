@@ -365,49 +365,60 @@ async function kept(bench: Bench) {
   return JSON.parse(JSON.stringify({ waiting: waiting.length, turn, chosen_mode, chosen_model }))
 }
 
-test('a first message without an answer begins one conversation, also if its mode is known by then', async ({
-  page,
-  create,
-}) => {
-  const bench = await create()
-  engine(bench, 'free')
-  await bench.serve()
-  await openTalk(page, bench)
-  await says(page, 'Mode not known yet')
-  const begins = /\/api\/conversations$/
-  const keys: string[] = []
-  page.on('request', (request) => {
-    if (request.method() === 'POST' && begins.test(new URL(request.url()).pathname))
-      keys.push(request.postDataJSON().key)
-  })
-  // Flab gets it, and its answer doesn't arrive.
-  await page.route(begins, async (route) => {
-    if (route.request().method() !== 'POST') return route.fallback()
-    await route.fetch()
-    await route.abort()
-  })
-  await write(page, 'First')
-  await expect(strip(page)).toContainText('Flab didn’t answer, so your message may have arrived')
-  // By itself, the page asks once more.
-  await expect.poll(() => keys.length).toBe(2)
-  await expect.poll(async () => (await bench.flab('conversations')).conversations.length).toBe(1)
-  await expect.poll(async () => (await kept(bench)).waiting).toBe(1)
-  await expect(strip(page)).toContainText('Flab didn’t answer, so your message may have arrived')
+for (const again of ['sent again', 'sent again after the page is opened again'] as const)
+  test(`a first message without an answer begins one conversation when its mode is known by then: ${again}`, async ({
+    page,
+    create,
+  }) => {
+    const bench = await create()
+    engine(bench, 'free')
+    await bench.serve()
+    await openTalk(page, bench)
+    await says(page, 'Mode not known yet')
+    const begins = /\/api\/conversations$/
+    const sent: { key: string; shown_mode?: { type: string } }[] = []
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && begins.test(new URL(request.url()).pathname))
+        sent.push(request.postDataJSON())
+    })
+    // Flab gets it, and its answer doesn't arrive.
+    await page.route(begins, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      await route.fetch()
+      await route.abort()
+    })
+    await write(page, 'First')
+    const unsure = 'Flab didn’t answer, so your message may have arrived'
+    await expect(strip(page)).toContainText(unsure)
+    // By itself, the page asks once more.
+    await expect.poll(() => sent.length).toBe(2)
+    await expect.poll(async () => (await bench.flab('conversations')).conversations.length).toBe(1)
+    await expect.poll(async () => (await kept(bench)).waiting).toBe(1)
+    await expect(strip(page)).toContainText(unsure)
 
-  // Opening the list tells the page how the engine began for it.
-  await openChoice(page)
-  await says(page, 'Asks nothing')
-  await page.keyboard.press('Escape')
-  await expect(field(page)).toHaveValue('First')
-  await page.unroute(begins)
-  await click(page, 'Send')
-  await expect(waiting(page)).toContainText('the engine began in the mode “Full access”')
-  expect(keys).toHaveLength(3)
-  expect(new Set(keys).size).toBe(1)
-  expect((await bench.flab('conversations')).conversations).toHaveLength(1)
-  expect(await kept(bench)).toEqual({ waiting: 1, turn: 0 })
-  await expect(answers(page)).toHaveCount(0)
-})
+    if (again === 'sent again') {
+      // Opening the list tells the page how the engine began for it. Nobody chose anything by that.
+      await openChoice(page)
+      await says(page, 'Asks nothing')
+      await page.keyboard.press('Escape')
+      await expect(strip(page)).toContainText(unsure)
+    } else {
+      await page.reload()
+      await says(page, 'Asks nothing')
+    }
+    await expect(field(page)).toHaveValue('First')
+    await page.unroute(begins)
+    await click(page, 'Send')
+    await expect(waiting(page)).toContainText('the engine began in the mode “Full access”')
+    expect(sent).toHaveLength(3)
+    expect(new Set(sent.map(({ key }) => key)).size).toBe(1)
+    // What the field says by now makes it no other request.
+    const now = again === 'sent again' ? 'unknown' : 'mode'
+    expect(sent.map((one) => one.shown_mode?.type)).toEqual(['unknown', 'unknown', now])
+    expect((await bench.flab('conversations')).conversations).toHaveLength(1)
+    expect(await kept(bench)).toEqual({ waiting: 1, turn: 0 })
+    await expect(answers(page)).toHaveCount(0)
+  })
 
 const wait =
   'You can choose a mode as soon as OpenCode has started. To choose before that, take the message back.'

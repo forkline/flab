@@ -350,6 +350,44 @@ fn what_a_crash_left_unfinished_goes_after_a_day() {
     assert!(new.exists());
 }
 
+/// The pictures are a part of what was asked for, as the words and the choices are.
+#[test]
+fn a_first_message_sent_again_with_other_pictures_is_another_one() {
+    let bench = Bench::talking(&takes_pictures(2));
+    let server = bench.serve();
+    let [first, other] = [gif(2, 2), gif(3, 3)].map(|bytes| add(&server, &bytes));
+    let ask = |key: &str, pictures: &Value| {
+        let new = json!({"text": "Look", "pictures": pictures, "key": key});
+        server.request("POST", "/api/conversations", Some(&new))
+    };
+    let (status, made) = ask("k1", &json!([first]));
+    assert_eq!(status, 200, "{made}");
+    let own = id(&made);
+    wait_for(&server, &own, "ready");
+    for pictures in [
+        json!([]),
+        json!([other]),
+        json!([first, other]),
+        json!([first, "gone"]),
+    ] {
+        let (status, refused) = ask("k1", &pictures);
+        assert_eq!(status, 409, "{pictures}: {refused}");
+        assert_eq!(refused["conversation"], own.as_str(), "{pictures}");
+    }
+    let list = server.get("/api/conversations");
+    assert_eq!(list["conversations"].as_array().unwrap().len(), 1);
+    assert_eq!(messages(&server, &own).len(), 1);
+    assert_eq!(engine_got(&bench).len(), 1);
+
+    // The same one goes on, and the other picture still waits for a message of its own.
+    let (status, again) = ask("k1", &json!([first]));
+    assert_eq!((status, id(&again)), (200, own.clone()), "{again}");
+    let (status, next) = ask("k2", &json!([other]));
+    assert_eq!(status, 200, "{next}");
+    assert_ne!(id(&next), own);
+    wait_for(&server, &id(&next), "ready");
+}
+
 /// A picture that a conversation has isn't one that waited too long.
 #[test]
 fn a_picture_of_another_conversation_is_said_to_be_there() {

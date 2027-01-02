@@ -827,12 +827,18 @@ impl View {
     }
 }
 
-/// Runs something that blocks in a place where that's fine.
+/// Runs something that blocks in a place where that's fine. Work that hadn't begun when Flab stops
+/// never begins, which is an ordinary error. A panic of the work goes on here.
 pub(crate) async fn apart<T: Send + 'static>(
     work: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
-    let done = tokio::task::spawn_blocking(work).await;
-    done.expect("it doesn't panic")
+    match tokio::task::spawn_blocking(work).await {
+        Ok(done) => done,
+        Err(error) => match error.try_into_panic() {
+            Ok(panic) => std::panic::resume_unwind(panic),
+            Err(_) => Err(Error::Git("Flab is stopping, so this didn't begin".into())),
+        },
+    }
 }
 
 struct Filters {
@@ -938,6 +944,22 @@ mod tests {
         let line = "git init -q -b main . && echo a > a && git add a && git commit -qm a";
         run(dir.path(), &line.replace("init", &format!("init {init}")));
         dir
+    }
+
+    #[tokio::test]
+    async fn work_that_never_begins_because_flab_stops_is_an_ordinary_error() {
+        let stopped = tokio::runtime::Runtime::new().unwrap();
+        let there = stopped.handle().clone();
+        stopped.shutdown_background();
+        let _there = there.enter();
+        let done = apart(|| Ok(())).await;
+        assert!(matches!(done, Err(Error::Git(why)) if why.contains("stopping")));
+    }
+
+    #[tokio::test]
+    #[should_panic(expected = "the work broke")]
+    async fn a_panic_of_the_work_still_shows() {
+        let _ = apart(|| -> Result<()> { panic!("the work broke") }).await;
     }
 
     fn ask(view: &View, args: &[&str]) -> Result<String> {

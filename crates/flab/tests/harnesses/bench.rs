@@ -455,6 +455,7 @@ impl<'a> Chat<'a> {
             place: Place::Empty,
             automation: None,
             makes: None,
+            asked: None,
             engine: Engine {
                 name: "harness".into(),
                 command: (harness.command)(chat.dir.path()),

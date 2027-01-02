@@ -23,14 +23,16 @@ The test “in my own folder, the page says so in quiet words” in [talk.spec.t
 
 - The form took the first look at a folder for a change to another product, because it had looked at none before.
 - That this is what happened on GitHub is inferred. The page looked like it, and nothing else that was tried brings it about.
+- Reading the code found three other ways in which a choice could be replaced. What counts now is in [0055](../decisions/0055-where-a-conversation-works.md#what-you-chose-stays-chosen).
 
 ## What follows
 
-- A choice belongs to the product that it was made for. Only a change to another product clears it, and not the first look.
-- The tests hold the events back, choose, and then send. Another one changes the product.
+- A choice belongs to the product that it was made for. Only a change to another product clears it, and not the first look. The repository stays too.
+- What the page sends by itself is only what it still shows ([0055](../decisions/0055-where-a-conversation-works.md#what-you-chose-stays-chosen)).
+- There is a test for each of them. They hold answers of Flab back, or stop it and start it again.
 
 ## Repeat it
 
-In `ui/`: `FLAB_WEBKIT=1 pnpm exec playwright test tests/core/talk.spec.ts --project=core --project=webkit -g "a place chosen"`. Without the change in `ui/shell/src/talk/wish.svelte.ts`, the one for “In my own folder” fails.
+In `ui/`: `FLAB_WEBKIT=1 pnpm exec playwright test tests/core/talk.spec.ts --project=core --project=webkit -g "stays? chosen|first message"`.
 
 **Not tested:** Firefox, and how long the events take to come on a slow connection to Flab.

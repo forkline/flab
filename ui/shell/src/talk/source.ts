@@ -70,6 +70,10 @@ export interface ChangedFile {
   stays?: string
 }
 
+/**
+ * `seen` is the folder that the page shows. Flab only compares it, and begins nothing if its settings
+ * name another one now.
+ */
 export type NewPlace =
   | {
       type: 'copy'
@@ -77,10 +81,11 @@ export type NewPlace =
       commit: string | undefined
       taken: string[]
       included: string[]
+      seen: string
     }
-  | { type: 'folder'; repository: string }
+  | { type: 'folder'; repository: string; seen: string }
   /** Your Flab repository itself. Which folder that is, only Flab says. */
-  | { type: 'flab' }
+  | { type: 'flab'; seen: string }
   | { type: 'empty' }
 
 export interface NewTalk {
@@ -220,12 +225,13 @@ export type AddedPicture =
     }
 
 /**
- * - `refused`: nothing happened, and `reason` says why.
+ * - `refused`: nothing happened, and `reason` says why. With a `conversation`, the message had arrived
+ *   there, and was sent again with other choices.
  * - `unknown`: nobody can tell. Asking again with the same `key` is safe.
  */
 export type Talked =
   | { result: 'done'; conversation: Conversation; taken_back?: TakenBack[] }
-  | { result: 'refused'; reason: string }
+  | { result: 'refused'; reason: string; conversation?: string | undefined }
   | { result: 'unknown'; reason?: string | undefined }
 
 /** A conversation with the places where the words are. Every `text` in it is data. */
@@ -386,6 +392,8 @@ export interface EditorsHere {
 export interface Talks {
   /** All of them, the newest first, with what each takes on the disk. */
   all(): Promise<{ conversations: ConversationSummary[]; more: boolean; left?: LeftOver[] }>
+  /** This one as it is now. Nothing if nobody can say it. */
+  one(id: string): Promise<Conversation | undefined>
   /** Only looks, and starts nothing. */
   editors(): Promise<EditorsHere>
   /** Opens its folder. Only for a press on Flab's own button, and never for a tool that asks. */
@@ -478,7 +486,7 @@ export function talksOf({ get, post, give, picture, pathOf }: Core): Talks {
     } catch (error) {
       // Flab says no before it does anything. When it fails, it may have done a part.
       if (error instanceof Refusal && error.status < 500)
-        return { result: 'refused', reason: error.message }
+        return { result: 'refused', reason: error.message, conversation: error.conversation }
       return { result: 'unknown', reason: error instanceof Refusal ? error.message : undefined }
     }
   }
@@ -515,6 +523,7 @@ export function talksOf({ get, post, give, picture, pathOf }: Core): Talks {
       }
     },
     all: () => get('conversations?sizes=true&limit=500') as ReturnType<Talks['all']>,
+    one: (id) => (get(pathOf('conversations', id)) as Promise<Conversation>).catch(() => undefined),
     editors: () => get('editors') as Promise<EditorsHere>,
     openInEditor: (id) => outcome(of(id, 'open-in-editor'), {}),
     async isGone(id) {
@@ -652,6 +661,7 @@ export const noTalks: Talks = {
   begin: refused,
   all: async () => ({ conversations: [], more: false }),
   search: async () => ({ conversations: [], more: false }),
+  one: async () => undefined,
   editors: async () => ({ editors: [], usual: null, problem: null }),
   openInEditor: async () => ({ result: 'refused', reason }),
   isGone: async () => false,

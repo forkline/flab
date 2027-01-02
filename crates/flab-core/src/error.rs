@@ -18,6 +18,10 @@ pub enum Error {
     /// changed.
     #[error("{message}")]
     Outdated { message: String, revision: u64 },
+    /// The key belongs to this conversation, which was asked for with something else. Nothing
+    /// happened.
+    #[error("the key was already used in conversation {conversation}, for something else")]
+    UsedBefore { conversation: String },
     /// Whoever asks has no right to this.
     #[error("{0}")]
     NotAllowed(String),

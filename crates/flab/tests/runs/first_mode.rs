@@ -287,6 +287,36 @@ fn the_mode_is_the_one_that_the_engine_has_with_the_usual_model() {
     assert_eq!(about(&server)["empty"]["mode"]["mode"], "ask");
 }
 
+/// The page can learn the mode between two tries. That is no other choice.
+#[test]
+fn a_request_that_comes_again_is_the_same_one_with_what_the_field_says_by_then() {
+    let bench = Bench::simple();
+    add(&bench, "one", &begins_in("free"));
+    let server = bench.serve();
+    let unknown = json!({"type": "unknown"});
+    let known = json!({"type": "mode", "mode": "free", "asks": "never", "words": "Asks nothing"});
+    let first = talk(&server, "k", json!({"shown_mode": unknown}));
+    assert!(!first["held"].is_null(), "{first}");
+
+    for shown in [&known, &json!({"type": "none"}), &Value::Null] {
+        let again = talk(&server, "k", json!({"shown_mode": shown}));
+        assert_eq!(id(&again), id(&first), "{shown}");
+        // It was sent after reading the first one, so that one counts.
+        assert_eq!(again["shown_mode"], unknown, "{shown}");
+        assert_eq!(again["held"], first["held"], "{shown}");
+        assert_eq!(again["turn"], 0, "{shown}");
+    }
+    let mut new = json!({"text": "Hello", "key": "k", "engine": "one", "shown_mode": known});
+    new["mode"] = json!("free");
+    let (status, refused) = server.request("POST", "/api/conversations", Some(&new));
+    assert_eq!(
+        (status, &refused["conversation"]),
+        (409, &json!(id(&first)))
+    );
+    let list = server.get("/api/conversations");
+    assert_eq!(list["conversations"].as_array().unwrap().len(), 1);
+}
+
 #[test]
 fn whoever_read_nothing_about_the_mode_is_not_held() {
     let bench = Bench::simple();

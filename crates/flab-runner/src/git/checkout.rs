@@ -501,9 +501,7 @@ async fn copy_ignored(
     let mut copied = Vec::new();
     for name in names {
         let (from, to) = (checkout.join(&name), worktree.join(&name));
-        let copying = tokio::task::spawn_blocking(move || copy(&from, &to));
-        let done = copying.await.expect("copying doesn't panic");
-        done.map_err(at(&checkout.join(&name)))?;
+        apart(move || copy(&from, &to).map_err(at(&from))).await?;
         copied.push(name);
     }
     Ok(copied)

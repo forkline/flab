@@ -42,7 +42,7 @@ The place is always on the screen, in a quiet line below the field, and "In your
 
 So that you can ask an agent to write a factory, a product's checks or an automation, a conversation without a product can work in your Flab repository itself. It is "my folder" for that one folder, and everything that holds there holds here: who may start it, what you see before and in it, that two can work there and say so, resuming, listing and removing, which takes nothing of the folder.
 
-- **Flab names the folder, never a request.** It is the one in the settings. A request with a path is refused. Without a Flab repository, or if its folder is gone, nothing starts, and the form leads to "Setup".
+- **Flab names the folder, never a request.** It is the one in the settings. A request with a path is refused. It can only say which folder the person saw, and that one is [just compared](#what-you-chose-stays-chosen). Without a Flab repository, or if its folder is gone, nothing starts, and the form leads to "Setup".
 - **It isn't a copy,** because a product is read as it is now, without a commit, and a tool or a factory draft is shown from the folder. What you would change in a copy, Flab wouldn't see.
 - **The formats come from Flab.** The agent there has one more operation, `definition_guide`, with the format of a factory, of a product's checks and of an automation, good practice and examples that pass `flab check` ([0031](0031-operations-for-agents.md#the-formats-of-definitions)). No other conversation has it.
 - **Flab's words are a start, not an order.** "Make a factory with an agent" on the Factories page and three commands put a prompt into the field, which you read and send ([0102](0102-first-start-without-a-tour.md#decision)). It asks once, makes one small thing, runs `flab check`, and commits, installs and pushes nothing.
@@ -71,13 +71,32 @@ Flab makes no copy, no commit and no branch, and can't take anything back. It no
 
 Two conversations in "my folder" are allowed. Where you choose the place, and in "About this conversation", stands which other one works there. Flab can't keep them apart, just as it can't keep an engine apart from your editor.
 
+### What you chose stays chosen
+
+What you choose is for the product that it was chosen for, also before Flab has looked there. A file that you ticked is one of that repository, and never the one of the same name in another.
+
+If nobody answers for a first message, the page sends it again by itself only while everything that it was chosen with is what it was: the place with its repository, folder, commit and files, the engine, the model and the mode. Otherwise it says what changed, keeps the message, and waits until you press "Send", which sends it with what the page shows then. If you change the words, the cards or the pictures after that, it is another message, which can begin a second conversation. The page says so, and tells you to look above first.
+
+The page also sends the folder that it shows. The core never works there because of that: the folder is always the one that your settings name. If that is another one than the page showed, the core says both and begins nothing, and the page looks again.
+
+It keeps its key, also after the page was opened again, so the core knows a message that had arrived. The core keeps what each conversation was asked for with: the place with its repository, folder, commit and files, the engine, the model, the mode and the workspace, as they came. It compares that, and not what became of it, because a default or the checkout can have moved on since. What the field [said about a mode](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field) that you didn't choose isn't compared either, because Flab can learn it between two tries. What it said at the first one counts.
+
+| The same key comes with | What the core does |
+| --- | --- |
+| The same message, with its cards and [pictures](0061-a-conversation.md#pictures-in-a-message), and the same choices | Goes on with the conversation that is there. It starts its runner if none works on it, but not while a message is held. |
+| Anything else, or the conversation is from a version of Flab that didn't keep this | Starts nothing and makes nothing. It answers with the id of the conversation that is there. |
+
+On the second answer, the page says in which conversation the message had arrived and where that one works, and offers to open it. It opens nothing by itself, and the words stay in the field. Who presses "Send" after that wants a new conversation, so it begins one with what is chosen then.
+
+"Send" waits for half a second when the choices or the files that would go along have changed, so nothing goes along that appeared only as you pressed.
+
 ### When there is no copy
 
 | Case | What Flab does |
 | --- | --- |
 | The product isn't a Git repository, or has no commit yet | Says why, and offers "my folder" or an empty one |
 | Its `.git` belongs to another folder, or the settings there name another one | Says why, and takes no other repository in its place ([0008](0008-one-runner-per-run.md#the-settings-of-a-folder-start-nothing)) |
-| The product has several repositories | You choose one. The first is the default. |
+| The product has several repositories | You choose one. The first is the default. Yours stays chosen as long as the product has it. If it hasn't any more, the page says so, and you choose again where it works. If Flab can't look at yours, the others stay there to choose from. |
 | Making the copy fails, for example in a partial clone | Shows what Git said. Your message stays in the field. |
 | A large repository | Works. 50,000 files with 440 MB took 3.5 s, and as much space for each conversation ([experiment 25](../experiments/0025-what-a-conversation-needs.md)). The screen says that it's copying. |
 

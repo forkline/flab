@@ -49,10 +49,7 @@ const drafts = (page: Page) =>
 const cursor = (page: Page) =>
   field(page).evaluate((one: HTMLTextAreaElement) => [one.selectionStart, one.selectionEnd])
 
-/**
- * A tab on a new conversation that has all it chooses from. What arrives later gives the words
- * another key, and both tabs of a test count as the one in front.
- */
+/** A tab on a new conversation that has all it chooses from. */
 const settled = (page: Page) =>
   expect(press(page, 'Where it works: In a private copy')).toBeVisible()
 

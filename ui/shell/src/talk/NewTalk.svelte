@@ -42,6 +42,7 @@ $effect(() => {
   if (about && !about.missing) wish.check(wish.engine)
 })
 const inFlab = $derived(wish.chosen === FLAB)
+const where = $derived(wish.at(product))
 </script>
 
 {#if isFirst && !isWritten && !workOn}
@@ -85,12 +86,21 @@ const inFlab = $derived(wish.chosen === FLAB)
     </p>
     {#if inFlab && onSetUp}<button type="button" onclick={onSetUp}>Open Setup</button>{/if}
   </div>
-{:else if product && wish.where?.no_copy !== undefined && !wish.type(product)}
-  <p class="one" role="status">
-    <span>
-      <b>A private copy isn’t possible:</b> {visibly(wish.where.no_copy)} Choose below where it works.
-    </span>
-  </p>
+{:else if product && where && !wish.type(product)}
+  {#if wish.gone !== undefined}
+    <p class="one" role="status">
+      <span>
+        <b>{visibly(product)} has no repository {visibly(wish.gone)} any more.</b> This is about
+        {visibly(where.repository)} now. Choose below where it works.
+      </span>
+    </p>
+  {:else if where.no_copy !== undefined}
+    <p class="one" role="status">
+      <span>
+        <b>A private copy isn’t possible:</b> {visibly(where.no_copy)} Choose below where it works.
+      </span>
+    </p>
+  {/if}
 {/if}
 
 <style>

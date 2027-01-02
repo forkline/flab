@@ -706,7 +706,10 @@ impl Core {
         let repository = own.repository.clone();
         let place = match own.place {
             OwnPlace::Empty => NewPlace::Empty {},
-            OwnPlace::Folder => NewPlace::Folder { repository },
+            OwnPlace::Folder => NewPlace::Folder {
+                repository,
+                seen: None,
+            },
             OwnPlace::Copy => {
                 let settings = self.settings()?;
                 let product = own.product.as_deref().unwrap_or_default();
@@ -720,6 +723,7 @@ impl Core {
                     commit: None,
                     taken: Vec::new(),
                     included: Some(included.filter(|one| own.included.contains(one)).collect()),
+                    seen: None,
                 }
             }
         };

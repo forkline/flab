@@ -90,6 +90,7 @@ impl Chat {
             place: Place::Empty,
             automation: None,
             makes: None,
+            asked: None,
             engine: Engine {
                 name: "claude".into(),
                 command: command.map(str::to_owned).to_vec(),
