@@ -235,6 +235,8 @@ test('a step that is an operation of Flab says what it did, and never its name',
   expect(says('show_tool', 'by-week', 'in_progress')).toBe('Shows by week')
   expect(says('tool_guide')).toBe('Read how a tool is made')
   expect(says('show_workspace')).toBe('Changed the workspace')
+  expect(says('look_at_page')).toBe('Looked at the page')
+  expect(says('look_at_page', '/new-cart_2', 'in_progress')).toBe('Looks at /new-cart_2')
   expect(says('from_a_newer_flab')).toBe('Used Flab: from a newer flab')
   expect(sayOperation({ ...step, state: 'completed' })).toBeUndefined()
 })

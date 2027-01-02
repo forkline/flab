@@ -937,9 +937,10 @@ export interface Source {
   picture(ref: Ref, id: string): Promise<PictureData>
   /**
    * Whether the page at this address on this computer can be shown here. Only after a press of the
-   * person. Missing with sample data.
+   * person. Missing with sample data. The agent of `conversation`, which it is beside, may look at
+   * it too.
    */
-  localPage?(address: string): Promise<LocalPage>
+  localPage?(address: string, conversation?: string): Promise<LocalPage>
   /** What a turn of this conversation changed in the files, or without a turn all of it. */
   changes(ref: Ref, turn?: number): Promise<Changes>
   /** What came after an earlier answer. */

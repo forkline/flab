@@ -378,8 +378,13 @@ const sumOf = (changes: FileChange[], which: 'added' | 'removed') =>
   changes.reduce((sum, change) => sum + change[which], 0)
 
 /** What a step did, for the line that says several of them. */
-function didOf({ changes = [], path }: Extract<Entry, { type: 'tool' }>, mark: Mark): Did {
+function didOf(entry: Extract<Entry, { type: 'tool' }>, mark: Mark): Did {
+  const { changes = [], path, picture, operation } = entry
   const files = changes.map(({ path }) => path)
+  // The same page as wide as a phone and as a desktop is one page.
+  if (picture) return { what: 'look', paths: [picture.name || picture.id], joins: false }
+  // It wanted to look, and there was nothing to see.
+  if (operation === 'look_at_page') return { what: 'use', joins: false }
   return {
     what: files.length > 0 ? 'change' : (whats[mark] ?? 'use'),
     paths: files.length > 0 ? files : path ? [path] : [],
@@ -427,6 +432,8 @@ function toolCall(first: Entry, uses: Uses): Drawn {
   })
   const keep = keepButton(() => allowed, uses)
   let latest: Entry = first
+  /** The page that the agent looked at. */
+  let looked: HTMLElement | undefined
   let whole = ''
   let tools: Conversation['tools']
   let listens = false
@@ -467,6 +474,7 @@ function toolCall(first: Entry, uses: Uses): Drawn {
         isLong && seconds(time),
         own?.kind === 'read' &&
           state === 'completed' &&
+          !entry.picture &&
           entry.bytes !== undefined &&
           size(entry.bytes),
       ],
@@ -481,6 +489,10 @@ function toolCall(first: Entry, uses: Uses): Drawn {
     // Where only the end of it is here, or more may come, an address there may be a part of one.
     setPrinted(output, text, uses.open, { start: Boolean(all_output), end: works })
     output.hidden = text === ''
+    if (entry.picture && !looked) {
+      looked = picturesOf([entry.picture], uses.picture, uses.signal)
+      details.prepend(looked)
+    }
     // Something that scrolls has to be reachable with the keyboard.
     output.tabIndex = text.split('\n', 16).length > 15 ? 0 : -1
     // Its files say all of it, each in a line of its own.
