@@ -106,7 +106,7 @@ A run that starts from what is in the copy gets a branch `flab/<name>` of Flab's
 | Step | What happens |
 | --- | --- |
 | **Commit** | The files that you chose, **as your `git commit` would:** your name, your hooks, your signing. The settings of the repository count here, unlike [everywhere else](0008-one-runner-per-run.md#the-settings-of-a-folder-start-nothing). In a private copy, the commit gets a branch in your repository, on top of the commit that the copy began at, and your checkout stays as it is. The commits of the engine don't come along, as with a branch. In "my folder", the checkout follows to a new branch, and other changes stay as they are. |
-| **Push** | Your `git push` of that commit to a branch of that name. Never with force, never a tag, and **never to the default branch of the remote**. Which one that is, Flab asks the remote. If it names none, Flab doesn't push and says so. Only in an empty one it does, and says that this branch becomes the default. The push goes to the address that was shown. Flab doesn't push if the settings would send it elsewhere: by putting another address in its place, or because they have a remote that is called like the address, which Git takes then. What the remote answers is shown. |
+| **Push** | Your `git push` of that commit to a branch of that name. Never with force, never a tag, and **never to the default branch of the remote**. Which one that is, Flab asks the remote. If it names none, Flab doesn't push and says so. Only in an empty one it does, and says that this branch becomes the default. The push goes to the address that was shown. Flab doesn't push if the settings would send it elsewhere ([which ones](#what-the-settings-of-a-repository-can-do-to-a-push)). What the remote answers is shown. |
 | **Pull request** | On GitHub, with your own `gh`. On another host the push works, and the address that the host names in its answer is shown. |
 | **Checks and comments** | Read with `gh` when you press, and while the conversation is open for 30 minutes after that, less and less often. A failed check has its last lines. |
 | **Send to the agent** | An ordinary message of yours. What you chose goes as cards, between marks that say that others wrote it and that it isn't an instruction. Its length is limited. |
@@ -117,7 +117,27 @@ A run that starts from what is in the copy gets a branch `flab/<name>` of Flab's
 - **Each step is kept** with the conversation, when it begins and when it ends. One that Flab's stop cut off says so, and is never tried again by itself.
 - **A look starts nothing.** It reads the repository as everywhere, writes nothing into it, and asks the remote and `gh`. Of the settings of the checkout, only the address and what signs you in counts.
 
-**What you risk:** your hooks run files, and in a private copy those are the files that the agent wrote. A hook folder inside the repository, such as `.husky`, or a check that the hook starts, can be one of the agent's own. That is the same as committing its work in a terminal. The look says which hooks run, also those that are named in the settings of Git, and which of them are files of that folder. It also says if a program from the settings of the repository takes part, such as its own `core.sshCommand`, how the repository has Git connect, such as a proxy or no check of who answers, and if the settings send a push to another repository than the one that the pull request is for. Each is one line, and only there when it is so. In "my folder", the agent could also have changed the settings of the repository, which your own `git` follows too.
+**What you risk:** your hooks run files, and in a private copy those are the files that the agent wrote. A hook folder inside the repository, such as `.husky`, or a check that the hook starts, can be one of the agent's own. That is the same as committing its work in a terminal. The look says which hooks run, also those that are named in the settings of Git, and which of them are files of that folder. It also names what the repository sets about programs, the connection and credentials, such as its own `core.sshCommand`, a proxy or no check of who answers, and if the settings send a push to another repository than the one that the pull request is for. Each is one line, and only there when it is so. In "my folder", the agent could also have changed the settings of the repository, which your own `git` follows too.
+
+#### What the settings of a repository can do to a push
+
+The settings of the checkout count for a push, as for your own `git push`. Read in the source of Git 2.56.1 (`http.c`, `remote.c`, `connect.c`, `credential.c`, `transport.c`, `send-pack.c`). **Your own settings are yours:** only what stands in the repository, also in a file that it includes or in `config.worktree`, is refused for `http.*` or named.
+
+| Setting | What it sets | What Flab does |
+| --- | --- | --- |
+| `url.<base>.insteadOf`, `pushInsteadOf` | Puts another address in the place of this one | Refuses if it changes this one, wherever it is set |
+| `remote.<address>.*` (`pushurl`, `url`, `receivepack`, `proxy`, `vcs`, `mirror` …), a file `remotes/<address>` or `branches/<address>` | Git takes the address for the name of this remote | Refuses, wherever it is set |
+| `http.curloptResolve`, `http.<url>.curloptResolve` | Another machine behind the same address | Refuses |
+| `http.extraHeader` with a `Host` header | Asks the server for another site | Refuses |
+| All other `http.*`, but `postBuffer` and an `sslVerify` that says yes | A proxy, no check of who answers, other certificates and keys, headers, cookies, redirects | Names |
+| `core.sshCommand`, `core.gitProxy` | The program that connects, over SSH or `git://` | Names |
+| `ssh.variant` | How SSH is told the port, so it can reach another one | Names |
+| `core.askPass`, `credential.*` | Who is asked for credentials, who gets them, and under which user | Names |
+| `protocol.*`, but `protocol.version` | Allows or forbids kinds of addresses | Names |
+| `push.pushOption` | Asks the server to do more, which can be to merge | Names |
+| `push.gpgSign` with `gpg.*.program` | A program signs the push | Names the program |
+| `remote.<name>.*` of another name, `remote.pushDefault`, `branch.<name>.*` | Chooses the remote | No effect on a push to an address. The look shows the address of the chosen one |
+| `protocol.version`, `push.default`, `push.followTags`, `push.recurseSubmodules`, `push.autoSetupRemote`, `push.negotiate`, `push.useForceIfIncludes`, `pack.*`, `transfer.*` | How and what is sent to the same address. Flab says the commit, no tags and no submodules itself | No effect |
 
 #### One button, and one press
 
@@ -125,7 +145,7 @@ The bar above the conversation has one button, beside the one for the folder. It
 
 - **The dialog has the way from top to bottom:** Commit, Push and Pull request, each with where it goes. You choose how far this press goes, and the button says all of it, such as "Commit, push and open a pull request". Flab remembers how far you went last. What can't be done says why in the place of where it goes.
 - **Everything is filled in:** the files, the message and the title from the conversation, the branch, and the text of the pull request from the agent's last answer, which the dialog says, because others will read it. You change what you like, and it stays there when you close the dialog.
-- **The press is for what you saw.** Before each step after the first, Flab looks again. If the remote, its default branch or what Git starts isn't what you saw, also the content of a hook or of a program's file, or if the push would send more than what was there and the commit just made, it stops there and says what it did.
+- **The press is for what you saw.** Before each step after the first, Flab looks again. If the remote, its default branch or what Git starts isn't what you saw, also the content of a hook, and of a program's file if the command begins with its path, or if the push would send more than what was there and the commit just made, it stops there and says what it did.
 - **It goes on when you close the dialog.** If a step fails, the dialog shows what Git, the hook or GitHub answered. What was done stays done, and the next press begins after it.
 - **A pull request that is there** is the other half of the dialog: its checks, the failed ones first with their last lines, and its comments. The failed ones are ticked, comments aren't. "Send to the agent" puts what is ticked into the conversation as cards, with what you write.
 - **What others wrote is text there.** It is never markup, and a link opens only if it is `http` or `https`.

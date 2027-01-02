@@ -681,12 +681,8 @@ impl Core {
         let Some(far) = far else {
             return Some("the repository has no remote to push to".to_owned());
         };
-        if far.remote.diverted {
-            return Some(
-                "the settings of Git would send a push to another address than the one that is \
-                 shown. Push in a terminal"
-                    .to_owned(),
-            );
+        if let Some(why) = far.remote.diverted {
+            return Some(format!("{why}. Push in a terminal"));
         }
         if let Some(problem) = &far.problem {
             return Some(format!("the remote couldn't be asked: {problem}"));
@@ -823,7 +819,11 @@ impl Core {
             }
         }
         let programs = at_commit.programs.into_iter().chain(at_push.programs);
-        let programs: BTreeMap<_, _> = programs.map(|one| (one.setting, one.hash)).collect();
+        // A setting can be there several times, and each value counts.
+        let programs = programs.fold(BTreeMap::new(), |mut all, one| {
+            *all.entry(one.setting).or_insert_with(String::new) += &one.hash;
+            all
+        });
         let (programs, program_hashes): (Vec<_>, Vec<_>) = programs.into_iter().unzip();
         let identity = of.git.identity().await;
         let no_commit = local.no_commit.clone().or_else(|| {
