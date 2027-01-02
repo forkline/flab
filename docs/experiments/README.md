@@ -127,6 +127,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 167 | [Can Flab copy a history from before a message into another folder?](0167-going-on-from-a-copy-of-a-history.md) | Yes. OpenCode over one command that ends by itself, and Claude Code when it starts, kept once it got a prompt. |
 | 168 | [Does Claude Code give a title for a session?](0168-a-title-from-claude-code.md) | Yes, asked with the control request `generate_session_title`, and not by itself. It makes one request without tools, to the session's model. A refused one gives no title. |
 | 169 | [Do stopping one agent, titles, going back and added messages hold with real engines?](0169-one-batch-with-real-engines.md) | With Claude Code yes: the other agent finishes, the model knows nothing after the point that you go back to, and a message doesn't wait for the title. With OpenCode's free model only the title was seen, before its limit. |
+| 172 | [Can Claude Code be given full access without beginning in it?](0172-full-access-without-beginning-in-it.md) | Yes, with `--allow-dangerously-skip-permissions`: it begins as ever and takes the mode when told to. Settings can still switch it off, and `deny` and `ask` rules stay. A hook of a repository can set the mode too, so the adapter sets it back. OpenCode has nothing like it over ACP. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

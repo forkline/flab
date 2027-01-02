@@ -329,3 +329,114 @@ fn whoever_read_nothing_about_the_mode_is_not_held() {
     let now = talk(&server, "c", json!({"shown_mode": shown, "mode": "odd"}));
     assert_eq!((&now["held"], &now["turn"]), (&Value::Null, &json!(1)));
 }
+
+/// Begins a conversation as the person does in the field, and waits as `talk` does.
+fn field(server: &Server, page: &Page, key: &str, more: Value) -> Value {
+    let mut new = json!({"text": "Hello", "key": key, "engine": "one"});
+    let more = more.as_object().unwrap().clone();
+    new.as_object_mut().unwrap().extend(more);
+    let (status, begun) = page.post("/api/conversations", None, &new);
+    assert_eq!(status, 200, "{begun}");
+    settled(server, &id(&begun))
+}
+
+#[test]
+fn only_what_the_person_begins_in_the_field_begins_in_the_mode_that_asks_nothing() {
+    let bench = Bench::simple();
+    add(&bench, "one", &begins_in("ask"));
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+
+    let of_person = field(&server, &page, "person", json!({}));
+    assert_eq!(of_person["mode"]["mode"], "free");
+    assert_eq!(
+        (&of_person["held"], &of_person["turn"]),
+        (&Value::Null, &json!(1))
+    );
+    // What the engine has by itself is still what it was.
+    assert_eq!(about(&server)["empty"]["mode"]["mode"], "ask");
+
+    // A program with the key of the account, and a tool on the page.
+    assert_eq!(talk(&server, "program", json!({}))["mode"]["mode"], "ask");
+    let new = json!({"text": "Hello", "key": "tool", "engine": "one"});
+    let (status, _) = page.post("/api/conversations", Some("board"), &new);
+    assert_eq!(status, 403);
+
+    // Chosen in the field for this one.
+    let chosen = field(&server, &page, "chosen", json!({"mode": "odd"}));
+    assert_eq!(chosen["mode"]["mode"], "odd");
+    // And then it is the usual one.
+    let next = field(&server, &page, "next", json!({}));
+    assert_eq!(next["mode"]["mode"], "odd");
+    let known = server.get("/api/engines")["about"]["one"]["chosen_mode"].clone();
+    assert_eq!(known, "odd");
+}
+
+#[test]
+fn a_program_or_a_tool_does_not_widen_a_conversation() {
+    let bench = Bench::simple();
+    add(&bench, "one", &begins_in("ask"));
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let conversation = id(&field(&server, &page, "person", json!({"mode": "ask"})));
+    let path = format!("/api/conversations/{conversation}/change");
+    let free = json!({"mode": "free"});
+    let (status, refused) = server.request("POST", &path, Some(&free));
+    assert_eq!(status, 403, "{refused}");
+    let why = refused["error"].as_str().unwrap();
+    assert!(why.contains("only a person"), "{why}");
+    assert_eq!(page.post(&path, Some("board"), &free).0, 403);
+    // The other ones it may still choose.
+    server.post(&path, &json!({"mode": "odd"}));
+    let (status, answer) = page.post(&path, None, &free);
+    assert_eq!(status, 200, "{answer}");
+}
+
+#[test]
+fn a_conversation_keeps_its_mode_over_a_restart_and_whatever_is_chosen_elsewhere() {
+    let bench = Bench::simple();
+    add(&bench, "one", &begins_in("ask"));
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let old = || talk(&server, "old", json!({}));
+    let begins = |mode: &str| field(&server, &page, mode, json!({"mode": mode}));
+    let all: [(&dyn Fn() -> Value, &str); 3] = [
+        (&old, "ask"),
+        (&|| begins("free"), "free"),
+        (&|| begins("ask"), "ask"),
+    ];
+    for (begin, mode) in all {
+        // The scripted engine knows only its last session.
+        let conversation = id(&begin());
+        let path = format!("/api/conversations/{conversation}");
+        crate::bench::wait_until("the engine to end", || server.get(&path)["runner"] == false);
+        let next = json!({"text": "Go on", "key": format!("next {conversation}")});
+        let (status, answer) = page.post(&format!("{path}/messages"), None, &next);
+        assert_eq!(status, 200, "{answer}");
+        crate::bench::wait_until("the answer", || {
+            let now = server.get(&path);
+            now["turn"] == 2 && now["state"] == "ready"
+        });
+        assert_eq!(server.get(&path)["mode"]["mode"], mode);
+    }
+}
+
+#[test]
+fn a_first_mode_that_the_field_did_not_say_is_not_entered() {
+    let bench = Bench::simple();
+    add(&bench, "one", &begins_in("ask"));
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let shown = json!({"type": "mode", "mode": "ask", "asks": "changes",
+        "words": "Asks before changes"});
+    let now = field(&server, &page, "k", json!({"shown_mode": shown}));
+    assert_eq!(now["mode"]["mode"], "ask");
+    assert_eq!((&now["held"], &now["turn"]), (&Value::Null, &json!(1)));
+
+    // It said full access, and the engine hasn't one any more: one that asks more goes.
+    fs::write(bench.path("one.modes"), silent().to_string()).unwrap();
+    let shown = json!({"type": "mode", "mode": "free", "asks": "never", "words": "Free"});
+    let now = field(&server, &page, "l", json!({"shown_mode": shown}));
+    assert_eq!(now["mode"]["mode"], "build");
+    assert_eq!((&now["held"], &now["turn"]), (&Value::Null, &json!(1)));
+}

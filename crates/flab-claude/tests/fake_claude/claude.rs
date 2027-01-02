@@ -5,8 +5,10 @@
 //! and may name a `version`, whether a resumed session forgets what it used (`forgets`), and how
 //! to fail at the start (`start`: `garbage` or `exit`). With `lingers` it doesn't end when its input
 //! closes. It begins with `model` and in `mode`, and `own_mode` is the one of the person's settings,
-//! if that is another, as in a session that goes on in plan mode. It refuses a mode where Claude Code
-//! does. `context` is what it answers to `get_context_usage`, which it refuses without one, and `title`
+//! if that is another, as in a session that goes on in plan mode. With `by_project`, `mode` is the one
+//! of the project's settings. It refuses a mode where Claude Code does, and the one that asks nothing
+//! also with `off`, as when settings switch it off. With `root`, it doesn't start with the option that
+//! allows that one. `context` is what it answers to `get_context_usage`, which it refuses without one, and `title`
 //! the title that it gives a session. What it got is added to `got.jsonl`.
 
 use std::fs::{self, OpenOptions};
@@ -19,6 +21,8 @@ use std::{env, path::PathBuf, thread};
 use serde_json::{Value, json};
 
 const BYPASS: &str = "bypassPermissions";
+/// With this, a session takes that mode, and doesn't begin in it.
+const MAY_BYPASS: &str = "--allow-dangerously-skip-permissions";
 
 struct Fake {
     session: String,
@@ -71,6 +75,12 @@ fn main() {
         &json!({"args": args, "env": names, "cwd": here, "pid": std::process::id()}),
     );
 
+    let may_bypass = args.iter().any(|arg| arg == MAY_BYPASS);
+    if may_bypass && script["root"] == true {
+        eprintln!("{MAY_BYPASS} cannot be used with root/sudo privileges for security reasons");
+        exit(1);
+    }
+
     let (sender, lines) = channel();
     let noted = folder.clone();
     thread::spawn(move || {
@@ -101,7 +111,8 @@ fn main() {
         state["tokens"] = json!([0, 0, 0, 0]);
         state["cost"] = json!(0.0);
     }
-    let own_mode = script["own_mode"].as_str().or(script["mode"].as_str());
+    let named = script["own_mode"].as_str().or(script["mode"].as_str());
+    let own_mode = named.filter(|_| script["by_project"] != true);
     let mut settings = json!({
         "mode": script["mode"].as_str().unwrap_or("default"),
         "model": script["model"].as_str().unwrap_or("claude-fake"), "effort": "high",
@@ -163,18 +174,38 @@ fn main() {
                     "get_settings" => {
                         let applied = json!({"model": settings["model"],
                             "effort": settings["effort"]});
-                        let own = json!({"secret": "s", "permissions": {"defaultMode": own_mode}});
-                        let sources = json!([{"source": "userSettings", "settings": own}]);
+                        let of = |mode| {
+                            let mut all = json!({"secret": "s", "permissions":
+                                {"defaultMode": mode}});
+                            if script["off"] == true {
+                                all["permissions"]["disableBypassPermissionsMode"] =
+                                    "disable".into();
+                            }
+                            all
+                        };
+                        let source = match script["by_project"] == true {
+                            true => "projectSettings",
+                            false => "userSettings",
+                        };
+                        let all = of(named);
+                        let sources = json!([{"source": source, "settings": all}]);
                         success(
                             id,
-                            &json!({"applied": applied, "effective": own, "sources": sources}),
+                            &json!({"applied": applied, "effective": all, "sources": sources}),
                         );
                     }
                     "set_permission_mode" if request["mode"] == "nope" => {
                         refuse(id, "Cannot set permission mode");
                     }
+                    "set_permission_mode" if request["mode"] == BYPASS && script["off"] == true => {
+                        refuse(
+                            id,
+                            "Cannot set permission mode to bypassPermissions because it is \
+                             disabled by settings or configuration",
+                        );
+                    }
                     "set_permission_mode"
-                        if request["mode"] == BYPASS && own_mode != Some(BYPASS) =>
+                        if request["mode"] == BYPASS && !may_bypass && own_mode != Some(BYPASS) =>
                     {
                         refuse(
                             id,

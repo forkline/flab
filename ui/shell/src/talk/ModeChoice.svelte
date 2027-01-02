@@ -6,7 +6,16 @@
  */
 import Icon from '../Icon.svelte'
 import { visibly } from '../visibly.ts'
-import { doesIn, plainly, saysHowMuch, shortly, sureness, unsaid, wordsOf } from './mode.ts'
+import {
+  doesIn,
+  type OwnMode,
+  plainly,
+  saysHowMuch,
+  shortly,
+  sureness,
+  unsaid,
+  wordsOf,
+} from './mode.ts'
 import Popped from './Popped.svelte'
 import type { Mode, ShownMode } from './source.ts'
 
@@ -20,10 +29,10 @@ interface Props {
   /** What the engine offers, and the one that it said for this conversation. */
   modes: Mode[]
   mode: Mode | undefined
-  /** Before that: the one of its settings, as far as Flab knows it. */
+  /** Before that: the one in which it will begin, as far as Flab knows it. */
   shownMode: ShownMode | undefined
-  /** That is how it began in this place, and not only in another one. */
-  isHere: boolean
+  /** Where that one comes from. */
+  own: OwnMode | undefined
   /** The one that a person chose and the engine doesn’t use yet. */
   chosen: string | undefined
   /** A message waits, and another mode alone doesn’t send it. */
@@ -49,7 +58,7 @@ const {
   modes,
   mode,
   shownMode,
-  isHere,
+  own,
   chosen,
   isHeld,
   isStarting,
@@ -73,7 +82,9 @@ const counting = $derived(
 const how = $derived(counting ? plainly(counting) : shownMode ? wordsOf(shownMode) : 'Mode')
 /** Without the name that the engine gives such a mode. The list and the title of the button have it. */
 const briefly = $derived(how.startsWith(unsaid) ? unsaid : how)
-const value = $derived(chosen ?? (isThere ? mode?.mode : undefined) ?? '')
+/** What a conversation that the person begins has before they choose: it stands in the list as chosen. */
+const first = $derived(own?.from && own.begins?.mode?.mode)
+const value = $derived(chosen ?? (isThere ? mode?.mode : first) ?? '')
 const canChoose = $derived(modes.length > 1)
 const isOff = $derived(isStarting || isSending)
 
@@ -88,7 +99,7 @@ interface Row {
 }
 const rows = $derived.by(() => {
   const all: Row[] = []
-  if (!isThere || (!mode && !chosen)) {
+  if (isThere ? !mode && !chosen : !modes.some((one) => one.mode === first)) {
     const asks = shownMode ? capital(shortly(shownMode)) : ''
     all.push({ value: '', name: 'As in its settings', asks, does: asks })
   }
@@ -113,7 +124,7 @@ const rows = $derived.by(() => {
 /** What else there is to know about it. */
 const notes = $derived(
   [
-    !isThere && !counting && shownMode && sureness(title, shownMode, isHere),
+    !counting && shownMode && own && sureness(title, shownMode, own),
     isStarting &&
       canChoose &&
       `You can choose a mode as soon as ${title} has started. To choose before that, take the message back.`,
@@ -196,7 +207,7 @@ function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
         </div>
         <!-- At a place of its own, so that no line moves under the pointer. -->
         <p class="told small quiet" aria-hidden="true">{told?.does}</p>
-      {:else if shownMode}
+      {:else if shownMode && !(own?.from && shownMode.type === 'unknown')}
         <p>As in its settings: {shortly(shownMode)}</p>
       {/if}
       {#each notes as note (note)}<p class="small quiet">{note}</p>{/each}

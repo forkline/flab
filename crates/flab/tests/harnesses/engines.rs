@@ -4,9 +4,9 @@ use std::fs;
 use std::path::Path;
 
 use flab_fake_model::Reply;
-use serde_json::json;
+use serde_json::{Value, json};
 
-use crate::bench::{Harness, StartMode};
+use crate::bench::{FullAccess, Harness};
 
 pub const FLAB: &str = env!("CARGO_BIN_EXE_flab");
 
@@ -37,7 +37,7 @@ pub const OPENCODE: Harness = Harness {
     other_model: ("mock/other-model", "other-model"),
     window: Some(100_000),
     free_mode: "free",
-    only_from_the_start: None,
+    full_access: None,
     shell: |command| Reply::Tool {
         name: "shell".into(),
         arguments: json!({"command": command, "description": "test"}),
@@ -91,13 +91,15 @@ pub const CLAUDE: Harness = Harness {
     other_model: ("haiku", "haiku"),
     window: None,
     free_mode: "acceptEdits",
-    // Claude Code refuses it in any other session, unless it is started with an option that Flab
-    // doesn't use.
-    only_from_the_start: Some(StartMode {
+    full_access: Some(FullAccess {
         mode: "bypassPermissions",
-        refusal: "Claude Code asks nothing only in a session that began that way",
+        refusal: "Claude Code has full access only in a conversation that you began on Flab's page",
         begin: |dir| begin_in(&dir.join("home/claude"), "bypassPermissions"),
         begin_by_project: |files, mode| begin_in(&files.join(".claude"), mode),
+        switch_off: |dir| {
+            let off = json!({"disableBypassPermissionsMode": "disable"});
+            write_permissions(&dir.join("home/claude"), &off);
+        },
     }),
     shell: |command| Reply::Tool {
         name: "Bash".into(),
@@ -144,7 +146,11 @@ pub const CLAUDE: Harness = Harness {
 
 /// Settings of Claude Code in this folder, which have a session begin in this mode.
 fn begin_in(folder: &Path, mode: &str) {
-    let settings = json!({"permissions": {"defaultMode": mode}});
+    write_permissions(folder, &json!({"defaultMode": mode}));
+}
+
+fn write_permissions(folder: &Path, permissions: &Value) {
+    let settings = json!({"permissions": permissions});
     fs::create_dir_all(folder).expect("a folder for its settings");
     fs::write(folder.join("settings.json"), settings.to_string()).expect("its settings");
 }

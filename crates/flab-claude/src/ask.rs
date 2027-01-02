@@ -51,6 +51,13 @@ pub struct From<'a> {
     pub mode: &'a str,
 }
 
+impl Open {
+    /// It asks whether plan mode ends.
+    pub fn leaves_plan(&self) -> bool {
+        matches!(self.what, What::Plan(..))
+    }
+}
+
 pub fn allow(input: &Value) -> Value {
     json!({"behavior": "allow", "updatedInput": input})
 }

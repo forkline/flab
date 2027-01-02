@@ -11,7 +11,7 @@
 **More questions don't make anything safer.** Who is asked all the time says yes without reading. So a question is the last means and not the first.
 
 1. **If a wall can hold it, there is no question.** A tool has no files and no network, so it can open at once.
-2. **Flab never asks more than the engine would in its own terminal.** What an agent may do is set in OpenCode or Claude Code, and Flab goes by that.
+2. **Flab never asks more than the engine would in its own terminal.** What an agent may do is set in OpenCode or Claude Code, and by the mode that you choose beside the field. A conversation that you begin there has full access if the engine offers it, until you choose another mode ([how](decisions/0100-claude-code-through-an-adapter-of-flabs-own.md#full-access-in-a-conversation-that-you-begin)). Your rules that forbid something or ask for it still count.
 3. **One yes covers what belongs together:** a whole extension, or all commands of the tools that a conversation makes.
 4. **A yes lasts.** A change that you or your agent made isn't asked again.
 5. **What can be undone is done at once,** with a way back.
@@ -28,12 +28,13 @@
 | **What can't be undone** | When it is done, such as cancelling a run or deleting | There is no way back |
 | **A link that a tool put together** | Once for the server and the tool | The address could carry out what the tool read |
 | **What a tool does with a press** | Only where Flab can't tell that the press was in the tool, as in Firefox and Safari ([0014](decisions/0014-isolated-tools.md#what-you-press-in-a-tool-happens)) | A tool could take the keyboard and use a press that was for something else |
-| **What the engine asks** | When it asks | You set it up like that |
+| **What the engine asks** | When it asks. With full access that is almost never | You chose that mode, or set the engine up like that |
 
 ## What a yes risks
 
 - **A tool or a connection may change later.** A script that is different after a pull, or that an agent changed, runs with the yes from before. Whoever can write to your Flab repository can run commands with your account.
 - **"Allow … in this conversation" is wide.** After `cargo test`, the agent runs all of its tests, and the tests are files that it can change.
+- **With full access, one sentence in a file can be enough.** An agent that reads a text of a stranger, such as a ticket or a web page, can be talked into a command, and nobody sees it before it runs. Choose “Ask” for such work.
 - **An engine that asks nothing asks nothing here either,** also in a run, and also for a ticket that a stranger wrote. Only the branch of a stranger always works with "accept edits".
 - **An update of an extension** can bring other scripts under the same commands. Flab says so after your press on "Update", with the way back.
 - **A tool does with your press what it wants,** within its file. A button "Refresh" could answer a run. If a message for the agent goes with the answer, Flab shows it first. Flab says what was done, and it is two things in three seconds at most.
@@ -58,7 +59,7 @@ A way around a wall that was found is closed, and becomes a test. That holds up 
 
 ## What is trusted
 
-- **Engines, and the commands that you allowed.** They run with your account and can do what you can. A private copy keeps an engine's work apart from yours, and isn't protection ([experiment 4](experiments/0004-writes-outside-the-copy.md)). An engine can also be talked into something by a text that it reads. How much it may do alone is set in the engine, and who wants more can start it in a container.
+- **Engines, and the commands that you allowed.** They run with your account and can do what you can. **With full access, an agent's commands run with all rights of your account, also outside the private copy, and without a question.** A new conversation that you begin has it with Claude Code. OpenCode has no such mode, and runs most commands without asking too. A private copy keeps an engine's work apart from yours, and isn't protection ([experiment 4](experiments/0004-writes-outside-the-copy.md)). An engine can also be talked into something by a text that it reads. To be asked, choose “Ask” beside the field: Flab remembers it. To switch full access off for good, set `permissions.disableBypassPermissionsMode` to `"disable"` in Claude Code's settings. Runs, automations and what a tool or a program begins never get it from Flab ([all of it](decisions/0100-claude-code-through-an-adapter-of-flabs-own.md#full-access-in-a-conversation-that-you-begin)). Who wants a wall can start the engine in a container.
 - **Your Flab repository and your products.** What they name runs, also after a pull, as when you run the tests yourself. A tool in it asks once, with its first command, and not again when a script changes.
 - **Every program with your account.** It can read Flab's data and act as you. That Flab writes down which way something came helps you to understand it later, and stops nobody.
 

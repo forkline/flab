@@ -16,8 +16,22 @@ const MODES: [(&str, &str, Option<&str>); 6] = [
     (PLAN, "Plan", None),
     ("auto", "Auto", None),
     ("dontAsk", "Don't ask, refuse", None),
-    (BYPASS, "Asks nothing", Some("never")),
+    (BYPASS, "Full access", Some("never")),
 ];
+
+/// Those that it has with every model: what `claude` calls each, its name for people, what it does,
+/// and how much it asks.
+pub fn usual_modes() -> impl Iterator<
+    Item = (
+        &'static str,
+        &'static str,
+        Option<&'static str>,
+        Option<&'static str>,
+    ),
+> {
+    let all = MODES.into_iter().filter(|(mode, ..)| *mode != "auto");
+    all.map(|(mode, name, asks)| (mode, name, does(mode), asks))
+}
 
 /// What Claude Code does in a mode of which Flab has no words for how much it asks.
 fn does(mode: &str) -> Option<&'static str> {
@@ -34,7 +48,7 @@ pub fn after_plan(mode: &str) -> String {
     match mode {
         "default" => "then asks before changes".to_owned(),
         "acceptEdits" => "then changes files without asking, as before".to_owned(),
-        BYPASS => "then asks nothing, as before".to_owned(),
+        BYPASS => "then has full access again, and asks nothing".to_owned(),
         mode => {
             let name = MODES.iter().find(|(value, ..)| *value == mode);
             let name = name.map_or(mode, |(_, name, _)| *name);
@@ -58,8 +72,14 @@ pub struct Options {
     /// The one before plan mode, which comes back after it. In such a conversation, it is one that
     /// was set or taken in this process.
     before_plan: Option<String>,
-    /// The person's own settings let this session ask nothing, so `claude` takes that mode too.
+    /// `claude` was started so that it takes the mode that asks nothing, without beginning in it.
+    may_ask_nothing: bool,
+    /// It takes that mode, because of that or of the person's own settings, and no settings switch
+    /// it off.
     bypass: bool,
+    /// The mode that the person's own settings or their organisation's name, and not those of a
+    /// project.
+    pub own_mode: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
     /// An API key is used, so the person pays for what is used.
@@ -67,11 +87,17 @@ pub struct Options {
 }
 
 impl Options {
-    pub fn of(had_mode: bool) -> Self {
+    pub fn of(had_mode: bool, may_ask_nothing: bool) -> Self {
         Self {
             had_mode,
+            may_ask_nothing,
             ..Self::default()
         }
+    }
+
+    /// `claude` was started without that after all.
+    pub fn asks_as_ever(&mut self) {
+        self.may_ask_nothing = false;
     }
 
     pub fn list(&self) -> Value {
@@ -136,22 +162,34 @@ impl Options {
 
     /// The mode in which `claude` says that it begins.
     pub fn begins_in(&mut self, mode: String) {
-        self.bypass = mode == BYPASS;
+        self.bypass = mode == BYPASS || self.may_ask_nothing;
         self.is_foreign = self.had_mode;
         self.mode = mode;
     }
 
     /// A session that was in plan mode begins in it again after a restart, whatever the settings
     /// say, and still takes the mode of the settings. `claude` follows one that asks nothing only
-    /// in the person's own settings, and only if those of the project name no other.
+    /// in the person's own settings, and only if those of the project name no other. Whoever switches
+    /// that mode off has the last word, whichever settings say so.
     pub fn read(&mut self, settings: &Value) {
         let default = |of: &Value| of["permissions"]["defaultMode"] == BYPASS;
-        let mut sources = settings["sources"].as_array().into_iter().flatten();
-        let own = sources.any(|one| one["source"] == "userSettings" && default(&one["settings"]));
+        let sources = || settings["sources"].as_array().into_iter().flatten();
+        let own = sources().any(|one| one["source"] == "userSettings" && default(&one["settings"]));
         let off = &settings["effective"]["permissions"]["disableBypassPermissionsMode"];
-        if self.mode == PLAN && own && default(&settings["effective"]) && off != "disable" {
+        if off == "disable" {
+            self.bypass = false;
+        } else if self.mode == PLAN && own && default(&settings["effective"]) {
             self.bypass = true;
         }
+        // They come from the one that counts least to the one that counts most.
+        let mut named = sources()
+            .filter(|one| one["source"] != "projectSettings" && one["source"] != "localSettings")
+            .filter_map(|one| one["settings"]["permissions"]["defaultMode"].as_str());
+        // `manual` is another name of it in the settings.
+        self.own_mode = named.next_back().map(|mode| match mode {
+            "manual" => "default".to_owned(),
+            mode => mode.chars().take(100).collect(),
+        });
     }
 
     /// The mode that comes after plan mode: the one before it, if `claude` still takes that.
@@ -339,6 +377,57 @@ mod tests {
     }
 
     #[test]
+    fn a_session_that_may_ask_nothing_begins_as_ever_and_takes_that_mode_unless_it_is_switched_off()
+    {
+        for mode in ORDINARY {
+            for had_mode in [false, true] {
+                let mut options = Options::of(had_mode, true);
+                options.begins_in(mode.to_owned());
+                options.read(&json!({"effective": {}, "sources": []}));
+                assert_eq!(options.mode, mode);
+                assert!(options.takes(BYPASS), "{mode}");
+
+                // Also if the person's own settings begin in it, and whoever says so.
+                let off = json!({"permissions":
+                    {"defaultMode": BYPASS, "disableBypassPermissionsMode": "disable"}});
+                let sources = json!([{"source": "userSettings", "settings": off}]);
+                options.read(&json!({"effective": off, "sources": sources}));
+                assert_eq!(modes(&options), ORDINARY, "{mode}");
+            }
+        }
+        // One that `claude` refused to start with.
+        let mut options = Options::of(false, true);
+        options.asks_as_ever();
+        options.begins_in("default".to_owned());
+        assert_eq!(modes(&options), ORDINARY);
+    }
+
+    #[test]
+    fn a_project_does_not_name_the_mode_of_the_person() {
+        let names = |source: &str, mode: &str| json!({"source": source, "settings": {"permissions": {"defaultMode": mode}}});
+        let (user, project) = (
+            names("userSettings", "acceptEdits"),
+            names("projectSettings", PLAN),
+        );
+        let (local, policy) = (
+            names("localSettings", BYPASS),
+            names("policySettings", "manual"),
+        );
+        let says_nothing = json!({"source": "policySettings", "settings": {}});
+        for (sources, own) in [
+            (vec![], None),
+            (vec![&project, &local], None),
+            (vec![&user, &project, &local], Some("acceptEdits")),
+            (vec![&user, &project, &says_nothing], Some("acceptEdits")),
+            (vec![&user, &project, &policy], Some("default")),
+        ] {
+            let mut options = Options::of(false, true);
+            options.read(&json!({"effective": {}, "sources": sources}));
+            assert_eq!(options.own_mode.as_deref(), own, "{sources:?}");
+        }
+    }
+
+    #[test]
     fn a_session_that_goes_on_in_plan_mode_takes_the_mode_of_the_persons_settings() {
         let with = |mode: &str| json!({"permissions": {"defaultMode": mode}});
         let mut off = with(BYPASS);
@@ -366,7 +455,7 @@ mod tests {
     fn the_mode_that_a_process_begins_in_is_not_the_one_before_a_plan_if_there_was_another() {
         for mode in ["acceptEdits", "auto", "dontAsk", BYPASS] {
             for (had_mode, after) in [(false, mode), (true, "default")] {
-                let mut options = Options::of(had_mode);
+                let mut options = Options::of(had_mode, false);
                 options.begins_in(mode.to_owned());
                 options.now_in(PLAN.to_owned());
                 assert_eq!(options.after_plan(), after, "{mode}, had one: {had_mode}");
@@ -382,7 +471,7 @@ mod tests {
     #[test]
     fn a_plan_in_which_a_process_begins_has_no_mode_before_it() {
         for had_mode in [false, true] {
-            let mut options = Options::of(had_mode);
+            let mut options = Options::of(had_mode, false);
             options.begins_in(PLAN.to_owned());
             options.now_in(PLAN.to_owned());
             assert_eq!(options.after_plan(), "default", "had one: {had_mode}");

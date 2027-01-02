@@ -28,13 +28,16 @@ use flab_runner::asker::{Asker, Who};
 use flab_runner::git::elsewhere::{is_way_in, key_in};
 use flab_runner::git::{Place, REASON, View, ask, in_a_new, in_the_persons_name, outside};
 use flab_runner::harness;
+use flab_runner::is_one_step;
 use flab_runner::run::{RunResult, State};
+use flab_runner::talk::{self, BeginsIn, What};
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 
+use crate::conversations::only_the_person;
 use crate::definitions::{Settings, ToolMaker, checked_model, is_name};
 use crate::desktop::{self, Menu, MenuState, Removed};
 use crate::error::at;
@@ -362,6 +365,9 @@ enum Kind {
     Products,
     Factories,
 }
+
+/// In as many conversations of earlier versions is looked for the mode that was chosen last.
+const LOOKS_BACK: usize = 50;
 
 /// See [`Core::begins_with`].
 pub(crate) struct BeginsWith {
@@ -1552,8 +1558,8 @@ impl Core {
     }
 
     /// What a new conversation begins with: what the settings name, or else what the one had that
-    /// the person began last, or else the usual engine with what it takes by itself. The mode isn't
-    /// a part of it, so that nobody goes on in a freer one without choosing it.
+    /// the person began last, or else the usual engine with what it takes by itself. The mode is
+    /// one of each engine, see [`Core::chosen_last`].
     pub(crate) fn begins_with(&self, settings: &Settings) -> Result<BeginsWith> {
         let chosen = &settings.conversation;
         let last = self.begun_last(settings)?;
@@ -1607,6 +1613,55 @@ impl Core {
             model,
             effort,
         }))
+    }
+
+    /// The mode that the person chose last in a conversation with this engine that they began, for
+    /// the next one. Only what they chose themselves counts, and never a change of the engine or a
+    /// mode that is one step of a task, such as planning. A conversation that began with what was
+    /// chosen before hands that on.
+    pub(crate) fn chosen_last(&self, engine: &str) -> Result<Option<String>> {
+        let all = self.index()?.conversations()?;
+        let of_person = all.into_iter().filter(|one| {
+            let by = one.started_by.as_ref();
+            by.is_some_and(|by| by.who == Who::Person)
+                && one.automation.is_none()
+                && one.makes.is_none()
+                && one.workspace.is_none()
+                && one.engine.as_deref() == Some(engine)
+        });
+        // Only those of earlier versions don't say what was chosen before them.
+        for one in of_person.take(LOOKS_BACK) {
+            let Ok(dir) = self.conversation_folder(&one.reference.id) else {
+                continue;
+            };
+            let Ok(about) = talk::Conversation::load(&dir) else {
+                continue;
+            };
+            let lines = talk::said(&dir).unwrap_or_default().into_iter().rev();
+            let later = lines.filter_map(|said| match said.what {
+                What::Mode { mode }
+                    if said
+                        .by
+                        .as_ref()
+                        .is_some_and(|by| only_the_person(by).is_ok()) =>
+                {
+                    Some(mode)
+                }
+                _ => None,
+            });
+            // One that went on aside got its first mode from the other one.
+            let first = about.engine.mode.filter(|_| about.from.is_none());
+            let chosen = later.chain(first).find(|mode| !is_one_step(mode));
+            if chosen.is_some() {
+                return Ok(chosen);
+            }
+            match about.engine.begins {
+                Some(BeginsIn::Last { mode }) => return Ok(Some(mode)),
+                Some(BeginsIn::Usual {}) => return Ok(None),
+                None => {}
+            }
+        }
+        Ok(None)
     }
 
     /// The engine where the settings name none: a built-in one that is there and answered its last

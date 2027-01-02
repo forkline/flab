@@ -42,14 +42,26 @@ const choices = [
   { value: 'odd', name: 'Careful' },
 ]
 
+/** Of an engine that has none in which it asks nothing. So a conversation begins as the engine does. */
+const asking = choices.filter(({ value }) => value !== 'free')
+
 /** The settings of the engine: in which mode it begins, or `null` if it has none. */
-const settings = (current: string | null) => JSON.stringify(current && { current, choices })
+const settings = (current: string | null, isFree = current === 'free') =>
+  JSON.stringify(current && { current, choices: isFree ? choices : asking })
 
 const four = [[{ say: 'One.' }], [{ say: 'Two.' }], [{ say: 'Three.' }], [{ say: 'Four.' }]]
 
-function engine(bench: Bench, current: string | null, starts = false, turns: Turns = four) {
+function engine(
+  bench: Bench,
+  current: string | null,
+  {
+    starts = false,
+    turns = four,
+    isFree,
+  }: { starts?: boolean; turns?: Turns; isFree?: boolean } = {},
+) {
   const command = [...withModels(bench, 'opencode', turns), `modes=${bench.path('modes')}`]
-  bench.write('modes', settings(current))
+  bench.write('modes', settings(current, isFree))
   bench.changeSettings({ engines: { opencode: command }, tool_maker: undefined })
   if (starts) gated(bench, command)
 }
@@ -89,6 +101,16 @@ async function ask(page: Page) {
   await page.keyboard.press('Escape')
 }
 
+/** The field says that the engine asks, and by now the settings name another mode. */
+async function changesTo(page: Page, bench: Bench, current: string, turns?: Turns) {
+  engine(bench, 'ask', { turns })
+  await bench.serve()
+  await openTalk(page, bench)
+  await ask(page)
+  await says(page, 'Asks before changes')
+  bench.write('modes', settings(current))
+}
+
 /** What the list of the modes says. */
 async function inList(page: Page, ...words: string[]) {
   await openModes(page)
@@ -97,48 +119,102 @@ async function inList(page: Page, ...words: string[]) {
   await expect(modes(page)).toHaveCount(0)
 }
 
-test('the first conversation with an engine says that its mode isn’t known, and waits if it doesn’t ask', async ({
+test('a new conversation has full access, and the field says so as soon as Flab knows it', async ({
   page,
   create,
 }) => {
   const bench = await create()
-  engine(bench, 'free')
+  engine(bench, 'ask', { isFree: true })
   await bench.serve()
   await openTalk(page, bench)
   await says(page, 'Mode not known yet')
   await isWhole(page)
-  await inList(
-    page,
-    'As in its settings: not known yet',
-    'If OpenCode then says that it doesn’t always ask before changes, your message waits for you. If it doesn’t say how much any of its modes asks, your message goes.',
-  )
+  await inList(page, 'Your conversation begins with full access if OpenCode has that.')
+  // No message waits for a mode, and nobody is asked about it.
+  await write(page, 'First')
+  await expect(answers(page)).toHaveText('One.')
+  await says(page, 'Full access')
 
+  await command(page, 'New conversation')
+  await says(page, 'Full access')
+  await isWhole(page)
+  await openModes(page)
+  await expect(chosenMode(page)).toHaveText('Full access')
+  await expect(modeRow(page, 'Full access')).toContainText(
+    'Runs commands and changes files without asking, with all rights of your account',
+  )
+  await expect(modes(page)).toContainText(
+    'Your new conversations with OpenCode begin so, until you choose another mode here.',
+  )
+  await expect(modeRow(page, 'As in its settings')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await write(page, 'Again')
+  await expect(answers(page)).toHaveCount(1)
+  await says(page, 'Full access')
+})
+
+test('the mode that somebody chose is the one of the next conversations, and a plan is not', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  engine(bench, 'ask', { isFree: true })
+  const plan = { value: 'plan', name: 'Plan' }
+  bench.write('modes', JSON.stringify({ current: 'ask', choices: [...choices, plan] }))
+  await bench.serve()
+  await openTalk(page, bench)
+  await ask(page)
+  await says(page, 'Full access')
+  await chooseMode(page, 'Accept edits')
+  await write(page, 'First')
+  await expect(answers(page)).toHaveText('One.')
+
+  await command(page, 'New conversation')
+  await says(page, 'Changes files without asking')
+  await inList(page, 'You chose it last, so your new conversations with OpenCode begin in it.')
+  await page.reload()
+  await says(page, 'Changes files without asking')
+  // Chosen in a conversation that is there.
+  await write(page, 'Second')
+  await expect(answers(page)).toHaveText('Two.')
+  await chooseMode(page, 'Ask')
+  await write(page, 'Third')
+  await expect(answers(page).last()).toHaveText('Three.')
+  await command(page, 'New conversation')
+  await says(page, 'Asks before changes')
+
+  await chooseMode(page, 'Plan')
+  await write(page, 'Fourth')
+  await expect(answers(page)).toHaveText('Four.')
+  await says(page, silent('Plan'))
+  await command(page, 'New conversation')
+  await says(page, 'Asks before changes')
+  const { conversations } = await bench.flab('conversations')
+  const shown = conversations.map(({ ref }: { ref: { id: string } }) => bench.flab('show', ref.id))
+  const seen = (await Promise.all(shown)).map(({ mode }) => mode.mode).sort()
+  expect(seen).toEqual(['ask', 'edits', 'plan'].sort())
+})
+
+test('a message waits if the engine begins in a freer mode than the field said', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  await changesTo(page, bench, 'free')
   await write(page, 'First')
   await expect(waiting(page)).toContainText(
-    "the engine began in the mode “Full access”, which asks nothing, and the field couldn't say it",
+    'the engine began in the mode “Full access”, which asks nothing, and the field said “Asks before changes”',
   )
   await expect(status(page)).toContainText('Your message waits')
-  await says(page, 'Asks nothing')
+  await says(page, 'Full access')
   // Neither another message nor time is a yes.
   await write(page, 'Second')
   await expect(waiting(page).getByRole('listitem')).toHaveCount(2)
   await expect(answers(page)).toHaveCount(0)
-  await click(page, 'Send both in “Full access” (asks nothing)')
+  await click(page, 'Send both in “Full access”')
   await expect(answers(page).last()).toHaveText('Two.')
   await expect(waiting(page)).toHaveCount(0)
   await expect(field(page)).toBeFocused()
-
-  // From then on it is known, and nothing waits.
-  await command(page, 'New conversation')
-  await says(page, 'Asks nothing')
-  await isWhole(page)
-  await inList(
-    page,
-    'As in its settings Asks nothing',
-    'Asks nothing: it began so here the last time. If it begins in another mode, your message waits for you.',
-  )
-  await write(page, 'Again')
-  await expect(answers(page)).toHaveCount(1)
 })
 
 /** All of them are in sight, and none covers another or widens the page. */
@@ -161,7 +237,7 @@ async function fitTogether(page: Page, ...parts: Locator[]) {
 }
 
 for (const [current, words, button] of [
-  ['free', 'Asks nothing', 'Send it in “Full access” (asks nothing)'],
+  ['free', 'Full access', 'Send it in “Full access”'],
   [
     'edits',
     'Changes files without asking',
@@ -174,15 +250,14 @@ for (const [current, words, button] of [
   }) => {
     await resize(page, { width: 320, height: 640 })
     const bench = await create()
-    engine(bench, current, false, [[{ say: 'takes_pictures' }, Bench.until('go')], ...four])
-    await bench.serve()
-    await openTalk(page, bench)
+    const turns = [[{ say: 'takes_pictures' }, Bench.until('go')], ...four]
+    await changesTo(page, bench, current, turns)
     const add = press(page, 'Add a picture or a file')
     const along = strip(page).getByRole('list', { name: 'Pictures that go along' })
     const inRow = [add, choice(page), modeButton(page), press(page, 'Send')]
     await choosePictures(page, [png('till.png', 80, 40)])
     await expect(along).toContainText('80 × 40')
-    await says(page, 'Mode not known yet')
+    await says(page, 'Asks before changes')
     await isWhole(page)
     await fitTogether(page, field(page), ...inRow)
     await write(page, 'What is this?')
@@ -249,8 +324,7 @@ test('asking an engine for its models says its mode too, and another folder can 
   await says(page, 'Asks before changes')
   await inList(
     page,
-    'As in its settings Asks before changes',
-    'Asks before changes: it began so the last time that Flab heard it, in another place. A project can have settings of its own.',
+    'OpenCode begins in it by itself. If you choose another mode, Flab remembers that one.',
   )
 
   await choosePlace(page, /^In my own folder/)
@@ -260,19 +334,17 @@ test('asking an engine for its models says its mode too, and another folder can 
     'the engine began in the mode “Accept edits”, which changes files without asking, and the field said “Asks before changes”',
   )
   await expect(answers(page)).toHaveCount(0)
-  await chooseMode(page, 'Ask')
-  await says(page, 'Asks before changes')
-  await click(page, 'Send it in “Ask” (asks before changes)')
-  await expect(answers(page)).toHaveText('One.')
+  await click(page, /^Take back /)
+  await expect(field(page)).toHaveValue('First')
 
-  // Each place has its own from then on, and what was chosen isn't one of them.
+  // Each place has its own from then on, until somebody chooses one.
   await command(page, 'New conversation')
   await choosePlace(page, /^In my own folder/)
   await says(page, 'Changes files without asking')
   await isWhole(page)
   await openModes(page)
-  await expect(chosenMode(page)).toHaveText('As in its settings')
-  await expect(modeRow(page, 'As in its settings')).toContainText('Changes files without asking')
+  await expect(chosenMode(page)).toHaveText('Accept edits')
+  await expect(modeRow(page, 'Accept edits')).toContainText('Changes files without asking')
   await page.keyboard.press('Escape')
   await choosePlace(page, /^In a private copy/)
   await says(page, 'Asks before changes')
@@ -299,7 +371,7 @@ test('an engine without modes says that it has none', async ({ page, create }) =
   await expect(waiting(page)).toContainText(
     'which asks nothing, and the field said that it has none',
   )
-  await expect(press(page, 'Send it in “Full access” (asks nothing)')).toBeVisible()
+  await expect(press(page, 'Send it in “Full access”')).toBeVisible()
 })
 
 test('a mode that says nothing about asking is said as unknown, with its name as the engine’s', async ({
@@ -313,11 +385,7 @@ test('a mode that says nothing about asking is said as unknown, with its name as
   await ask(page)
   await says(page, silent('Careful'))
   await isWhole(page)
-  await inList(
-    page,
-    'As in its settings Unknown how much it asks',
-    `${silent('Careful')}: it began so the last time`,
-  )
+  await inList(page, 'Unknown how much it asks', 'OpenCode begins in it by itself.')
   await write(page, 'First')
   await expect(answers(page)).toHaveText('One.')
   await says(page, silent('Careful'))
@@ -341,7 +409,7 @@ for (const [what, name, seen] of [
     await ask(page)
     // Since then a repository or the engine has another one.
     const odd = { value: 'odd', name }
-    bench.write('modes', JSON.stringify({ current: 'odd', choices: [...choices.slice(0, 3), odd] }))
+    bench.write('modes', JSON.stringify({ current: 'odd', choices: [...asking.slice(0, 2), odd] }))
     await write(page, 'First')
     await expect(waiting(page)).toContainText(
       `the engine began in the mode “${seen}”, which doesn't say how much it asks, and the field said “Asks before changes”`,
@@ -394,31 +462,32 @@ for (const again of ['sent again', 'sent again after the page is opened again'] 
     // By itself, the page asks once more.
     await expect.poll(() => sent.length).toBe(2)
     await expect.poll(async () => (await bench.flab('conversations')).conversations.length).toBe(1)
-    await expect.poll(async () => (await kept(bench)).waiting).toBe(1)
+    await expect.poll(async () => await kept(bench)).toEqual({ waiting: 0, turn: 1 })
     await expect(strip(page)).toContainText(unsure)
 
     if (again === 'sent again') {
       // Opening the list tells the page how the engine began for it. Nobody chose anything by that.
       await openChoice(page)
-      await says(page, 'Asks nothing')
+      await says(page, 'Full access')
       await page.keyboard.press('Escape')
       await expect(strip(page)).toContainText(unsure)
     } else {
       await page.reload()
-      await says(page, 'Asks nothing')
+      await says(page, 'Full access')
     }
     await expect(field(page)).toHaveValue('First')
     await page.unroute(begins)
     await click(page, 'Send')
-    await expect(waiting(page)).toContainText('the engine began in the mode “Full access”')
+    await expect(answers(page)).toHaveText('One.')
+    await expect(field(page)).toHaveValue('')
     expect(sent).toHaveLength(3)
     expect(new Set(sent.map(({ key }) => key)).size).toBe(1)
     // What the field says by now makes it no other request.
     const now = again === 'sent again' ? 'unknown' : 'mode'
     expect(sent.map((one) => one.shown_mode?.type)).toEqual(['unknown', 'unknown', now])
     expect((await bench.flab('conversations')).conversations).toHaveLength(1)
-    expect(await kept(bench)).toEqual({ waiting: 1, turn: 0 })
-    await expect(answers(page)).toHaveCount(0)
+    expect(await kept(bench)).toEqual({ waiting: 0, turn: 1 })
+    await expect(answers(page)).toHaveCount(1)
   })
 
 const wait =
@@ -426,7 +495,7 @@ const wait =
 
 /** The engine starts for the first message, and doesn’t come before `go` is there. */
 async function startsFor(page: Page, bench: Bench) {
-  engine(bench, 'ask', true)
+  engine(bench, 'ask', { starts: true })
   await bench.serve()
   await openTalk(page, bench)
   await ask(page)
@@ -451,13 +520,13 @@ test('while the engine starts for a message, no key on the list of modes reaches
   await openModes(page)
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
-  await expect(modeRow(page, 'Full access')).toBeDisabled()
-  await modeRow(page, 'Full access').click({ force: true })
+  await expect(modeRow(page, 'Accept edits')).toBeDisabled()
+  await modeRow(page, 'Accept edits').click({ force: true })
   await expect(modes(page)).toContainText(wait)
   await page.keyboard.press('Escape')
   await expect(modes(page)).toHaveCount(0)
   bench.let('go')
-  await expect(press(page, sendsIn)).toHaveText('Send it in “Full access” (asks nothing)')
+  await expect(press(page, sendsIn)).toHaveText('Send it in “Full access”')
   expect(chosen).toEqual([])
   expect(await kept(bench)).toEqual({ waiting: 1, turn: 0 })
   await expect(answers(page)).toHaveCount(0)
@@ -490,9 +559,7 @@ test('a message that waits for the engine can be taken back, to choose a mode fi
 
 test('a model that is chosen after a mode sends nothing that waits', async ({ page, create }) => {
   const bench = await create()
-  engine(bench, 'free')
-  await bench.serve()
-  await openTalk(page, bench)
+  await changesTo(page, bench, 'free')
   await write(page, 'First')
   await expect(press(page, sendsIn)).toBeVisible()
   await chooseMode(page, 'Accept edits')
@@ -553,7 +620,7 @@ test('sending again after no answer keeps the mode that was chosen since', async
   await bench.serve()
   await openTalk(page, bench)
   await ask(page)
-  bench.write('modes', settings('edits'))
+  bench.write('modes', settings('edits', true))
   await write(page, 'First')
   await expect(press(page, sendsIn)).toBeVisible()
   await chooseMode(page, 'Full access')
@@ -570,7 +637,7 @@ test('sending again after no answer keeps the mode that was chosen since', async
   await expect(answers(page).last()).toHaveText('Two.')
   await expect(strip(page)).toContainText('Flab didn’t answer, so your message may have arrived')
   await expect(field(page)).toHaveValue('Second')
-  await says(page, 'Asks nothing')
+  await says(page, 'Full access')
 
   await chooseMode(page, 'Ask')
   const counts = async () => {
@@ -601,7 +668,7 @@ test('the keys choose a mode in its list, and send nothing that waits', async ({
   await bench.serve()
   await openTalk(page, bench)
   await ask(page)
-  bench.write('modes', settings('edits'))
+  bench.write('modes', settings('edits', true))
   await write(page, 'First')
   await expect(press(page, sendsIn)).toHaveText(
     'Send it in “Accept edits” (changes files without asking)',
@@ -617,13 +684,13 @@ test('the keys choose a mode in its list, and send nothing that waits', async ({
   await page.keyboard.press('Enter')
   await expect(modes(page)).toHaveCount(0)
   await expect(modeButton(page)).toBeFocused()
-  await says(page, 'Asks nothing')
+  await says(page, 'Full access')
   await openModes(page)
   await expect(modes(page)).toContainText(
     'Your message still waits. The button beside it sends it.',
   )
   await page.keyboard.press('Escape')
-  await expect(press(page, sendsIn)).toHaveText('Send it in “Full access” (asks nothing)')
+  await expect(press(page, sendsIn)).toHaveText('Send it in “Full access”')
   // Flab has heard nothing of it, and nothing went out.
   expect(await kept(bench)).toEqual({ waiting: 1, turn: 0 })
   await expect(answers(page)).toHaveCount(0)
@@ -634,7 +701,7 @@ test('the keys choose a mode in its list, and send nothing that waits', async ({
   await expect(answers(page)).toHaveText('One.')
   await expect(waiting(page)).toHaveCount(0)
   await expect(field(page)).toBeFocused()
-  await says(page, 'Asks nothing')
+  await says(page, 'Full access')
 })
 
 test('the button says how many messages it sends, and another message goes in the chosen mode too', async ({
@@ -642,15 +709,13 @@ test('the button says how many messages it sends, and another message goes in th
   create,
 }) => {
   const bench = await create()
-  engine(bench, 'free')
-  await bench.serve()
-  await openTalk(page, bench)
+  await changesTo(page, bench, 'free')
   await write(page, 'First')
-  await expect(press(page, 'Send it in “Full access” (asks nothing)')).toBeVisible()
+  await expect(press(page, 'Send it in “Full access”')).toBeVisible()
   await write(page, 'Second')
-  await expect(press(page, 'Send both in “Full access” (asks nothing)')).toBeVisible()
+  await expect(press(page, 'Send both in “Full access”')).toBeVisible()
   await write(page, 'Third')
-  await expect(press(page, 'Send all 3 in “Full access” (asks nothing)')).toBeVisible()
+  await expect(press(page, 'Send all 3 in “Full access”')).toBeVisible()
   await expect(answers(page)).toHaveCount(0)
 
   // “Send” names the mode beside it, as the button does.
@@ -668,9 +733,7 @@ test('a mode chosen for a message that is taken back counts for the next one', a
   create,
 }) => {
   const bench = await create()
-  engine(bench, 'free')
-  await bench.serve()
-  await openTalk(page, bench)
+  await changesTo(page, bench, 'free')
   await write(page, 'First')
   await expect(press(page, sendsIn)).toBeVisible()
   await chooseMode(page, 'Ask')
@@ -810,7 +873,7 @@ test('a conversation of an older Flab, which kept no list of modes, offers those
   await choose(page, 'First')
   await openModes(page)
   await expect(chosenMode(page)).toHaveText('Ask')
-  await expect(modes(page).getByRole('menuitemradio')).toHaveCount(choices.length)
+  await expect(modes(page).getByRole('menuitemradio')).toHaveCount(asking.length)
 })
 
 test('a model that is chosen after a mode says nothing of the context before Flab has it', async ({
@@ -818,7 +881,7 @@ test('a model that is chosen after a mode says nothing of the context before Fla
   create,
 }) => {
   const bench = await create()
-  engine(bench, 'ask', false, [[{ say: 'One.' }, uses(82_000)], [{ say: 'Two.' }]])
+  engine(bench, 'ask', { turns: [[{ say: 'One.' }, uses(82_000)], [{ say: 'Two.' }]] })
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'First')
@@ -937,7 +1000,7 @@ const every = [
   [undefined, 'No modes'],
   ['Ask', 'Asks before changes'],
   ['Accept edits', 'Changes files without asking'],
-  ['Full access', 'Asks nothing'],
+  ['Full access', 'Full access'],
   ['Careful, and as it was agreed', 'Unknown how much it asks'],
 ] as const
 
@@ -1031,7 +1094,7 @@ test('“Stop” takes no word of the mode and no height, with something selecte
 }) => {
   const bench = await create({ talk: [] })
   await add(bench, 'Send the receipt to everybody who has bought something')
-  engine(bench, 'edits', false, [[{ say: 'One.' }, Bench.until('go')]])
+  engine(bench, 'edits', { turns: [[{ say: 'One.' }, Bench.until('go')]] })
   await bench.serve()
   await bench.open(page)
   await goToWork(page)
@@ -1090,7 +1153,7 @@ test('the list has the engine, the context, the models and the commands in this 
 }) => {
   const bench = await create()
   const commands = offers([{ name: 'review', description: 'Looks at what was changed' }])
-  engine(bench, 'ask', false, [[{ say: 'One.' }, commands, uses(64_200)]])
+  engine(bench, 'ask', { turns: [[{ say: 'One.' }, commands, uses(64_200)]] })
   await page.route(/\/api\/engines\/opencode$/, (route) =>
     route.fulfill({
       json: {

@@ -85,6 +85,27 @@ pub struct Begins {
     /// Those to choose from.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modes: Vec<Mode>,
+    /// What the latest conversation there that the person began had instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_person: Option<Box<ForPerson>>,
+}
+
+/// The modes of a conversation that a person begins in Flab's field. They can be more than those of
+/// any other session, because only such a conversation may have the one that asks nothing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForPerson {
+    /// The one in which it begins if the person chose none so far. Nothing if the engine has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<Mode>,
+    /// Those to choose from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<Mode>,
+}
+
+/// Whether a mode is only a step of one task, so that a choice of it says nothing about the next
+/// conversation. Every engine that has one calls it so.
+pub fn is_one_step(mode: &str) -> bool {
+    mode == "plan"
 }
 
 /// Where a session worked. The settings of a project can say another mode than the person's own, and
@@ -163,15 +184,22 @@ impl Offered {
         })
     }
 
-    /// A new session began so, in this place if that says something about later ones.
-    fn began(&mut self, spot: Option<&Spot>, now: Begins) {
+    /// A new session began so, in this place if that says something about later ones. What is for
+    /// the person's own conversations stays, if this was another one.
+    fn began(&mut self, spot: Option<&Spot>, mut now: Begins) {
         if let Some(spot) = spot {
+            if now.for_person.is_none() {
+                now.for_person = self.begins_in(spot).and_then(|one| one.for_person.clone());
+            }
             let is_here = |one: &Kept| matches!(one, Kept::Known(one) if one.spot == *spot);
             self.places.retain(|one| !is_here(one));
             let (spot, begins) = (spot.clone(), now.clone());
             self.places
                 .insert(0, Kept::Known(BeginsIn { spot, begins }));
             self.places.truncate(MOST_PLACES);
+        }
+        if now.for_person.is_none() {
+            now.for_person = self.begins.take().and_then(|one| one.for_person);
         }
         self.begins = Some(now);
     }
@@ -336,6 +364,7 @@ fn write(data: &Path, heard: Heard) -> io::Result<()> {
         let now = Begins {
             mode: mode_of(heard.options),
             modes: modes_of(heard.options),
+            for_person: None,
         };
         offered.began(heard.spot, now);
     }
@@ -785,6 +814,7 @@ mod tests {
         let none = Begins {
             mode: None,
             modes: Vec::new(),
+            for_person: None,
         };
         assert_eq!(found.begins, Some(none));
 

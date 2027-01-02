@@ -2331,18 +2331,15 @@ test('how much an engine asks is chosen beside its model, and nothing warns of i
   create,
 }) => {
   const bench = await create({ talk: [] })
-  // One that takes the mode that asks nothing, and begins in another.
+  // The person's own settings name another mode than full access.
   claude(bench, {
     key: 'ANTHROPIC_API_KEY',
     mode: 'plan',
-    own_mode: 'bypassPermissions',
     turns: [[{ say: 'One.' }], [{ say: 'Two.' }]],
   })
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Hello')
-  // No field could say this mode before, so the message waits for a yes.
-  await click(page, sendsIn)
   await expect(answers(page).last()).toHaveText('One.')
   await openChoice(page)
   await expect(menu(page)).toContainText('paid by use')
@@ -2353,10 +2350,10 @@ test('how much an engine asks is chosen beside its model, and nothing warns of i
   await expect(modeRow(page, 'Plan')).toContainText(
     '“Looks around and writes a plan, which you allow before it begins”',
   )
-  await modeRow(page, 'Asks nothing').click()
+  await modeRow(page, 'Full access').click()
   await openModes(page)
-  await expect(chosenMode(page)).toHaveText('Asks nothing')
-  await expect(modeRow(page, 'Asks nothing')).toContainText('from the next message')
+  await expect(chosenMode(page)).toHaveText('Full access')
+  await expect(modeRow(page, 'Full access')).toContainText('from the next message')
   // Who chose it knows it. The colour of a warning is for what somebody has to do something about.
   const colours = () =>
     strip(page).evaluate((element) =>
@@ -2378,42 +2375,36 @@ test('how much an engine asks is chosen beside its model, and nothing warns of i
   const [one] = await conversationsOf(bench)
   expect((await bench.flab('show', one.ref.id)).mode.mode).toBe('bypassPermissions')
   // The field names it, as it names the model, and says nothing more about it.
-  await expect(modeButton(page)).toContainText('Asks nothing')
-  await expect(strip(page).getByText(/never|nothing/i)).toHaveCount(1)
+  await expect(modeButton(page)).toContainText('Full access')
+  await expect(strip(page).getByText(/full access|never|nothing/i)).toHaveCount(1)
   expect(await colours()).not.toContain(attention)
 
-  // A new one can begin with it.
+  // A new one begins with it, or with another.
   await command(page, 'New conversation')
   await openModes(page)
-  await expect(chosenMode(page)).toHaveText('As in its settings')
+  await expect(chosenMode(page)).toHaveText('Full access')
   await modeRow(page, 'Accept edits').click()
   await write(page, 'Change it')
   const latest = async () => (await conversationsOf(bench))[0]?.mode?.mode
   await expect.poll(latest).toBe('acceptEdits')
 })
 
-test('a mode counts for the new conversation that it was chosen for, and the field names it', async ({
+test('a mode that is chosen for a new conversation is that of the next one too, and the field names it', async ({
   page,
   create,
 }) => {
   const bench = await create({ talk: [] })
-  // One that takes the mode that asks nothing, and begins in another.
-  claude(bench, {
-    mode: 'plan',
-    own_mode: 'bypassPermissions',
-    turns: [[{ say: 'One.' }]],
-  })
+  // The person's own settings name another mode than full access.
+  claude(bench, { mode: 'plan', turns: [[{ say: 'One.' }]] })
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Zero')
-  // No field could say this mode before, so the message waits for a yes.
-  await click(page, sendsIn)
   await ended(bench, 1)
   await expect(modeButton(page)).toContainText(silent('Plan'))
 
   await command(page, 'New conversation')
-  await chooseMode(page, 'Asks nothing')
-  await expect(modeButton(page)).toContainText('Asks nothing')
+  await chooseMode(page, 'Full access')
+  await expect(modeButton(page)).toContainText('Full access')
   await write(page, 'First')
   const latest = async () => {
     const [one, ...others] = await conversationsOf(bench)
@@ -2421,7 +2412,7 @@ test('a mode counts for the new conversation that it was chosen for, and the fie
   }
   await expect.poll(latest).toEqual([2, 'bypassPermissions'])
   // Also while it goes on, and whole on a small phone.
-  const mode = modeButton(page).getByText('Asks nothing')
+  const mode = modeButton(page).getByText('Full access')
   await expect(mode).toBeVisible()
   const { width, height } = page.viewportSize() as { width: number; height: number }
   await page.setViewportSize({ width: 320, height: 640 })
@@ -2430,9 +2421,9 @@ test('a mode counts for the new conversation that it was chosen for, and the fie
   await page.setViewportSize({ width, height })
 
   await command(page, 'New conversation')
-  await expect(modeButton(page)).not.toContainText('Asks nothing')
+  await expect(modeButton(page)).toContainText('Full access')
   await write(page, 'Second')
-  await expect.poll(latest).toEqual([3, 'plan'])
+  await expect.poll(latest).toEqual([3, 'bypassPermissions'])
 })
 
 test('the field names the mode of a new conversation also before its engine has started', async ({
@@ -2440,21 +2431,19 @@ test('the field names the mode of a new conversation also before its engine has 
   create,
 }) => {
   const bench = await create({ talk: [] })
-  // One that takes the mode that asks nothing, and begins in another.
-  const script = { mode: 'plan', own_mode: 'bypassPermissions', turns: [[{ say: 'One.' }]] }
+  // The person's own settings name another mode than full access.
+  const script = { mode: 'plan', turns: [[{ say: 'One.' }]] }
   gated(bench, claude(bench, script))
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'First')
-  // No field could say this mode before, so the message waits for a yes.
-  await click(page, sendsIn)
   await ended(bench, 1)
   await command(page, 'New conversation')
-  await chooseMode(page, 'Asks nothing')
+  await chooseMode(page, 'Full access')
   rmSync(bench.path('go'))
   await write(page, 'Second')
   await expect(strip(page).getByText('Waits for the engine')).toBeVisible()
-  await expect(modeButton(page)).toContainText('Asks nothing')
+  await expect(modeButton(page)).toContainText('Full access')
   // Another one can be chosen until then, once the message is taken back.
   await openModes(page)
   await expect(modeRow(page, 'Accept edits')).toBeDisabled()
@@ -2487,24 +2476,24 @@ test('the field says the mode of the engine’s settings, and a message waits if
   await command(page, 'New conversation')
   await expect(modeButton(page)).toContainText('Asks before changes')
   await openModes(page)
-  await expect(chosenMode(page)).toHaveText('As in its settings')
-  await expect(modeRow(page, 'As in its settings')).toContainText('Asks before changes')
+  await expect(chosenMode(page)).toHaveText('Ask')
+  await expect(modeRow(page, 'Ask')).toContainText('Asks before changes')
   await page.keyboard.press('Escape')
   rmSync(bench.path('go'))
   await write(page, 'Second')
   await expect(strip(page).getByText('Waits for the engine')).toBeVisible()
   await expect(modeButton(page)).toContainText('Asks before changes')
   await openModes(page)
-  await expect(chosenMode(page)).toHaveText('As in its settings')
-  await expect(modeRow(page, 'As in its settings')).toContainText('Asks before changes')
+  await expect(chosenMode(page)).toHaveText('Ask')
+  await expect(modeRow(page, 'Ask')).toContainText('Asks before changes')
   await page.keyboard.press('Escape')
   // Then the engine says it, and does nothing until the person has.
   bench.let('go')
   const waiting = strip(page).getByRole('list', { name: 'Messages that wait to be sent' })
   await expect(waiting).toContainText(
-    'the engine began in the mode “Asks nothing”, and the field said “Asks before changes”',
+    'the engine began in the mode “Full access”, which asks nothing, and the field said “Asks before changes”',
   )
-  await expect(modeButton(page)).toContainText('Asks nothing')
+  await expect(modeButton(page)).toContainText('Full access')
   await expect(modeButton(page)).not.toContainText('settings')
   await expect(answers(page)).toHaveCount(0)
   await click(page, sendsIn)
@@ -2513,7 +2502,7 @@ test('the field says the mode of the engine’s settings, and a message waits if
   // Also where there is little room.
   await command(page, 'New conversation')
   await page.setViewportSize({ width: 320, height: 640 })
-  const words = modeButton(page).getByText('Asks nothing')
+  const words = modeButton(page).getByText('Full access')
   await expect(words).toBeVisible()
   await expect.poll(() => words.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true)
 })
@@ -2529,8 +2518,6 @@ test('a mode that the engine does not go back to holds the message until another
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'First')
-  // No field could say this mode before, so the message waits for a yes.
-  await click(page, sendsIn)
   await ended(bench, 1)
   const [{ ref }] = await conversationsOf(bench)
   await expect
@@ -2548,7 +2535,7 @@ test('a mode that the engine does not go back to holds the message until another
   await expect(modeRow(page, 'nope')).toContainText('doesn’t offer it now')
   await expect(modeRow(page, 'nope')).toBeDisabled()
   // The others are those of the session that didn't take it, and not of the one before.
-  await expect(modeRow(page, 'Asks nothing')).toHaveCount(1)
+  await expect(modeRow(page, 'Full access')).toHaveCount(1)
   await modeRow(page, 'Plan').click()
   // The message goes with the button that then names the mode.
   await expect(modeButton(page)).toContainText(silent('Plan'))

@@ -60,9 +60,9 @@ pub use pictures::{
 };
 pub use runner::{Context, LOOK, work};
 pub use said::{
-    Aside, Automation, Card, Choice, Conversation, ELSEWHERE, Engine, Fork, Makes, NOTES, Place,
-    Prompt, READ_NOTES, STEP_LOCK, Said, ShownMode, What, create, load as said, mark, prompt, say,
-    say_unchanged, say_with_pictures,
+    Aside, Automation, BeginsIn, Card, Choice, Conversation, ELSEWHERE, Engine, Fork, Makes, NOTES,
+    Place, Prompt, READ_NOTES, STEP_LOCK, Said, ShownMode, What, create, load as said, mark,
+    prompt, say, say_unchanged, say_with_pictures,
 };
 pub use same::Covers;
 pub use shows::{Named, Shows};
