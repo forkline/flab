@@ -28,7 +28,7 @@
 //! | `POST /api/conversations/{id}/messages` | Another message, from [`NewMessage`]. It needs a `key`, as above |
 //! | `POST /api/conversations/{id}/answer` | Answers an open request with [`Reply`] |
 //! | `GET /api/editors` | The editors that are on this computer, the `usual` one, and in `problem` why none can open: [`crate::Editors`]. Starts none. Only for Flab's page |
-//! | `POST /api/conversations/{id}/open-in-editor` | Opens the folder of the conversation in the person's editor, on the computer that runs Flab, and with `file` this file in it, by its path inside the folder. Answers [`crate::Opened`] once the editor is there, after two seconds at most. Only for a press on Flab's own surface, never for a tool that asks |
+//! | `POST /api/conversations/{id}/open-in-editor` | Opens the folder of the conversation in the person's editor, on the computer that runs Flab, and with `file` this file in it, by its path inside the folder. `editor` is the id of the one that the person pressed for, and without it the one of the settings opens. Answers [`crate::Opened`] once the editor is there, after two seconds at most. Only for a press on Flab's own surface, never for a tool that asks |
 //! | `POST /api/conversations/{id}/stop` | Ends the turn that [`Stop`] names |
 //! | `POST /api/conversations/{id}/change` | Another title or model, taking something back, or the work item that it works on, with [`ChangeConversation`]. Says what was taken back |
 //! | `POST /api/conversations/{id}/put-tool-away` | Says that the person doesn't want a tool that its agent shows, with its `tool` and `revision` |
@@ -231,6 +231,7 @@ async fn editors(State(core): State<Core>, Extension(by): Extension<Asker>) -> A
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ToOpen {
+    editor: Option<String>,
     file: Option<String>,
 }
 
@@ -238,9 +239,10 @@ async fn open_in_editor(
     State(core): State<Core>,
     Extension(by): Extension<Asker>,
     Path(id): Path<String>,
-    Json(ToOpen { file }): Json<ToOpen>,
+    Json(ToOpen { editor, file }): Json<ToOpen>,
 ) -> Answer {
-    reply(reading(core, move |core| core.open_in_editor(&id, file, &by)).await?)
+    let open = move |core: &Core| core.open_in_editor(&id, editor.as_deref(), file, &by);
+    reply(reading(core, open).await?)
 }
 
 async fn remove_copy(

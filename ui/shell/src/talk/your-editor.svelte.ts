@@ -48,9 +48,11 @@ export class YourEditor {
   /** Only for a press on Flab's own button. */
   async open(id: string) {
     if (this.going !== undefined) return
-    this.going = { id, name: this.usual?.name ?? '' }
+    // The settings can say another one by the time that the press arrives.
+    const { id: editor, name = '' } = this.usual ?? {}
+    this.going = { id, name }
     this.came = undefined
-    const result = await this.#talks.openInEditor(id)
+    const result = await this.#talks.openInEditor(id, editor)
     this.going = undefined
     if (result.result === 'done') {
       const came = { id, opened: result.value.editor }
