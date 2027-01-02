@@ -14,14 +14,13 @@ import type { Looked } from '../opened.ts'
 import { untitled, visibly } from '../visibly.ts'
 import { watched } from '../watched.svelte.ts'
 import { isSameAddress, partsOf } from '../where.ts'
+import Copies from './Copies.svelte'
 import Finder from './Finder.svelte'
 import {
   areOneOnly,
   asBefore,
   atTime,
-  type CopyWords,
   choices,
-  copyWords,
   type Group,
   groups,
   isUnread,
@@ -33,13 +32,11 @@ import {
   waits,
   works,
 } from './listed.ts'
-import RowMenu, { type Items } from './RowMenu.svelte'
 import RenameForm from './RenameForm.svelte'
-import { becameOf, lookAt } from './removing.ts'
+import RowMenu, { type Items } from './RowMenu.svelte'
 import type { TalkServices } from './services.ts'
-import type { How, Removal } from './source.ts'
+import type { How } from './source.ts'
 import { Steady, settle } from './steady.svelte.ts'
-import { sizeOf } from './words.ts'
 
 interface Props {
   id: string
@@ -301,14 +298,8 @@ interface Bar {
   /** What takes it back, as long as it is still `did`. */
   undo?: Fact
   did?: Attended
-  /** It asks whether the private copy goes too. */
-  copy?: { sure: string; size: number; words: CopyWords; changed: boolean }
-  /** Its private copy is being removed, which nothing can stop. */
-  goes?: boolean
 }
 let bar = $state.raw<Bar>()
-/** What became of a private copy while something else was done. */
-let told = $state.raw<string[]>([])
 let foot = $state<HTMLElement>()
 const steady = new Steady(
   () => {
@@ -360,7 +351,7 @@ const tops = () =>
     }),
   )
 /** All that can move a row. */
-const movers = () => [parts, repositories, problem, bar, told]
+const movers = () => [parts, repositories, problem, bar]
 let before = new Map<string, number>()
 $effect.pre(() => {
   movers()
@@ -424,11 +415,18 @@ async function write(id: string, title: string, fact: Fact) {
   }
 }
 
-async function done(row: Listed) {
-  const { one } = row
-  await attend(row, { done: { seen: one.mark } }, `“${short(titleOf(one))}” is done.`, { done: null })
-  if (one.copy && bar?.id === one.ref.id && bar.undo) await askCopy(bar)
-}
+const done = (row: Listed) =>
+  attend(row, { done: { seen: row.one.mark } }, `“${short(titleOf(row.one))}” is done.`, {
+    done: null,
+  })
+
+/** Who opens another conversation is past it. What went wrong stays until it is read. */
+$effect(() => {
+  void selected
+  untrack(() => {
+    if (bar?.undo) bar = undefined
+  })
+})
 
 function later(row: Listed, until: number | undefined) {
   const { one, attended } = row
@@ -467,95 +465,6 @@ async function undo(event: Event) {
   await tick()
   const row = openers().find((opener) => opener.dataset.id === id)
   if (wasLeft(by)) (row ?? openers()[0])?.focus()
-}
-
-// Its private copy
-
-/** Without a second press, it stays. What it says are the facts that this press agrees to. */
-async function askCopy(asked: Bar) {
-  const outcome = await talks.remove(asked.id, 'remove-copy')
-  // It says why under "Remove the copy…". Nobody asked for it here.
-  if (bar !== asked || outcome.result !== 'done') return
-  shows(asked, outcome.value)
-}
-
-function shows(asked: Bar, { sure, loses, changed = false }: Removal) {
-  if (!sure || !loses) return
-  say({ ...asked, copy: { sure, size: loses.size, words: copyWords(loses), changed } })
-}
-
-let isOver = false
-onDestroy(() => {
-  isOver = true
-})
-
-async function removeCopy(event: Event) {
-  const asked = bar
-  if (!asked?.copy || !steady.allows(event)) return
-  const { copy, ...rest } = asked
-  const { id, title } = asked
-  let last: Bar = { ...rest, words: `${asked.words} Flab is removing its private copy…`, goes: true }
-  let lastTold = ''
-  say(last)
-  /** Something else can have been done meanwhile, and this is said all the same. */
-  const tell = (next: Omit<Bar, 'words'>, words: string) => {
-    if (bar === last) {
-      last = { ...next, words: `${asked.words} ${words}` }
-      return say(last)
-    }
-    const line = `“${title}”: ${words}`
-    told = [...told.filter((one) => one !== lastTold), line]
-    lastTold = line
-  }
-  const outcome = await talks.remove(id, 'remove-copy', copy.sure)
-  if (outcome.result === 'refused') return tell(rest, notRemoved(outcome.reason))
-  if (outcome.result === 'done' && !outcome.value.going_on) {
-    if (!outcome.value.loses) return tell(rest, whatBecame(outcome.value))
-    if (bar === last) return shows(asked, outcome.value)
-    return tell(rest, 'Something changed in its private copy, so it wasn’t removed.')
-  }
-  // It can have failed after it was decided, also half way. Flab tries that again by itself, after
-  // longer and longer pauses, so nobody asks for it here.
-  if (outcome.result === 'unknown' && outcome.reason) {
-    const now = await lookAt(talks, id)
-    const why = visibly(outcome.reason)
-    if (!now) return tell(rest, `It isn’t known if its private copy was removed. ${why}`)
-    if (now.going_on)
-      return tell({ id, title }, `Its private copy isn’t all removed. Flab tries again later. ${why}`)
-    return tell(rest, now.done ? whatBecame(now) : notRemoved(outcome.reason))
-  }
-  // Nothing is offered to be undone until it is known.
-  tell(
-    { id, title },
-    outcome.result === 'done'
-      ? 'Flab goes on removing its private copy.'
-      : 'Flab didn’t answer, so it isn’t known yet if its private copy was removed.',
-  )
-  const became = await becameOf(talks, id, 'remove-copy', () => isOver)
-  if (isOver) return
-  if (!became)
-    tell(rest, 'It still isn’t known if its private copy was removed. Look at it again later.')
-  else if ('refused' in became) tell(rest, notRemoved(became.refused))
-  else if (became.going_on)
-    tell({ id, title }, 'Its private copy still isn’t all removed. Flab goes on trying.')
-  else tell(rest, whatBecame(became))
-}
-
-const notRemoved = (why = '') => `Its private copy wasn’t removed. ${visibly(why)}`.trimEnd()
-
-function whatBecame({ done, left = [] }: Removal) {
-  if (left.length > 0) {
-    const some = left.slice(0, 3).map(({ path, why }) => `${visibly(path)} (${visibly(why)})`)
-    const rest = left.length > 3 ? ` and ${left.length - 3} more` : ''
-    return `Not all of its private copy could be removed. Still there: ${some.join(', ')}${rest}.`
-  }
-  return done ? 'Its private copy is removed.' : notRemoved()
-}
-
-function keepCopy() {
-  if (!bar) return
-  const { copy: _, ...rest } = bar
-  say(rest)
 }
 
 // The menu of a row
@@ -777,6 +686,14 @@ function open(one: ConversationSummary) {
             {group}
           {/if}
         </h3>
+        {#if group === 'Done'}
+          <Copies
+            of={all.flatMap(({ one }) => (one.copy ? [one] : []))}
+            isOpen={unfolded.has(group)}
+            {talks}
+            titleOf={(one) => short(titleOf(one))}
+          />
+        {/if}
         {#if rows.length > 0}
           <ul aria-label={group}>
             {#each rows as row (row.one.ref.id)}{@render rowOf(row)}{/each}
@@ -806,52 +723,15 @@ function open(one: ConversationSummary) {
 
   <!-- Always there, so that a screen reader says it when it appears. -->
   <div role="status">
-    {#if told.length > 0}
-      <div class="bar">
-        {#each told as words, at (at)}<p>{words}</p>{/each}
-        <span class="does"><button onclick={() => (told = [])}>Hide</button></span>
-      </div>
-    {/if}
     {#if bar}
       <div class="bar" bind:this={foot}>
         <p>{bar.words}</p>
-        {#if bar.copy}
-          {const { size, words, changed } = $derived(bar.copy)}
-          <p>
-            {#if changed}Something changed since you looked, so nothing was removed.{/if}
-            <strong>Remove its private copy too?</strong>
-            {#if words.unsure}
-              Flab can’t say all that would be lost.
-            {:else}
-              {sizeOf(size)}.
-              {words.kept ? `Kept as a patch: ${words.kept}.` : 'No file in it was changed.'}
-              {#if words.lost}<b>Lost: {words.lost}.</b>{/if}
-              You can’t go on with the conversation then.
-            {/if}
-          </p>
+        {#if bar.undo}
+          <button class="undo" aria-disabled={!steady.ready} onclick={undo}>Undo</button>
         {/if}
-        <span class="does">
-          {#if bar.copy}
-            {#if !bar.copy.words.unsure}
-              <button aria-disabled={!steady.ready} onclick={removeCopy}>
-                Remove the copy
-              </button>
-            {/if}
-            <button onclick={keepCopy}>Keep it</button>
-            <button
-              onclick={() => {
-                if (bar) finding = { ask: { id: bar.id, how: 'remove-copy' } }
-                keepCopy()
-              }}
-            >
-              Look at it…
-            </button>
-          {/if}
-          {#if bar.undo && !bar.goes}
-            <button aria-disabled={!steady.ready} onclick={undo}>Undo</button>
-          {/if}
-          {#if !bar.copy && !bar.goes}<button onclick={() => say(undefined)}>Hide</button>{/if}
-        </span>
+        <button class="hide" title="Hide" aria-label="Hide" onclick={() => say(undefined)}>
+          <Icon path="M7 7l10 10M17 7L7 17" size={14} />
+        </button>
       </div>
     {/if}
   </div>
@@ -1104,7 +984,7 @@ function open(one: ConversationSummary) {
   .about {
     display: flex;
     grid-column: 2;
-    gap: 5px;
+    gap: 4px;
     color: var(--flab-text-quiet);
     font-size: 12.5px;
     line-height: 1.4;
@@ -1120,7 +1000,8 @@ function open(one: ConversationSummary) {
   }
 
   small + time::before {
-    content: '· ';
+    content: '·';
+    margin-right: 4px;
   }
 
   time {
@@ -1313,42 +1194,56 @@ function open(one: ConversationSummary) {
     overflow: auto;
   }
 
+  /* One quiet line, because nothing in it has to be read. */
   .bar {
-    display: grid;
-    gap: 6px;
-    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 36px;
+    padding: 2px 6px 2px 16px;
     border-top: 1px solid var(--flab-line);
-    background: var(--flab-selected-fill);
-    color: var(--flab-selected-text);
-    font-size: 13px;
+    color: var(--flab-text-quiet);
+    font-size: 12.5px;
+  }
+
+  .bar p {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
     overflow-wrap: anywhere;
   }
 
-  .bar strong {
-    white-space: normal;
-  }
-
-  .does {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .does button {
-    min-height: 32px;
-    padding: 0 10px;
-    background: var(--flab-panel);
+  .bar button {
+    flex: none;
+    min-height: 30px;
+    padding: 0 8px;
+    border-radius: 7px;
+    background: none;
     color: var(--flab-text);
-    font-size: 13px;
+    font-size: inherit;
+    font-weight: 500;
   }
 
-  .does [aria-disabled='true'] {
+  .bar button:hover {
     background: var(--flab-quiet);
+  }
+
+  .bar .hide {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    padding: 0;
+    color: inherit;
+  }
+
+  .bar [aria-disabled='true'] {
     color: var(--flab-text-quiet);
   }
 
   @media (pointer: coarse) {
-    .does button {
+    .find,
+    .bar button {
+      min-width: 44px;
       min-height: 44px;
     }
   }

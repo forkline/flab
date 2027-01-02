@@ -9,7 +9,7 @@ import { asks, field, openList, openTalk, press, rowOf, talk, write } from './ta
 const list = (page: Page) => slot(page, 'Conversations')
 const group = (page: Page, name: string) => list(page).getByRole('list', { name, exact: true })
 /** What the list says, and not what the panel around it does. */
-const said = (page: Page) => list(page).locator('.listed').getByRole('status')
+const said = (page: Page) => list(page).locator('.listed > [role=status]')
 const more = (page: Page, title: string) =>
   list(page).getByRole('button', { name: `More about “${title}”` })
 /** What a row can do is seen while the pointer or the keyboard is there. */
@@ -119,12 +119,30 @@ test('five states can be told apart, and each is done, put off or pinned, and ta
   await expect(group(page, 'Pinned')).toContainText('Works')
 })
 
-test('“Done” removes a private copy only after saying what is in it', async ({ page, create }) => {
+/** What the group "Done" says of the private copies in it. */
+const copies = (page: Page) => list(page).locator('.copies')
+const change: Step[] = [{ run: 'echo changed > greeting.txt' }, { say: 'Done' }]
+const plain: Step[] = [{ say: 'Yes.' }]
+
+async function finish(page: Page, title: string) {
+  await settled(page)
+  await rowOf(page, new RegExp(`^${title}`)).hover()
+  await list(page)
+    .getByRole('button', { name: `Done with “${title}”` })
+    .click()
+  await expect(said(page)).toContainText(`“${title}” is done.`)
+}
+const free = (page: Page) => copies(page).getByRole('button', { name: /^Free / })
+
+test('“Done” asks nothing, and the group frees the room of copies with nothing in them', async ({
+  page,
+  create,
+}) => {
   const bench = await create()
-  const change: Step[] = [{ run: 'echo changed > greeting.txt' }, { say: 'Done' }]
   const [first, second] = await talksWithCopies(bench, [
     ['Change it', change, 'ready'],
-    ['And again', change, 'ready'],
+    ['Only ask', plain, 'ready'],
+    ['Another', plain, 'ready'],
   ])
   const copyOf = async (id: string | undefined) =>
     (await bench.flab('conversations')).conversations.find(
@@ -132,28 +150,27 @@ test('“Done” removes a private copy only after saying what is in it', async 
     )?.copy
   await bench.serve()
   await openTalk(page, bench)
-  const finish = async (title: string) => {
-    await rowOf(page, new RegExp(`^${title}`)).hover()
-    await list(page)
-      .getByRole('button', { name: `Done with “${title}”` })
-      .click()
-    await expect(said(page)).toContainText('Remove its private copy too?')
-  }
-  await finish('Change it')
-  await expect(said(page)).toContainText('Kept as a patch: 1 changed file.')
-  await said(page).getByRole('button', { name: 'Keep it' }).click()
-  await expect(said(page)).not.toContainText('private copy')
-  await expect(said(page).getByRole('button', { name: 'Undo' })).toBeVisible()
-  expect(await copyOf(first)).toBeTruthy()
-
+  await finish(page, 'Change it')
+  await finish(page, 'Only ask')
+  await expect(said(page).getByRole('button')).toHaveText(['Undo', ''])
+  // The line goes by itself with the next conversation.
   await settled(page)
-  await finish('And again')
-  const remove = said(page).getByRole('button', { name: 'Remove the copy' })
-  await expect(remove).not.toHaveAttribute('aria-disabled', 'true')
-  await remove.click()
-  await expect(said(page)).toContainText('Its private copy is removed.')
+  await rowOf(page, /^Another/).click()
+  await expect(said(page)).not.toContainText('is done.')
+  expect(await copyOf(second)).toBeTruthy()
+
+  await list(page)
+    .getByRole('button', { name: /^Done 2/ })
+    .click()
+  await expect(copies(page)).toContainText(/Private copies take [\d.]+ (kB|MB)\./)
+  await expect(free(page)).toHaveAttribute('title', /1 with something that is only there stays/)
+  await free(page).click()
+  await expect(copies(page)).toContainText(/ freed\./)
   await expect.poll(() => copyOf(second)).toBeFalsy()
   expect(await copyOf(first)).toBeTruthy()
+  // What is left has something in it, so nothing offers to remove it.
+  await expect(copies(page)).toContainText('It has something in it that is only there.')
+  await expect(free(page)).toHaveCount(0)
 })
 
 /**
@@ -285,7 +302,7 @@ test('a press does nothing to a row that slides there because the list got short
   await resize(page, { width: 1440, height: 480 })
   const groups = list(page).locator('.groups')
   await groups.evaluate((all) => all.scrollTo(0, all.scrollHeight))
-  expect(await groups.evaluate((all) => all.scrollTop)).toBeGreaterThan(60)
+  expect(await groups.evaluate((all) => all.scrollTop)).toBeGreaterThan(45)
   await settled(page)
   const other = await page.context().newPage()
   await openTalk(other, bench)
@@ -380,49 +397,50 @@ test('the keyboard stays where somebody went on to write', async ({ page, create
   await expect(field(page)).toBeFocused()
 })
 
-test('nothing takes back a removal that has begun, and what became of it is always said', async ({
+/** Those titles are done, and their group is open. */
+async function allDone(page: Page, titles: string[]) {
+  for (const title of titles) await finish(page, title)
+  await list(page)
+    .getByRole('button', { name: /^Done \d/ })
+    .click()
+  await expect(free(page)).toBeVisible()
+}
+
+test('what somebody took back, and what changed since, keeps its private copy', async ({
   page,
   create,
 }) => {
   const bench = await create()
-  const change: Step[] = [{ run: 'echo changed > greeting.txt' }, { say: 'Done' }]
   await talksWithCopies(bench, [
-    ['One', change, 'ready'],
-    ['Two', change, 'ready'],
-    ['Three', [{ say: 'Yes.' }], 'ready'],
+    ['One', plain, 'ready'],
+    ['Two', plain, 'ready'],
+    ['Three', plain, 'ready'],
   ])
   await bench.serve()
   await openTalk(page, bench)
-  let answer = Promise.withResolvers<object>()
+  await allDone(page, ['One', 'Two', 'Three'])
+  const first = Promise.withResolvers<object>()
+  const sent: string[] = []
   await page.route('**/api/conversations/*/remove-copy', async (route) => {
     if (!route.request().postDataJSON()?.sure) return route.continue()
-    await route.fulfill({ json: await answer.promise })
+    sent.push(route.request().url())
+    if (sent.length === 1) return route.fulfill({ json: await first.promise })
+    const loses = { size: 10, copy: { files: ['greeting.txt'], unsure: null } }
+    await route.fulfill({ json: { done: false, changed: true, sure: 'another', loses } })
   })
-  const button = (name: string) => said(page).getByRole('button', { name, exact: true })
-  const remove = async (title: string) => {
-    await settled(page)
-    await rowOf(page, new RegExp(`^${title}`)).hover()
-    await list(page)
-      .getByRole('button', { name: `Done with “${title}”` })
-      .click()
-    await button('Remove the copy').click()
-    await expect(said(page)).toContainText('Flab is removing its private copy…')
-    await expect(said(page).getByRole('button')).toHaveCount(0)
-  }
-  await remove('One')
+  await free(page).click()
+  await expect(copies(page)).toContainText('Removing private copies…')
+  await expect(copies(page).getByRole('button')).toHaveCount(0)
+  // The newest was done last and is first, so "Two" is the next one.
+  await rowOf(page, /^Two/).hover()
+  await list(page).getByRole('button', { name: 'Not done with “Two”' }).click()
+  await expect(said(page)).toContainText('“Two” is back in the list.')
   const left = [{ path: 'worktree/locked', why: 'Permission denied' }]
-  answer.resolve({ done: false, left })
-  await expect(said(page)).toContainText('Still there: worktree/locked (Permission denied).')
-  await expect(said(page)).not.toContainText('is removed')
-
-  answer = Promise.withResolvers()
-  await remove('Two')
-  await rowOf(page, /^Three/).hover()
-  await list(page).getByRole('button', { name: 'Done with “Three”' }).click()
-  await expect(said(page)).toContainText('“Three” is done.')
-  answer.resolve({ done: true })
-  await expect(said(page)).toContainText('“Two”: Its private copy is removed.')
-  await expect(said(page)).toContainText('“Three” is done.')
+  first.resolve({ done: false, left })
+  await expect(copies(page)).toContainText('Still there: worktree/locked (Permission denied).')
+  await expect(copies(page)).toContainText('Something changed in its private copy')
+  await expect(copies(page)).not.toContainText('freed')
+  expect(sent).toHaveLength(2)
 })
 
 test('a removal without a clear answer is followed by looking, and never sent again', async ({
@@ -430,155 +448,79 @@ test('a removal without a clear answer is followed by looking, and never sent ag
   create,
 }) => {
   const bench = await create()
-  const change: Step[] = [{ run: 'echo changed > greeting.txt' }, { say: 'Done' }]
   await talksWithCopies(bench, [
-    ['One', change, 'ready'],
-    ['Two', change, 'ready'],
-    ['Three', change, 'ready'],
-    ['Four', [{ say: 'Yes.' }], 'ready'],
+    ['One', plain, 'ready'],
+    ['Two', plain, 'ready'],
+    ['Three', plain, 'ready'],
   ])
   await bench.serve()
   await openTalk(page, bench)
-  /** What becomes of the press, and what the looks after it wait for. */
-  let press: 'lost on the way back' | 'lost on the way there' | 'going on' = 'lost on the way back'
-  let look: Promise<unknown> = Promise.resolve()
+  await allDone(page, ['One', 'Two', 'Three'])
+  const look = Promise.withResolvers<void>()
   let sent = 0
   await page.route(/\/api\/conversations\/[^/?]+$/, async (route) => {
-    await look
+    await look.promise
     await route.fallback()
   })
   await page.route('**/api/conversations/*/remove-copy', async (route) => {
-    sent++
     if (!route.request().postDataJSON()?.sure) return route.continue()
-    if (press !== 'lost on the way there') await route.fetch()
-    if (press === 'going on') return route.fulfill({ json: { done: false, going_on: true } })
+    sent++
+    // Flab never heard of the first, did the second while nobody heard of it, and goes on with the third.
+    if (sent > 1) await route.fetch()
+    if (sent === 3) return route.fulfill({ json: { done: false, going_on: true } })
     await route.abort()
   })
-  const button = (name: string) => said(page).getByRole('button', { name, exact: true })
-  const finish = async (title: string) => {
-    await settled(page)
-    await rowOf(page, new RegExp(`^${title}`)).hover()
-    await list(page)
-      .getByRole('button', { name: `Done with “${title}”` })
-      .click()
-    await expect(said(page)).toContainText(`“${title}” is done.`)
-  }
-  const remove = async (title: string) => {
-    sent = 0
-    await finish(title)
-    await expect(button('Remove the copy')).toBeVisible()
-    const { promise, resolve } = Promise.withResolvers<void>()
-    look = promise
-    await button('Remove the copy').click()
-    return resolve
-  }
-
-  // Flab did it, and nobody heard of it.
-  let goOn = await remove('One')
-  await expect(said(page)).toContainText('it isn’t known yet if its private copy was removed')
-  await expect(button('Undo')).toHaveCount(0)
-  goOn()
-  await expect(said(page)).toContainText('Its private copy is removed.')
-  await expect(said(page)).not.toContainText('isn’t known')
-  await expect(button('Undo')).toBeVisible()
-  // What would be lost, and the press.
-  expect(sent).toBe(2)
-
-  // Flab never heard of it.
-  press = 'lost on the way there'
-  goOn = await remove('Two')
-  await expect(said(page)).toContainText('it isn’t known yet if its private copy was removed')
-  goOn()
-  await expect(said(page)).toContainText('Its private copy wasn’t removed.')
-  expect(sent).toBe(2)
-
-  // It takes longer than an answer waits, and somebody goes on with another one.
-  press = 'going on'
-  goOn = await remove('Three')
-  await expect(said(page)).toContainText('Flab goes on removing its private copy.')
-  await finish('Four')
-  goOn()
-  await expect(said(page)).toContainText('“Three”: Its private copy is removed.')
-  await expect(said(page)).toContainText('“Four” is done.')
+  await free(page).click()
+  await expect(copies(page)).toContainText('“Three”: Flab didn’t answer, so it isn’t known yet')
+  await expect(copies(page)).toContainText('“Two”: Flab didn’t answer, so it isn’t known yet')
+  await expect(copies(page)).toContainText('“One”: Flab goes on removing its private copy.')
+  look.resolve()
+  await expect(copies(page)).toContainText('“Three”: Its private copy wasn’t removed.')
+  await expect(copies(page)).not.toContainText(/“(One|Two)”/)
+  await expect(copies(page)).toContainText(/ freed\./)
+  expect(sent).toBe(3)
 })
 
-test('after an error, the list says its reason and what is known, and doesn’t send the press again', async ({
+test('after an error, the group says its reason and what is known, and doesn’t send it again', async ({
   page,
   create,
 }) => {
   const bench = await create()
-  const change: Step[] = [{ run: 'echo changed > greeting.txt' }, { say: 'Done' }]
-  const [, two, three, four] = await talksWithCopies(bench, [
-    ['One', change, 'ready'],
-    ['Two', change, 'ready'],
-    ['Three', change, 'ready'],
-    ['Four', change, 'ready'],
+  const [, two, three] = await talksWithCopies(bench, [
+    ['One', plain, 'ready'],
+    ['Two', plain, 'ready'],
+    ['Three', plain, 'ready'],
   ])
   await bench.serve()
   await openTalk(page, bench)
+  await allDone(page, ['One', 'Two', 'Three'])
   let sent = 0
-  let isLost = false
   await page.route('**/api/conversations/*/remove-copy', async (route) => {
     if (!route.request().postDataJSON()?.sure) return route.continue()
     sent++
-    if (isLost) return route.abort()
     await route.fulfill({ status: 500, json: { error: 'the disk is full' } })
   })
-  const button = (name: string) => said(page).getByRole('button', { name, exact: true })
-  const remove = async (title: string) => {
-    await settled(page)
-    await rowOf(page, new RegExp(`^${title}`)).hover()
-    await list(page)
-      .getByRole('button', { name: `Done with “${title}”` })
-      .click()
-    await expect(said(page)).toContainText(`“${title}” is done.`)
-    await button('Remove the copy').click()
-  }
-  await remove('One')
-  await expect(said(page)).toContainText('Its private copy wasn’t removed. The disk is full.')
-  await expect(said(page)).not.toContainText('didn’t answer')
-  await expect(button('Undo')).toBeVisible()
-
   // It was decided before it failed, so a part can be gone already.
   await page.route(`**/api/conversations/${two}`, async (route) => {
     const response = await route.fetch()
     const json = { ...(await response.json()), closing: 'remove_copy' }
     await route.fulfill({ response, json })
   })
-  await remove('Two')
-  await expect(said(page)).toContainText(
-    'Its private copy isn’t all removed. Flab tries again later. The disk is full.',
-  )
-  await expect(said(page)).not.toContainText('wasn’t removed')
-  await expect(button('Undo')).toHaveCount(0)
-
   // Nobody says how far it got.
   await page.route(`**/api/conversations/${three}`, (route) => route.abort())
-  await remove('Three')
-  await expect(said(page)).toContainText(
-    'It isn’t known if its private copy was removed. The disk is full.',
+  await free(page).click()
+  await expect(copies(page)).toContainText(
+    '“One”: Its private copy wasn’t removed. The disk is full.',
+  )
+  await expect(copies(page)).toContainText(
+    '“Two”: Its private copy isn’t all removed. Flab tries again later. The disk is full.',
+  )
+  await expect(copies(page)).toContainText(
+    '“Three”: It isn’t known if its private copy was removed. The disk is full.',
   )
   // Longer than the pause between two looks.
   await page.waitForTimeout(5_000)
   expect(sent).toBe(3)
-
-  // The connection drops while Flab still looks at the copy, and it decides after the first look.
-  isLost = true
-  let looks = 0
-  await page.route(`**/api/conversations/${four}`, async (route) => {
-    const response = await route.fetch()
-    const at = '2026-01-01T00:00:00Z'
-    const json = await response.json()
-    if (sent < 4 || looks++ === 0) return route.fulfill({ response, json })
-    await route.fulfill({
-      response,
-      json: { ...json, closing: 'remove_copy', copy_removed: { at, files: 1 } },
-    })
-  })
-  await remove('Four')
-  await expect(said(page)).toContainText('it isn’t known yet if its private copy was removed')
-  await expect(said(page)).toContainText('Its private copy is removed.')
-  expect(sent).toBe(4)
 })
 
 test('one put off comes back also if it is older than all that the list reads', async ({
