@@ -18,9 +18,11 @@ interface Props {
   /** A key that was meant for a tool. */
   refuses(event: Event): boolean
   onRemove(event: MouseEvent, at: number): boolean
+  /** Shows the entry of the conversation that a card is from. */
+  onGo?: ((at: number) => void) | undefined
 }
 
-const { id, cards, removes, refuses, onRemove }: Props = $props()
+const { id, cards, removes, refuses, onRemove, onGo }: Props = $props()
 
 let root = $state<HTMLElement>()
 let list = $state<HTMLElement>()
@@ -52,6 +54,9 @@ function measure({ text, whole }: Card) {
 async function toggle(event: MouseEvent, at: number) {
   if (refuses(event)) return
   open = open === at ? undefined : at
+  // Where a passage is from says more than the passage alone.
+  const from = open === undefined ? undefined : cards[at]?.at
+  if (from !== undefined) onGo?.(from)
   if (open === undefined) return
   await tick()
   // Its start is at the top of what scrolls, so that as much of its text is in sight as there is room.
@@ -101,7 +106,11 @@ $effect(() => {
                 <Icon path="M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3zM9 9h5" size={14} />
                 <span class="named">
                   <span class="words-of-title">{exactly(card.title)}</span>
-                  <span class="small quiet">{measure(card)}</span>
+                  {#if card.at === undefined}
+                    <span class="small quiet">{measure(card)}</span>
+                  {:else if open !== at}
+                    <span class="small quiet said">{inALine(card.text).slice(0, 200)}</span>
+                  {/if}
                 </span>
               {:else}
                 <Icon path="M5 5h14v11h-7l-4 4v-4H5z" size={14} />
@@ -232,6 +241,15 @@ $effect(() => {
     flex: none;
     font-size: 12.5px;
     font-weight: 400;
+  }
+
+  .named .said {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 32ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .comment .named {

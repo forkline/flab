@@ -89,6 +89,8 @@ interface Props {
   onChoose(conversation: Ref | null, isBegun?: boolean): void
   /** Shows what it changed, beside it. Missing where there is no room for that. */
   onChange?: (() => void) | undefined
+  /** Goes to this entry of the conversation. */
+  onGo?: ((at: number) => void) | undefined
   /** What the bar of the panel says of it, and offers. */
   about?: TalkAbout | undefined
 }
@@ -103,6 +105,7 @@ let {
   making,
   onChoose,
   onChange,
+  onGo,
   about = $bindable(),
 }: Props = $props()
 const { talks, drafts } = untrack(() => services)
@@ -1889,6 +1892,7 @@ $effect(() => {
             {removes}
             refuses={guard.refuses}
             onRemove={remove}
+            {onGo}
           />
           <PicturesAlong {pictures} {removes} refuses={guard.refuses} />
         </div>

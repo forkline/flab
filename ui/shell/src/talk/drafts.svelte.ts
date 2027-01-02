@@ -21,6 +21,8 @@ export interface WaitingCard extends Card {
   by?: string
   /** The words for a tool that isn't Flab's own. */
   from?: string
+  /** The entry of this conversation that it is from. */
+  at?: number
 }
 
 export interface Draft {
@@ -181,7 +183,7 @@ export class Drafts {
     return left
   }
 
-  /** What the person wrote on something in a tool. False if there is no room for it. */
+  /** What the person wrote on something in a tool, or chose there. False if there is no room for it. */
   comment(id: string, card: WaitingCard & { key: string; by: string }) {
     const along = [...(this.of(id)?.along ?? [])]
     const at = along.findIndex(({ key, by }) => key === card.key && by === card.by)

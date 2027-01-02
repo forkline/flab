@@ -34,6 +34,10 @@ The parts are in [Flab UI](../../ui/README.md#how-isolation-works).
 - **A tool can open it at most twice in three seconds,** unless you ran a command in between. So a tool that keeps asking leaves you time to close it.
 - When the palette closes, the keyboard goes back to the same place in the tool.
 
+### A tool can be searched
+
+`Ctrl+F` belongs to the browser until a tool says that it looks for words itself (`flab.onFind`). The tool hears the key itself while it has the keyboard. When it is pressed in the panel outside of the tool's frame, the shell passes it on as a message without any content. That gives the tool the keyboard, because the person asked for it.
+
 ### What you press in a tool happens
 
 **Changed on 29 December 2026.** Before, Flab's page asked again for nearly everything, in a dialog. You had just pressed the button, so the dialog said nothing new, and people stop reading those.

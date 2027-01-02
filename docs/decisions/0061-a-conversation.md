@@ -386,7 +386,7 @@ The list of the engine and the model has all of the engine's commands behind one
 | Questions that were withdrawn | Questions that you answered, in one line with your answer |
 
 - One line never takes the place of one line. Words alone aren't steps, so they don't fold.
-- Each step stays an entry of its own at its place, and is only not drawn. Flab's own search opens the line that it finds something in. **The browser's search doesn't look into a closed line.**
+- Each step stays an entry of its own at its place, and is only not drawn. Flab's own search opens the line that it finds something in. The browser's search doesn't look into a closed line, so there is [one of Flab's own](#finding-words-in-it).
 - It works on the entries that the page gets. The steps of another agent and of a run are drawn as before.
 
 **What you read doesn't move.** Before steps fold, the page remembers where the thing is that you look at: the newest one if you follow the end, otherwise the first one in view. It is there afterwards. If nothing above can come down, as in a short conversation, the room above the first message grows by what is missing, and what comes next uses it up. The steps stay open if you are reading them: one of them is in view and you don't follow the end, or one is unfolded or has the focus.
@@ -394,6 +394,27 @@ The list of the engine and the model has all of the engine's commands behind one
 **A conversation opens where its last turn begins,** if that turn has ended and doesn't fit. A long message still leaves two fifths of the height to the beginning of its answer. One that works opens at its end, and so does one in which something comes before you moved.
 
 **An entry says what the page needs for this:** a message has `seconds` once its turn has ended, and a form has its `questions`, each with its words and the names of its choices. So an answer is shown in the words that you chose from, and not as `q0: even`. Each engine names the fields of its form in its own way, and the runner reads both.
+
+### Finding words in it
+
+`Ctrl+F`, `⌘F` on a Mac, opens a small bar at the top of the conversation, from its text and from the field. So does "Find in it" in its menu. The bar lies over the text, so nothing moves when it comes. It says "3 of 12", `Enter` goes to the next one and `Shift+Enter` to the one before.
+
+- **It finds what one could read there,** without regard to capitals and accents, as the search of all conversations does: messages, answers, every step with what it shows of its output, thoughts that nobody opened, and what other agents did. In the parts that the page hasn't read yet it goes on as they arrive, and says so until then.
+- **Going to one opens what it is in,** such as the line of the steps, a step or another agent, and closes it again when you go on to the next.
+- **`Esc` leads back to where you were,** with everything closed that it opened. "Close" stays at the one that it found.
+- **It doesn't look into what needs a further read:** the rest of an output that is too long to be shown, and the lines of a change until they are open. The tool Change has a search of its own.
+- It marks the words without changing the page, so what an answer shows and what one copies stay as they were. Searching stops every 8 ms to let the page draw.
+
+**A tool says that it can be searched** with `flab.onFind`. The shell then has the menu entry for its panel, and `Ctrl+F` in the panel goes to the tool. Without that, the browser's own search opens as before. In the field of a conversation, it is that of the conversation.
+
+### A passage for the next message
+
+**Select text in an answer, and "Quote" and "Comment" are beside it.** "Quote" puts the passage at the field as a card. "Comment" first takes a word of your own, and the card has both. With the keyboard, `q` on an answer selects its first paragraph, `Shift` with the arrows changes that, `q` again quotes it and `c` comments on it.
+
+- The card names the message that it is from, and a press on the card leads back to it ([0057](0057-the-field-is-flabs.md#what-goes-along)).
+- A passage is within one entry. The same passage again is the same card.
+- **A comment that isn't added yet stays with its conversation,** also through a reload.
+- A conversation elsewhere has no field here, so the buttons aren't there.
 
 ### Colours for code
 

@@ -40,7 +40,13 @@ export interface Services {
 
 <script lang="ts">
 import type { KindDescription, Ref } from '@forkline/flab-tool'
-import type { ActionValues, Part, Settings, Theme } from '@forkline/flab-tool/protocol'
+import {
+  type ActionValues,
+  opensFind,
+  type Part,
+  type Settings,
+  type Theme,
+} from '@forkline/flab-tool/protocol'
 import { type Snippet, untrack } from 'svelte'
 import AskCommand from './AskCommand.svelte'
 import AskIds from './AskIds.svelte'
@@ -297,6 +303,8 @@ const slow = $derived([...new Set(commands.slow.map(({ command }) => command))].
  */
 let looking = $state.raw<Asked>()
 let page = $state<HTMLIFrameElement>()
+/** The tool finds words in what it shows. */
+let finds = $state(false)
 let panel = $state<HTMLElement>()
 /** Whether the person set their own end of the day. Missing until Flab has looked. */
 let ownDay = $state<boolean>()
@@ -464,6 +472,7 @@ const known = untrack(() => ({ ...selections }))
 function connect(frame: HTMLIFrameElement) {
   return untrack(() => {
     let isHere = true
+    finds = false
     const connected = hostTool(frame, {
       manifest: tool,
       api: services.api,
@@ -502,6 +511,9 @@ function connect(frame: HTMLIFrameElement) {
       onOpen: (address, link) => services.onOpen(tool, address, link),
       onFailed,
       onPointed: pointed,
+      onFinds: () => {
+        finds = true
+      },
     })
     host = connected
     return () => {
@@ -510,6 +522,24 @@ function connect(frame: HTMLIFrameElement) {
       line?.answer(false)
     }
   })
+}
+
+const isHereNow = () => status === 'ready' && page?.checkVisibility() === true
+function find() {
+  bringTo(page)
+  host?.find()
+}
+/**
+ * The usual key finds words in the conversation, also from the field. In a tool, the key is the tool's,
+ * and where no tool finds anything, it is the browser's.
+ */
+function findHere(event: KeyboardEvent) {
+  if (event.defaultPrevented || !finds || !opensFind(event) || !isHereNow()) return
+  if (services.isBusy() || (isTalk && !conversation)) return
+  const at = event.target instanceof Element ? event.target.closest('section:has(> iframe)') : null
+  if (at ? at !== panel : !isTalk) return
+  event.preventDefault()
+  find()
 }
 
 // For who wants the keyboard in the tool: before now, its frame couldn't take it.
@@ -638,6 +668,7 @@ function togglePins() {
               {/if}
               {#if isHere && about?.isThere}{@render row('Rename…', () => ask('rename'))}{/if}
               {#if about?.isThere}{@render row('About this conversation', () => ask('about'))}{/if}
+              {#if finds && isHereNow()}{@render row('Find in it', find)}{/if}
               {@render row('New conversation', () => onTalk?.(null))}
             {/if}
             {#if folder && yours.here?.problem && yours.here.editors.length === 0}
@@ -860,6 +891,7 @@ function togglePins() {
       {making}
       onChoose={onTalk}
       {onChange}
+      onGo={(at) => host?.go(at)}
       bind:about
     />
   {/if}
@@ -874,7 +906,7 @@ function togglePins() {
   />
 {/if}
 
-<svelte:window onfocus={() => folder && void yours.read()} />
+<svelte:window onfocus={() => folder && void yours.read()} onkeydown={findHere} />
 
 <style>
   button {

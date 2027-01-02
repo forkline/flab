@@ -218,6 +218,16 @@ export interface Flab<C extends Contract> {
     input: N,
     show: (comments: readonly WaitingComment[]) => void,
   ): void
+  /**
+   * Calls `hear` when the person wants to find words in what your tool shows: with Ctrl+F or ⌘F in
+   * Flab beside your tool, or in the menu of its panel. In your tool itself, the key is yours.
+   */
+  onFind(hear: () => void): void
+  /**
+   * Calls `hear` with the number of an entry that the person wants to see in the conversation that
+   * your tool shows, such as the one that a passage at the field is from.
+   */
+  onGo(hear: (entry: number) => void): void
   /** Publishes a selection that other tools can follow. */
   select<N extends keyof C['selects'] & string>(
     selection: N,
@@ -433,6 +443,8 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
   const { start, port } = await started
   const inputs = new Map(Object.entries(start.inputs))
   const comments = new Map<string, WaitingComment[]>()
+  let hearingFind: (() => void) | undefined
+  let hearingGo: ((entry: number) => void) | undefined
   const watchingComments = new Map<string, (comments: readonly WaitingComment[]) => void>()
   const watchers = new Map<string, (bound: Bound, before?: Ref | null) => void>()
   const selected = new Map<string, (ref: Ref | null) => void>()
@@ -539,6 +551,10 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
       case 'comments':
         comments.set(data.name, data.comments)
         return watchingComments.get(data.name)?.(data.comments)
+      case 'find':
+        return hearingFind?.()
+      case 'go':
+        return hearingGo?.(data.at)
       case 'selected':
         selections.set(data.name, data.ref)
         return selected.get(data.name)?.(data.ref)
@@ -612,6 +628,13 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
     watchComments(input, show) {
       watchingComments.set(input, show)
       show(comments.get(input) ?? [])
+    },
+    onFind(hear) {
+      hearingFind = hear
+      send({ type: 'finds' })
+    },
+    onGo(hear) {
+      hearingGo = hear
     },
     // Without a name, the first one is what to call.
     watch(...given: unknown[]) {
