@@ -343,6 +343,10 @@ add('Lead', () => { location.href = input.value })
 add('Once', () => void flab.open(input.value))
 add('Often', async () => {
   for (let n = 0; n < 12; n++) {
+    // For some seconds after a press in it, the browser gives it the keyboard back.
+    window.focus()
+    input.blur()
+    input.focus()
     void flab.open(input.value + '?' + n).catch(() => {})
     await new Promise((done) => setTimeout(done, 350))
   }
