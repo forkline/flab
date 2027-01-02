@@ -1,6 +1,6 @@
 # 0061. A conversation is a thing of its own, and a runner holds its engine
 
-**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [Pictures in a message](#pictures-in-a-message) was decided on 31 December 2026. It is built, and [how they get into the field](0057-the-field-is-flabs.md#pictures) is in 0057. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026, and [its address](#its-address) on 1 January 2027. [A message for the turn that works](#a-message-for-the-turn-that-works) was decided on 2 January 2027, and is built up to the API.
+**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [Pictures in a message](#pictures-in-a-message) was decided on 31 December 2026. It is built, and [how they get into the field](0057-the-field-is-flabs.md#pictures) is in 0057. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026, and [its address](#its-address) on 1 January 2027. [A message for the turn that works](#a-message-for-the-turn-that-works) was decided on 2 January 2027, and is built up to the API. [When it tells you](#when-it-tells-you) was decided and built on 2 January 2027.
 
 ## Context
 
@@ -127,7 +127,7 @@ One title, worked out from the two files each time, so that the list, the bar ab
 
 - **Each is one line,** cut at a word, without characters that can't be seen or that turn text around. A title is text from outside. Yours and the engine's can have 200 characters, and the field for yours holds no more.
 - **A message can give nothing,** such as one of only an attached file. The list and the bar then say "Without a title".
-- **What is named after a conversation takes no more of your message than its first line.** "Next step" and a branch without a name of its own propose the title, but the first line where the title would be made of your message.
+- **What is named after a conversation gets a short name.** "Next step" and a branch without a name of its own propose the title. Where that would be made of your message, they take its first sentence, without the point at the end. One of more than 60 characters ends at its last comma before that, else at a word with "…". A sentence of under 20 characters says too little, and the next one comes along, if it is in the same line. So "The total on a receipt is off by a cent. Find out why, and fix it." gives "The total on a receipt is off by a cent".
 - **A list that looks for words in titles,** such as `flab conversations --text`, also looks in the beginning of the first message, so that a title of the engine or yours takes nothing away.
 - **A title that Flab gives when it begins a conversation counts as yours,** such as "End of the day" or "A look at shop". Flab's words are the first message there, so the engine would name its own instructions. Only a person, their program or an automation that they set can begin one. No tool and no agent can name a conversation.
 - **A title moves no row.** The list stays in the order in which the conversations began.
@@ -266,7 +266,32 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 
 **They go with the conversation,** and with its private copy, which they borrow from. "Remove the copy" keeps the patch of all changes, and no longer the one of each turn.
 
-**Who reads it:** the patch is `flab/evidence` of the conversation, so a tool needs both `flab/evidence` and `flab/conversation`, as for [other evidence of it](../extensions.md#following-something-that-grows). `GET /api/conversations/{id}/changes`, with `turn` or without, lists the files and names the patch. A file whose content is gone has `gone`, and no numbers of lines. It is refused to a page that names a tool. A patch is at most 4 MB and a list 1,000 files, and both say when there is more.
+**Who reads it:** the patch is `flab/evidence` of the conversation, so a tool needs both `flab/evidence` and `flab/conversation`, as for [other evidence of it](../extensions.md#following-something-that-grows). `GET /api/conversations/{id}/changes`, with `turn` or without, lists the files and names the patch. A file whose content is gone has `gone`, and no numbers of lines. It is refused to a page that names a tool: a tool gets it with `view.changes`. A patch is at most 4 MB and a list 1,000 files, and both say when there is more.
+
+### The change beside it
+
+**Built with W6.** The words "2 files changed" at the field are a button. It opens the tool **Change** directly after the conversation, and a second press leads to the one that is open. It is a tool like any other, in `ui/tools/change`: it reads `flab/conversation` and `flab/evidence`, and has nothing that a tool of yours can't have.
+
+- **The files are open at first.** What one came for are the lines. A press on a file folds it, and its head stays in view while one reads it.
+- **"This turn" follows the newest one.** While that one works, the change of the turn before stays there, with a sentence that says so. An earlier turn is in a list beside "All".
+- **One or two columns, broken lines and white space** are buttons, and stay as somebody chose them. In two columns, a line stands beside the one that replaced it, which is the one that has most words in common, and the words that differ are marked.
+- **Without white space** the tool itself compares the lines. So it holds for the change that is there, and nothing is read again.
+- **What was added has a solid edge and what was removed a broken one,** so nobody has to tell the two by their colour.
+- **Code has the colours of the theme's groups,** mixed with that of its text, so they can be read in each theme. A small reader in `@forkline/flab-tool/syntax` knows comments, texts, numbers and the words of about twenty languages, and no grammar. It can be wrong in a rare line, such as a regular expression with a quote in it.
+- **Lines that are as before are left out,** with how many. They can't be unfolded: the patch has three of them around each change, and the tool gets no whole files.
+
+**Only the lines near the ones in view are on the page.** The rest has its place and no content, so 10,000 lines can be read 0.15 to 0.18 s after the press, and 100 after 0.10 s ([measured](../experiments/0164-a-change-of-10000-lines.md)).
+
+### Comments on lines, and what you have seen
+
+**Built with W8.** A press on the number of a line opens a field under it. `Enter` adds the comment, `Shift+Enter` begins a line, and `Esc` leaves. Drag over the numbers, or press the second one with `Shift`, for more than one line.
+
+- **A comment goes to the field of the conversation, and not to an agent.** There it is a card with file and line, together with your text and your pictures ([0057](0057-the-field-is-flabs.md#what-goes-along)). So three comments are one message, and the agent sees them together.
+- **It stays at its lines too, until it is sent.** A press there changes it. Removed at one place, it is gone at the other. If a newer turn changed the lines, the card at the field still has them as you saw them, and the tool shows the comment no more.
+- **The agent gets the lines as well as their numbers,** with `+` and `-`, because the numbers can be others by the time it reads them.
+- **The message in the conversation shows each comment,** under its file and line. The lines open with a press.
+- **While you write, the change stays as it is.** One sentence says that there is a newer one, and it comes when the comment is done.
+- **"Seen" folds a file,** and the line above says how many you have seen. It is remembered in this browser for what the file holds: once an agent changes it again, it is unfolded and not seen. So is a file that "All" shows with other changes than "This turn".
 
 ### Its address
 
@@ -294,6 +319,54 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 | `#work/<id>` | No room for anything else in a workspace, and a mistyped word would look like a conversation |
 | A path, such as `/conversations/<id>` | The server sees and answers paths. What is behind the `#` stays in the browser. |
 | The title in it, to be read by people | It is text of a conversation, and it changes |
+
+### When it tells you
+
+**Built with W4.** When a conversation asks something or comes back while you don't look at it, Flab shows a notification of your system. A press on it opens that conversation. Who shows it, and how the press gets there, is in [0108](0108-the-desktop-app.md#a-notification-besides-the-window).
+
+**What it tells** is what raises [`mark`](#what-a-list-says-of-each-one), so it agrees with the list:
+
+| It | It says |
+| --- | --- |
+| Asks | "Claude Code asks you something" |
+| Answered | "Claude Code has answered" |
+| Failed, was interrupted, or can't send your message | "Claude Code couldn't go on" |
+
+- **A conversation is told once,** until you look at it or deal with it in another way: you answer, write, stop it, or press "Done" or "Later". So there are never more notifications than conversations that wait, also if one asks without an end. The notification keeps its words, also if the conversation asks or answers anew meanwhile.
+- **Flab asks the desktop for no sound.**
+- **What you stopped tells nothing,** and neither does a question that an earlier "allow" answers, what you put off when its time comes, a run, or a conversation that goes on elsewhere. The list shows them.
+- **What was there before this Flab started isn't told.** The list shows it as new.
+- **It goes away** once you looked at the conversation or dealt with it, when it is deleted, and when Flab ends.
+
+**You look at a conversation** when it is on the screen, in a page that is visible and has the keyboard. The page tells the Flab that it is from which one that is, at each change and every 15 seconds. Without a word for 40 seconds, such as after a crash, it no longer counts. Flab keeps this in memory only.
+
+- **A tool's frame counts as the page.** Who types in the conversation's own field looks at it.
+- **One page that looks is enough,** whichever window, tab or browser it is in. That holds for a page on another computer too, because Flab can't tell it from one here.
+- **Everything else isn't looking:** a hidden or minimised window, another tab in front, another conversation in the same window, or a window that you see while you type in another program.
+- **Whoever leaves the computer with the conversation open gets no notification.** Flab doesn't watch whether somebody is there. The answer is on the screen when they come back.
+
+**What it shows of the conversation** is never its text: no message, answer, question, command or file, also not in part. So it can't show [the title](#its-title) as the list does, because that can be the beginning of your first message, or the engine's summary of it. Below Flab's own sentence is:
+
+1. The title, if you gave it with "Rename…" on Flab's page. Those are words that you chose as a name.
+2. Otherwise the product and when the conversation began, such as "shop · begun on 1 Jan at 14:05", or only when it began.
+
+The name of the engine is Flab's own for it, and not what the engine calls itself. Signs that a desktop could read as markup are escaped.
+
+**You switch it off** in "Settings", under "Your day", or with `"notifications": false` in `settings.json`. It is on by default where there is a desktop. What your desktop has set for Flab's notifications counts as well.
+
+**Nobody else can cause one with words of their own, or keep one back:**
+
+- **A tool** has no operation for it and can't say what you look at: Flab takes that only from its own page, and refuses it for a tool, an agent, the command line and a program with the token. A tool can select a conversation, but that counts only once it is on your screen.
+- **An engine or an agent** can ask as often as it likes. It gets Flab's sentence, once.
+- **A program of your account** could always show notifications in any name, and read Flab's data ([what is trusted](../security.md#what-is-trusted)). It gains nothing here.
+
+| Instead | Why not |
+| --- | --- |
+| The title as in the list | It can be text of the conversation, and a notification can be on a locked screen |
+| Only "A conversation asks you something" | With three at work, nobody knows which one |
+| Any visible page counts as looking | On a large screen Flab is often visible beside what you work in |
+| Wait a few seconds after an answer, as [T3 Code](../research/t3-code.md) does | Flab already counts work in the background as working |
+| Tell each question anew | One that asks without an end would flood you, and not every desktop has a limit |
 
 ### How full the context is
 
@@ -331,6 +404,38 @@ The list of the engine and the model has all of the engine's commands behind one
 **A conversation can say that it makes a tool,** `makes` in `conversation.json`, with the folder of the tool if it is about one that you have. The page writes it when a conversation begins in Tools. In the list of conversations, `tools` says which tools its agent has shown, and `?makes=true` gives only those that make something, so Tools can show what is unfinished.
 
 **It is only shown.** The agent reads it as information, and it gives no right to anything. No agent and no program can set it, and it can't be changed later.
+
+### Reading what it did
+
+**When a turn ends, its steps become one line, "5 steps 12 s".** So your message and the answer to it stand next to each other, however much there was between them. The line opens to all of them, in their order. While a turn works, its steps are seen, because they say what goes on.
+
+| Folded | Stays in view |
+| --- | --- |
+| Steps and agents that are done, thoughts | What still works or asks |
+| What it said between its steps | Its last words, its answer before a message that got one of its own, and every answer with a block that you answered |
+| What you allowed | The last three that failed or that you refused. The line counts more of them, "20 steps, 2 more failed". |
+| Questions that were withdrawn | Questions that you answered, in one line with your answer |
+
+- One line never takes the place of one line. Words alone aren't steps, so they don't fold.
+- [A message that you added](#a-message-for-the-turn-that-works) is never folded. The turn goes on around it, so its steps stay in view until the turn ends, and then one line stands for those before and after the message.
+- Each step stays an entry of its own at its place, and is only not drawn. Flab's own search opens the line that it finds something in. **The browser's search doesn't look into a closed line.**
+- It works on the entries that the page gets. The steps of another agent and of a run are drawn as before.
+
+**What you read doesn't move.** Before steps fold, the page remembers where the thing is that you look at: the newest one if you follow the end, otherwise the first one in view. It is there afterwards. If nothing above can come down, as in a short conversation, the room above the first message grows by what is missing, and what comes next uses it up. The steps stay open if you are reading them: one of them is in view and you don't follow the end, or one is unfolded or has the focus.
+
+**A conversation opens where its last turn begins,** if that turn has ended and doesn't fit. A long message still leaves two fifths of the height to the beginning of its answer. One that works opens at its end, and so does one in which something comes before you moved.
+
+**An entry says what the page needs for this:** a message has `seconds` once its turn has ended, but not one that was added to the turn, and a form has its `questions`, each with its words and the names of its choices. So an answer is shown in the words that you chose from, and not as `q0: even`. Each engine names the fields of its form in its own way, and the runner reads both.
+
+### Colours for code
+
+The conversation tool colours code itself, with about 300 lines: comments, words of the language, text, numbers, names, and the lines of a diff. It knows about 20 groups of languages by their usual names after a fence, and no grammar. What it doesn't know has no colours. All colours are ones that the theme has already, and a test checks their contrast on the colour behind code in every theme.
+
+- **What a model writes can be anything,** so no pattern tries the same place in two ways, and a text or a comment without an end is taken whole. The time grows with the length only.
+- It makes elements from parts of the text and never HTML. What you copy is what was written.
+- The first 50 lines have their colours at once. The others get them in pieces of 5 ms, and the browser skips what isn't in view. After 300,000 characters there are no more. [Experiment 165](../experiments/0165-reading-a-long-conversation.md) has the numbers.
+- While an answer arrives, only its last 50 lines are read again.
+- A block of code is at most three quarters as high as the window, and scrolls by itself.
 
 ### Pictures in a message
 
@@ -386,6 +491,9 @@ The list of the engine and the model has all of the engine's commands behind one
 | Flab reads each file itself and writes a pack | A second reader of what Git already reads, and one pack for each tree |
 | A picture inside the message, as base64 | It would cross again with every try, and a held message would keep it in a line of `said.jsonl` |
 | A path of a file on the disk | A page has no paths, and a program could have Flab send any file |
+| Shiki, highlight.js or Prism for code | Each brings a grammar or a set of patterns for every language, and a tool is [one file](0035-one-file-for-a-tool.md) that loads nothing later. They would also run on whatever a model writes, and many of their patterns weren't made for that. They know languages better. We compared what they are and measured none of them. |
+| The CSS Custom Highlight API for its colours | It needs no elements, but copies, themes and the oldest browsers would each have to be tried. Parts of 50 lines are fast enough. |
+| Fold steps while they arrive, and show only the last few | You would see less of what goes on, and things would move all the time |
 | Read old conversations from the engine | Each engine keeps something else, and requests for permission aren't in there |
 | A socket between core and runner | A second way in, which is gone after a crash. The file is needed anyway. |
 | Keep every engine running | Half a gigabyte for each conversation of the day |

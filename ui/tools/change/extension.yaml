@@ -1,0 +1,5 @@
+kind: tool
+title: Change
+inputs: { conversation: flab/conversation }
+reads: [flab/conversation, flab/evidence]
+requests: [flab/conversation.comment]

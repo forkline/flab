@@ -17,8 +17,10 @@ import Along from './Along.svelte'
 import AskCard from './AskCard.svelte'
 import AskForm from './AskForm.svelte'
 import { agentIn, askedOf } from './asks.ts'
+import ChangedHere from './ChangedHere.svelte'
+import ChangedWords from './ChangedWords.svelte'
 import { isOldIn } from './context.ts'
-import { mostCards, newOne } from './drafts.svelte.ts'
+import { mostCards, mostComments, newOne } from './drafts.svelte.ts'
 import EngineModel from './EngineModel.svelte'
 import { noPicturesWith } from './engines.ts'
 import Finder from './Finder.svelte'
@@ -85,6 +87,8 @@ interface Props {
   making?: Making | undefined
   /** Shows another one, or the form for a new one. */
   onChoose(conversation: Ref | null, isBegun?: boolean): void
+  /** Shows what it changed, beside it. Missing where there is no room for that. */
+  onChange?: (() => void) | undefined
   /** What the bar of the panel says of it, and offers. */
   about?: TalkAbout | undefined
 }
@@ -98,6 +102,7 @@ let {
   asksBelowTool = false,
   making,
   onChoose,
+  onChange,
   about = $bindable(),
 }: Props = $props()
 const { talks, drafts } = untrack(() => services)
@@ -522,6 +527,10 @@ const draftId = $derived(conversation?.id ?? fresh)
 const draft = $derived(drafts.of(draftId))
 const text = $derived(draft?.text ?? '')
 const cards = $derived(draft?.along ?? [])
+/** A message can be only pictures, or comments on something. A card alone asks for nothing. */
+const hasWords = $derived(
+  text.trim() !== '' || cards.some(({ comment }) => comment?.trim()),
+)
 /** Why no picture can go to this engine, if it says so. */
 const noPictures = $derived(noPicturesWith(talk?.harness ?? wish.about[engine]?.harness))
 const pictures = createFieldPictures({
@@ -751,7 +760,7 @@ const sendSign = $derived(
         [wish.sign(product), wish.files(product), wish.mode || shownMode],
     conversation ? '' : services.workOn?.ref.id,
     conversation ? '' : isShown,
-    cards.map(({ title, text }) => [title, text]),
+    cards.map(({ title, text, comment }) => [title, text, comment]),
   ]),
 )
 const isFromTool = $derived(draft?.from !== undefined)
@@ -869,7 +878,7 @@ $effect(() => {
 const removeSign = $derived(
   JSON.stringify([
     conversation?.id,
-    cards.map(({ title, text }) => [title, text]),
+    cards.map(({ title, text, comment }) => [title, text, comment]),
     pictures.list.map(({ key }) => key),
   ]),
 )
@@ -928,11 +937,12 @@ function restore(id: string, texts: string[], along: Card[], shown: Picture[]) {
   return notPutBack(drafts.putBack(id, texts, along, takenBack(id, shown)))
 }
 
-function notPutBack({ replaced, over, unseen }: ReturnType<typeof drafts.putBack>) {
+function notPutBack({ replaced, cards, comments, unseen }: ReturnType<typeof drafts.putBack>) {
   const list = (titles: string[]) => titles.map((title) => `“${exactly(title)}”`).join(', ')
   return [
     replaced.length && `Not put back, because a newer card is there: ${list(replaced)}.`,
-    over.length && `Not put back, at most ${mostCards} cards go with a message: ${list(over)}.`,
+    cards.length && `Not put back, at most ${mostCards} cards go with a message: ${list(cards)}.`,
+    comments.length && `Not put back, at most ${mostComments} comments go with a message: ${list(comments)}.`,
     unseen.length &&
       `Not put back, at most ${mostPictures} pictures go with a message: ${list(unseen)}.`,
   ]
@@ -954,7 +964,7 @@ function send(event: Event) {
   // The one that nobody answered comes first.
   if (phase === 'unknown' && outgoing && isStill(outgoing) && !changedSince(outgoing))
     return void deliver()
-  if (!text.trim() && pictures.list.length === 0) return focusField()
+  if (!hasWords && pictures.list.length === 0) return focusField()
   // The line about the field says why.
   if (!isKnown || pictures.keeps()) return
   go()
@@ -1703,7 +1713,9 @@ $effect(() => {
                   {/if}
                   {#if message.along?.length}
                     <span class="cut">
-                      With it: {message.along.map(({ title }) => exactly(title)).join(', ')}
+                      With it: {message.along
+                        .map(({ title, comment }) => exactly(comment ? `${title}: ${comment}` : title))
+                        .join(', ')}
                     </span>
                   {/if}
                 </p>
@@ -1720,7 +1732,7 @@ $effect(() => {
                   aria-disabled={!asks.ready}
                   aria-label="Take back “{message.text
                     ? visibly(message.text.slice(0, 60))
-                    : visibly(message.pictures?.[0] ? nameOf(message.pictures[0]) : '')}”"
+                    : visibly(message.pictures?.[0] ? nameOf(message.pictures[0]) : (message.along?.[0]?.title ?? ''))}”"
                   onclick={(event) => takeBack(event, message)}
                 >
                   Take back
@@ -1774,8 +1786,7 @@ $effect(() => {
               {:else}
                 {#if inCopy.files > 0}
                   <!-- Nothing between them: without lines, a comma follows the words. -->
-                  <b>{inCopy.files === 1 ? '1 file changed' : `${inCopy.files} files changed`}</b
-                  >{inCopy.added || inCopy.removed ? ` +${inCopy.added} −${inCopy.removed}` : ''}{whereItIs}
+                  <ChangedWords files={inCopy.files} {onChange} />{inCopy.added || inCopy.removed ? ` +${inCopy.added} −${inCopy.removed}` : ''}{whereItIs}
                 {/if}
                 {#if inCopy.blocked}
                   {#if inCopy.files > 0}<br />{/if}<b>No branch can be made of it</b>: {visibly(inCopy.blocked)}
@@ -1796,6 +1807,8 @@ $effect(() => {
               </button>
             {/if}
           </div>
+        {:else if talk && onChange && open.length === 0 && (!copied || counts[copied]?.sign === countSign)}
+          {#key talk.ref.id}<ChangedHere {api} {talk} {isWorking} {onChange} />{/key}
         {/if}
       {/if}
     </div>
@@ -1993,7 +2006,7 @@ $effect(() => {
             class={['round send', instead && text.trim() && 'says']}
             aria-label={instead && text.trim() ? undefined : 'Send'}
             title={instead && text.trim() ? undefined : 'Send (Enter)'}
-            aria-disabled={phase === 'sending' || adding || isAnswering || !sends.ready || (!text.trim() && pictures.list.length === 0) || pictures.waits || !isKnown}
+            aria-disabled={phase === 'sending' || adding || isAnswering || !sends.ready || (!hasWords && pictures.list.length === 0) || pictures.waits || !isKnown}
             aria-describedby={cards.length + pictures.list.length > 0 ? `${id}-along-count` : undefined}
             onclick={send}
           >
@@ -2334,7 +2347,7 @@ $effect(() => {
     font-weight: 600;
   }
 
-  .strip :global(.one button:not(.thumb)) {
+  .strip :global(.one button:not(.thumb, .inline)) {
     flex: none;
     min-height: 36px;
     padding: 0 14px;
@@ -2573,7 +2586,7 @@ $effect(() => {
     .here,
     .point,
     .turns button,
-    .strip :global(.one button) {
+    .strip :global(.one button:not(.inline)) {
       min-height: 44px;
     }
 

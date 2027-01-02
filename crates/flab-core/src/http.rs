@@ -78,6 +78,7 @@
 //! | `GET /api/day/{id}?time_zone=` | What Flab understands of your file for `today`, without where it is |
 //! | `GET /api/day-file?time_zone=` | Where that file is, and what is wrong with it. Not for tools |
 //! | Conversations, their engines and the models of each engine | See [`talk`] |
+//! | A terminal in the folder of a conversation | Only for Flab's page. See [`terminals`] |
 //! | `POST /api/query` | Answers `{"query": {...}, "time_zone": "..."}`, and changes nothing. The query is like the one of a panel. See [`crate::Answer`] |
 //! | Shared records, actions, published events and what tools store | See [`shared`] |
 //! | `GET /recovery`, `POST /recovery` | The recovery screen, plain HTML with its own key and no header. See [`recovery`] |
@@ -108,6 +109,7 @@ mod share;
 mod shared;
 mod site;
 mod talk;
+mod terminals;
 mod workspaces;
 
 use std::collections::{HashMap, VecDeque};
@@ -142,6 +144,7 @@ use crate::error::at;
 use crate::interface::Interface;
 use crate::model::Changes;
 use crate::sign_in::{Question, ThisServe};
+use crate::terminals::Terminals;
 use crate::tools::Tools;
 use crate::{
     ChangeNotes, ChangeWork, Core, Error, Filter, Moment, NewAnswer, NewNotesLook, NewRun, NewWork,
@@ -221,10 +224,11 @@ pub async fn serve(
     token: String,
     interface: Interface,
     tools: Tools,
+    terminals: Terminals,
 ) -> io::Result<()> {
     let this = ThisServe::new(listeners.port).map_err(io::Error::other)?;
     let forgetting = core.clone().keep_forgetting_looks();
-    let router = router(core, interface, tools.clone(), this, token);
+    let router = router(core, interface, tools.clone(), terminals, this, token);
     tokio::select! {
         served = answer_on(listeners, router) => served,
         () = tools.watch() => Ok(()),
@@ -309,6 +313,7 @@ fn router(
     core: Core,
     interface: Interface,
     tools: Tools,
+    terminals: Terminals,
     this: ThisServe,
     token: String,
 ) -> Router {
@@ -363,9 +368,11 @@ fn router(
         .merge(shared::routes())
         .merge(talk::routes())
         .merge(workspaces::routes())
+        .merge(terminals::routes())
         .fallback(async || Error::NotFound("there is nothing here".to_owned()))
         .layer(Extension(tools.clone()))
         .layer(Extension(interface))
+        .layer(Extension(terminals))
         .layer(Extension(this.clone()))
         .layer(middleware::from_fn_with_state(guard, check))
         // Its forms carry their own key, so it checks each request itself.

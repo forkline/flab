@@ -377,7 +377,7 @@ fn nobody_else_can_answer_for_localhost() {
 }
 
 /// A program that takes the place of a browser. It keeps what it was given and ends like `ending`.
-fn browser(bench: &Bench, name: &str, ending: &str) -> String {
+pub fn browser(bench: &Bench, name: &str, ending: &str) -> String {
     let seen = bench.path("seen");
     let script = format!(
         "#!/bin/sh\necho \"$@\" > {0}.new\nmv {0}.new {0}\n{ending}\n",
@@ -387,8 +387,8 @@ fn browser(bench: &Bench, name: &str, ending: &str) -> String {
     bench.path(name).to_str().unwrap().to_owned()
 }
 
-/// The code of the link in the file that the browser got.
-fn code_in_browser(bench: &Bench, server: &Server) -> String {
+/// The code of the link in the file that the browser got, and what follows it.
+pub fn code_in_browser(bench: &Bench, server: &Server) -> String {
     wait_until("the browser", || bench.path("seen").exists());
     let page = fs::read_to_string(bench.path("seen")).unwrap();
     let page = fs::read_to_string(page.trim()).unwrap();

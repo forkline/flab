@@ -145,6 +145,7 @@ fn words_in_the_notes_are_no_command_and_name_no_file() {
         text: "This is revision 1.\n\n/greet $(touch x) @/etc/passwd".into(),
         whole: None,
         lost: None,
+        comment: None,
     };
     let text = "Work on this".into();
     let along = vec![card];

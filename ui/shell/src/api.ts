@@ -1,6 +1,7 @@
 import type {
   AddedActionResult as ActionResult,
   Asker,
+  Changes,
   CheckedBranch,
   CommandResult,
   Day,
@@ -782,6 +783,8 @@ export interface Source {
   entries(ref: Ref, which: WhichEntries & { before?: number | undefined }): Promise<Entries>
   /** The bytes of a picture that a message of this conversation names. */
   picture(ref: Ref, id: string): Promise<PictureData>
+  /** What a turn of this conversation changed in the files, or without a turn all of it. */
+  changes(ref: Ref, turn?: number): Promise<Changes>
   /** What came after an earlier answer. */
   news(ref: Ref, followed: Followed, signal: AbortSignal): Promise<News>
   /** Answers a question about many things of one kind. */
@@ -828,6 +831,11 @@ export interface Source {
   talks: Talks
   /** Missing with sample data. */
   attention?: Attention
+  /**
+   * These conversations, and no others, are what the person looks at on this page now. Missing with
+   * sample data.
+   */
+  looksAt?(page: string, conversations: string[]): Promise<unknown>
   tools(): Promise<LocalTools>
   workspaces(): Promise<LocalWorkspaces>
   /** The person pressed “Open it”. Missing for the sample data. */
@@ -1038,7 +1046,7 @@ export interface FlabApi {
   reader(reads: 'flab' | string[], changed: () => void, isSeen?: () => boolean): Reader
   /**
    * This conversation came onto the screen of the person, or left it. Flab keeps when, for "Since
-   * you looked" and for what is new.
+   * you looked" and for what is new, and sends no notification for one that somebody looks at.
    */
   sawConversation(id: string, isOn: boolean): void
   /** Only for Flab's own page, and never for a tool. Missing with sample data and in a preview. */
@@ -1085,6 +1093,7 @@ export interface FlabApi {
   events: Source['events']
   entries(ref: Ref, which: Parameters<Source['entries']>[1], signal?: AbortSignal): Promise<Entries>
   picture: Source['picture']
+  changes: Source['changes']
   /**
    * Gives everything that comes after an earlier answer, one after the other: the next parts wait
    * for the promise. Ends when the signal aborts.

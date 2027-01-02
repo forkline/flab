@@ -146,6 +146,7 @@ impl Chat {
             text: "Its beginning, not a /greet of yours.".into(),
             whole: Some(whole.into()),
             lost: None,
+            comment: None,
         };
         let text = text.to_owned();
         self.say_it(What::Message {

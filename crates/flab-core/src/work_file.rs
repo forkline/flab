@@ -13,6 +13,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use flab_local::is_id;
 use flab_runner::asker::{self, Asker};
 use flab_runner::run;
 use jiff::Timestamp;
@@ -241,12 +242,6 @@ fn is_known(line: &Line) -> bool {
 /// The id of a work item whose file has this name. Anything else in the folder isn't Flab's.
 pub fn id_of(name: &str) -> Option<&str> {
     name.strip_suffix(".jsonl").filter(|id| is_id(id))
-}
-
-/// Ids can come from files that an engine can write to, so they are checked before they are a path.
-pub fn is_id(id: &str) -> bool {
-    let allowed = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_';
-    (1..=64).contains(&id.len()) && id.bytes().all(allowed)
 }
 
 fn path(dir: &Path, id: &str) -> Result<PathBuf> {

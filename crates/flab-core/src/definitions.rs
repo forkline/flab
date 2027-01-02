@@ -40,6 +40,8 @@ pub struct Settings {
     /// `false` keeps Flab from switching on the list of tasks of an engine. See
     /// [`Self::lists_tasks`].
     pub task_lists: Option<bool>,
+    /// Whether a notification of the desktop says that a conversation waits. Without it, it does.
+    pub notifications: Option<bool>,
     /// The file these came from.
     #[serde(skip)]
     file: PathBuf,

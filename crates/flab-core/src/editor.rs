@@ -205,7 +205,7 @@ impl Core {
     }
 
     /// The full path of the folder in which a conversation works, without links.
-    fn folder_to_open(&self, id: &str) -> Result<PathBuf> {
+    pub(crate) fn folder_to_open(&self, id: &str) -> Result<PathBuf> {
         let conversation = self.conversation(id)?;
         let more = conversation.more.ok_or_else(|| {
             Error::Failed("the folder of this conversation can't be read".to_owned())

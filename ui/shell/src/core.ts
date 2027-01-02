@@ -249,6 +249,10 @@ export function coreSource(access: Access): Source {
 
     entries: async (ref, which) => get(entriesOf(ref, which)),
     picture: (ref, id) => picture(ref.id, id),
+    changes: (ref, turn) => {
+      const path = pathOf('conversations', ref.id, 'changes')
+      return get(turn === undefined ? path : `${path}?turn=${turn}`)
+    },
     async news(ref, { after, agent }, signal) {
       const response = await send(entriesOf(ref, { since: after, agent }), { signal })
       return response.json().catch(() => {
@@ -550,6 +554,7 @@ export function coreSource(access: Access): Source {
       read: async () => (await get('attention')).conversations,
       attend: (id, fact) => post(pathOf('conversations', id, 'attention'), fact, null),
     },
+    looksAt: (page, conversations) => post('looking', { page, conversations }, null),
 
     tools: () => get('tools'),
     workspaces: () => get('workspaces'),

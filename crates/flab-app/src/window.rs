@@ -61,6 +61,15 @@ if (back) location.hash = back
 return await until(() => document.getElementById('sign-in') === null)
 ";
 
+/// Goes to an address of the page without loading it anew, so what was typed stays. A page that is
+/// about to sign in has its code in the address, and takes it out first.
+const GO: &str = r"
+for (let i = 0; i < 500 && location.hash.startsWith('#sign-in='); i++)
+  await new Promise((next) => setTimeout(next, 20))
+location.hash = to
+return true
+";
+
 /// Returns once the page asks somebody to sign in.
 const ASKS_TO_SIGN_IN: &str = r"
 const is = () => document.getElementById('sign-in') !== null
@@ -145,8 +154,13 @@ impl Window {
         self.tauri.label()
     }
 
-    /// Gives back the window once Flab's page is in it.
-    pub async fn open(app: &Rc<App>, shows: Shows) -> Result<Rc<Self>, String> {
+    /// Gives back the window once Flab's page is in it. It goes to `place` instead of where `shows`
+    /// begins, if there is one.
+    pub async fn open(
+        app: &Rc<App>,
+        shows: Shows,
+        place: Option<String>,
+    ) -> Result<Rc<Self>, String> {
         let port = app.port();
         let code = code(app).await?;
         let turn = app.turn().await;
@@ -210,7 +224,7 @@ impl Window {
         match opened.await {
             Ok(window) => {
                 let it = window.clone();
-                spawn(async move { it.arrive("").await });
+                spawn(async move { it.arrive("", place).await });
                 spawn(Self::watch(Rc::downgrade(&window)));
                 Ok(window)
             }
@@ -413,13 +427,27 @@ impl Window {
     }
 
     /// A page that was opened with a link goes to its place, and stays signed in from then on.
-    async fn arrive(self: &Rc<Self>, code: &str) {
-        let place = self.shows.place();
+    async fn arrive(self: &Rc<Self>, code: &str, place: Option<String>) {
+        let place = place.unwrap_or_else(|| self.shows.place());
         let place = [("code", code), ("to", place.as_str())];
         if let Err(problem) = self.ask_page(SIGN_IN, &place).await {
             self.app.flab.log.say(&format!("not signed in: {problem}"));
         }
         self.stay_signed_in().await;
+    }
+
+    /// Has the page go to this address of its own. One that was ended for a tool starts again there.
+    pub fn go_to(self: &Rc<Self>, place: String) {
+        let it = self.clone();
+        spawn(async move {
+            if it.is_ended() {
+                it.say_nothing();
+                it.load_again(&place).await;
+            } else if let Err(problem) = it.ask_page(GO, &[("to", &place)]).await {
+                let problem = format!("the page didn’t go to a conversation: {problem}");
+                it.app.flab.log.say(&problem);
+            }
+        });
     }
 
     /// The key of a page ends after 30 days, or with Flab's database. The person never meets the page
