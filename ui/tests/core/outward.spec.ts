@@ -1,7 +1,7 @@
 /** From a conversation to a pull request: what the page says before a press, and what becomes of it. */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { command, resize } from '../flab.ts'
+import { allowClipboard, command, resize } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut, unseen } from '../look.ts'
 import { expect, test } from './base.ts'
 import { Bench, type Step } from './bench.ts'
@@ -241,7 +241,7 @@ test('without a remote, with one that isn’t GitHub, and with a step that was c
   context,
   create,
 }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await allowClipboard(context)
   const bench = await create({ talk: [[change, { say: 'Done.' }]] })
   const id = await begin(page, bench)
   await open(page)
