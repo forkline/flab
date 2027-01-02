@@ -119,7 +119,8 @@ const needsEngine = $derived(model !== undefined && isElsewhere(model))
  * model by its name, because nothing sets it back.
  */
 const first = $derived.by(() => {
-  if (!conversation) return { value: '', name: unchosenWords(title, known, usual) }
+  if (!conversation)
+    return { value: '', name: unchosenWords(title, known, usual), stands: usual ?? known.list?.own ?? undefined }
   if (usual) return { value: usual, name: usualWords(known, usual) }
   return own ? { value: own, name: ownWords(title, known) } : undefined
 })

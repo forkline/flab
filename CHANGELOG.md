@@ -39,6 +39,7 @@ The first release.
 - Code in an answer breaks its lines while the conversation is narrow, such as with the change open beside it, until you say otherwise with “Break lines”.
 - A conversation that you looked at while something came, such as one that you stopped, is no longer marked “New” after a reload.
 - The list of conversations scrolls along with the open one, so that it stays in sight, but not while the pointer is on the list.
+- Each model stands once in the list of models. Claude Code’s “Default” is left out while it is the same model as one that is listed by name, and the model that the first choice stands for isn’t listed again.
 - Code has colours in every theme, the same ones in an answer and wherever Flab shows the lines of a change.
 - `Ctrl+F` finds words in the conversation that you read, also in folded steps, in thoughts, in what other agents did and far above. It opens what it finds, and `Esc` leads back to where you were.
 - “Go back to here” at a message of yours takes the conversation and its files back to before it, and the words come into the field again. What was left behind is one line that opens, with “Undo” until your next message. “Go on from here in a new conversation” leaves everything as it is, and goes on in a second one with its own copy.

@@ -122,6 +122,10 @@ test('the engine’s own, the usual one and a chosen one can be told apart', asy
   await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
   await openChoice(page)
   await expect(menu(page).getByRole('option').first()).toHaveText('Usual: Anthropic Small✓')
+  // It stands once, and not again among the others.
+  await expect(
+    menu(page).getByRole('option', { name: /^Anthropic Small anthropic\/small$/ }),
+  ).toHaveCount(0)
   await menu(page)
     .getByRole('option', { name: /^Local Small local\/small$/ })
     .click()
