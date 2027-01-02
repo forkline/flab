@@ -1579,7 +1579,7 @@ impl Talk {
                 at: earlier
                     .and_then(|turn| turn.point.clone())
                     .filter(|_| claude),
-                before: Some(now).filter(|_| !claude),
+                before: (!claude).then_some(now),
             }));
         };
         let Some(turn) = self.turns.get((before as usize).wrapping_sub(1)) else {

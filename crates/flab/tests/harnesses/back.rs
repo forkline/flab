@@ -5,7 +5,7 @@ use std::fs;
 use flab_fake_model::Reply;
 use flab_runner::talk::{Choice, State, WentState, What};
 
-use crate::bench::{Chat, Harness, Running};
+use crate::bench::{Chat, Harness, Running, until};
 
 fn require(holds: bool, what: impl Into<String>) -> Result<(), String> {
     if holds { Ok(()) } else { Err(what.into()) }
@@ -52,9 +52,10 @@ fn sent(chat: &Chat) -> Vec<String> {
         .collect()
 }
 
-/// Waits until as many goings back as this are done.
+/// Waits until as many goings back as this are done, and until the runner, which has nothing else
+/// to do then, has ended.
 fn gone(chat: &Chat, runner: &mut Running, count: usize) -> Result<Vec<String>, String> {
-    chat.wait(runner, "the files to go back", || {
+    until("the files to go back", || {
         if let Some(failed) = chat.events("back.failed").pop() {
             return Err(format!("it failed: {}", failed["reason"]));
         }
@@ -62,6 +63,7 @@ fn gone(chat: &Chat, runner: &mut Running, count: usize) -> Result<Vec<String>, 
         let done = look.backs.iter().filter(|one| one.state == WentState::Done);
         Ok(done.count() == count && look.state == State::Ready)
     })?;
+    runner.exit()?;
     let look = chat.look()?;
     let left = look.backs.last().map(|one| one.left.clone());
     let left = left.unwrap_or_default().into_iter();
@@ -154,6 +156,7 @@ pub fn go_back(harness: &Harness, can: Result<(), &str>) -> Result<(), String> {
     let back = chat.look()?.backs[0].id.clone();
     require(chat.look()?.backs[0].can_undo, "it can't be undone")?;
     chat.say(What::Undo { back })?;
+    runner = chat.runner()?;
     gone(&chat, &mut runner, 2)?;
     require(
         read(&chat, "shared.txt").as_deref() == Some("agent\nperson\nagain\nlater\n")
@@ -164,18 +167,19 @@ pub fn go_back(harness: &Harness, can: Result<(), &str>) -> Result<(), String> {
     )?;
 
     chat.say(What::Back { before })?;
+    runner = chat.runner()?;
     gone(&chat, &mut runner, 3)?;
     is_before_the_second(&chat)?;
     // A stop before the end was noted: another runner does the rest.
-    runner.stop();
     chat.forget_from_last("back.done")?;
     fs::remove_file(chat.files().join("one.txt")).map_err(|error| error.to_string())?;
-    let mut runner = chat.runner()?;
+    runner = chat.runner()?;
     gone(&chat, &mut runner, 3)?;
     is_before_the_second(&chat)?;
 
     // Not while a turn runs, here while it waits for an answer.
     chat.message("Make a third one. MARK-THREE")?;
+    runner = chat.runner()?;
     chat.wait(&mut runner, "a question", || {
         Ok(!chat.look()?.open.is_empty())
     })?;
@@ -200,7 +204,9 @@ pub fn go_back(harness: &Harness, can: Result<(), &str>) -> Result<(), String> {
         read(&chat, "shared.txt").is_none() && read(&chat, "three.txt").is_none(),
         "the files aren't as before the first message",
     )?;
-    send(&chat, &mut runner, "Begin again. MARK-FOUR")?;
+    chat.message("Begin again. MARK-FOUR")?;
+    runner = chat.runner()?;
+    say_yes(&chat, &mut runner)?;
     let history = self::history(&chat);
     require(
         history.contains("MARK-FOUR") && !history.contains("MARK-ONE"),

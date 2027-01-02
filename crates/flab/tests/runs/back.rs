@@ -1,6 +1,8 @@
 //! Going back to before a message, and going on in a second conversation, over the server.
 
 use std::fs;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use flab_fake_model::{FakeModel, Reply};
 use serde_json::{Value, json};
@@ -13,13 +15,26 @@ fn first(key: &str) -> Value {
     json!({"text": "Make one", "key": key, "product": "shop"})
 }
 
-fn wait_for_turn(server: &Server, conversation: &str, turn: u64) -> Value {
+/// Says yes to whatever is asked on the way.
+fn wait_for_turn(server: &Server, page: &Page, conversation: &str, turn: u64) -> Value {
+    let path = format!("/api/conversations/{conversation}");
     let mut last = Value::Null;
-    wait_until(&format!("turn {turn} of {conversation} to end"), || {
-        last = server.get(&format!("/api/conversations/{conversation}"));
-        last["state"] == "ready" && last["turn"] == turn
-    });
-    last
+    let started = Instant::now();
+    loop {
+        last = server.get(&path);
+        if last["state"] == "ready" && last["turn"] == turn {
+            return last;
+        }
+        for open in last["open"].as_array().into_iter().flatten() {
+            let yes = json!({"request": open["id"], "answer": "once"});
+            page.post(&format!("{path}/answer"), None, &yes);
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "turn {turn} of {conversation} didn't end: {last:#}"
+        );
+        sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]
@@ -28,7 +43,7 @@ fn only_a_person_on_the_page_goes_back_or_aside() {
     let server = bench.serve();
     let page = Page::open(&bench, &server);
     let made = id(&server.post("/api/conversations", &first("a")));
-    wait_for_turn(&server, &made, 1);
+    wait_for_turn(&server, &page, &made, 1);
     let before = fs::read(bench.talk_dir(&made).join("said.jsonl")).unwrap();
 
     for (way, body) in [
@@ -87,11 +102,11 @@ fn a_person_goes_on_aside_and_back_with_opencode() {
     let (status, made) = page.post("/api/conversations", None, &first("a"));
     assert_eq!(status, 200, "{made}");
     let made = id(&made);
-    wait_for_turn(&server, &made, 1);
+    wait_for_turn(&server, &page, &made, 1);
     let path = format!("/api/conversations/{made}/messages");
     let (status, answer) = page.post(&path, None, &json!({"text": "Make two"}));
     assert_eq!(status, 200, "{answer}");
-    wait_for_turn(&server, &made, 2);
+    wait_for_turn(&server, &page, &made, 2);
     let files = bench.talk_dir(&made).join("worktree");
     assert!(files.join("two.txt").is_file());
 
@@ -104,7 +119,7 @@ fn a_person_goes_on_aside_and_back_with_opencode() {
     assert_eq!((status, id(&again)), (200, other.clone()), "{again}");
     let (status, answer) = page.post(&aside, None, &json!({"key": "b"}));
     assert_eq!(status, 409, "{answer}");
-    let seen = wait_for_turn(&server, &other, 1);
+    let seen = wait_for_turn(&server, &page, &other, 1);
     assert_eq!(seen["aside_of"]["conversation"], made, "{seen:#}");
     assert_eq!(seen["aside_of"]["before"], "m2");
     assert_eq!(seen["aside_of"]["ready"], true, "{seen:#}");
