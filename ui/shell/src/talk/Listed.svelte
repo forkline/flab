@@ -32,6 +32,7 @@ import {
 } from './listed.ts'
 import RenameForm from './RenameForm.svelte'
 import RowMenu, { type Items } from './RowMenu.svelte'
+import { rowPresses } from './row-press.ts'
 import type { TalkServices } from './services.ts'
 import type { How } from './source.ts'
 import { Steady, settle } from './steady.svelte.ts'
@@ -447,6 +448,10 @@ function open(one: ConversationSummary) {
   if (one.makes) onShow(one.ref)
   else onChoose(one.ref)
 }
+const openOne = (id: string) => {
+  const row = parts.flatMap(({ rows }) => rows).find(({ one }) => one.ref.id === id)
+  if (row) open(row.one)
+}
 </script>
 
 {#snippet rowOf(row: Listed)}
@@ -470,7 +475,6 @@ function open(one: ConversationSummary) {
       tabindex={tab}
       title={[title, line, engineOf(one), one.failed && visibly(one.failed)].filter(Boolean).join('\n')}
       onfocus={() => (focused = own)}
-      onclick={(event) => !isTooSoon(event, row) && open(one)}
     >
       <i>
         {#if draft && !markOf(row)}<Icon path="M4 20l1-4L16 5l3 3L8 19z" size={13} />{/if}
@@ -560,7 +564,7 @@ function open(one: ConversationSummary) {
     </div>
   {/if}
   <!-- biome-ignore lint/a11y/noStaticElementInteractions: the arrows only go from button to button. -->
-  <div class="groups" role="presentation" bind:this={list} onkeydown={move} onpointermove={goesThrough} onpointerleave={release}>
+  <div class="groups" role="presentation" bind:this={list} {@attach rowPresses(openOne)} onkeydown={move} onpointermove={goesThrough} onpointerleave={release}>
     {#if from.unread && !from.read}
       <p class="says" role="alert">
         The conversations can’t be read. {visibly(String(from.unread))}

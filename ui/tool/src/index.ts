@@ -13,6 +13,7 @@ import type {
   Published,
   Read,
   Ref,
+  Sending,
   WaitingComment,
   WorkChange,
   WriteResult,
@@ -234,6 +235,13 @@ export interface Flab<C extends Contract> {
    * tool, so they wait for what comes. It can come before or after your input points at it.
    */
   onSent(hear: (conversation: string) => void): void
+  /**
+   * Calls `hear` with a message that is on its way from the field below your tool, as soon as the
+   * person sent it, and with `null` when none is any more: shortly after it arrived, or when it went
+   * back into the field. Take yours away as soon as its entry is there. Only a tool that reads
+   * `flab/conversation` hears it.
+   */
+  onSending(hear: (message: Sending | null) => void): void
   /**
    * Calls `hear` with the path of a file that the person wants to see in the change that your tool
    * shows, such as the one that they pressed in an answer. It can come before your inputs.
@@ -458,6 +466,8 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
   let hearingGo: ((entry: number) => void) | undefined
   let hearingSent: ((conversation: string) => void) | undefined
   let earlySent: string | undefined
+  let hearingSending: ((message: Sending | null) => void) | undefined
+  let earlySending: Sending | null = null
   let hearingFile: ((path: string) => void) | undefined
   let earlyFile: string | undefined
   const watchingComments = new Map<string, (comments: readonly WaitingComment[]) => void>()
@@ -574,6 +584,10 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
         if (hearingSent) return hearingSent(data.conversation)
         earlySent = data.conversation
         return
+      case 'sending':
+        if (hearingSending) return hearingSending(data.message)
+        earlySending = data.message
+        return
       case 'file':
         if (hearingFile) return hearingFile(data.path)
         earlyFile = data.path
@@ -650,6 +664,11 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
       hearingSent = hear
       if (earlySent !== undefined) hear(earlySent)
       earlySent = undefined
+    },
+    onSending(hear) {
+      hearingSending = hear
+      if (earlySending) hear(earlySending)
+      earlySending = null
     },
     onFile(hear) {
       hearingFile = hear

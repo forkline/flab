@@ -1231,6 +1231,22 @@ export interface Picture {
   name?: string
 }
 
+/**
+ * A message of the person that is on its way to Flab, from the field below your tool. It isn't sent
+ * yet, and can still come back into the field. Show it pale, where it will stand.
+ */
+export interface Sending {
+  /** `null` for the first one of a conversation that doesn't exist yet. */
+  conversation: string | null
+  /** When they sent it. */
+  at: string
+  text: string
+  /** What goes with it. */
+  along?: { title: string; comment?: string }[]
+  /** Only Flab's own tool gets them. `small` is a small one of it, as a `data:` address. */
+  pictures?: (Picture & { small?: string })[]
+}
+
 /** One task of the list that an agent keeps, in its words. */
 export interface Task {
   text: string

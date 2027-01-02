@@ -1,4 +1,4 @@
-import type { EntryPart, Published, Ref, WaitingComment } from './model.ts'
+import type { EntryPart, Published, Ref, Sending, WaitingComment } from './model.ts'
 
 /** What a tool may do, from its `extension.yaml`. Its name and where it's from are Flab's words. */
 export interface Manifest {
@@ -111,6 +111,8 @@ export type FromShell =
   | { type: 'go'; at: number }
   /** The person just began this conversation with a message, and waits for what comes. */
   | { type: 'sent'; conversation: string }
+  /** This message is on its way, or with `null` none is any more. */
+  | { type: 'sending'; message: Sending | null }
   /** The person wants to see what changed in this file. */
   | { type: 'file'; path: string }
   | { type: 'reply'; id: number; value: unknown }

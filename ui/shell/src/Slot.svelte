@@ -45,7 +45,7 @@ export interface Services {
 </script>
 
 <script lang="ts">
-import type { KindDescription, Ref } from '@forkline/flab-tool'
+import type { KindDescription, Ref, Sending } from '@forkline/flab-tool'
 import type { ActionValues, Part, Settings, Theme } from '@forkline/flab-tool/protocol'
 import { type Snippet, untrack } from 'svelte'
 import AskCommand from './AskCommand.svelte'
@@ -294,8 +294,10 @@ const subject = $derived.by(() => {
 })
 
 const conversation = $derived(inputs.find(({ name }) => name === tool.talks)?.ref ?? null)
+/** The message on its way from the field below. The tool shows it, in the place that it will have. */
+let sending = $state.raw<Sending | null>(null)
 /** The tool loads meanwhile, so that it is there with the first message. */
-const isBefore = $derived(before !== undefined && !conversation)
+const isBefore = $derived(before !== undefined && !conversation && !sending)
 /** The id of the conversation on this computer that is talked in here. */
 const talked = $derived(conversation && !isThere(conversation) ? conversation.id : undefined)
 /** The conversation here that this shows something of, whose map may miss what is elsewhere. */
@@ -422,6 +424,8 @@ function answerCommand(answer: 'yes' | 'no' | 'later') {
 
 /** Higher ones scroll. */
 const highest = 560
+/** Milliseconds that a message which Flab has may stay pale, if no entry comes for it. */
+const longestPale = 3_000
 /** As the tool said it the last time, so that the page doesn't jump when it opens. */
 const heightKey = untrack(() => heightKeyOf(tool.name))
 let height = $state(Number(localStorage.getItem(heightKey)) || 120)
@@ -583,6 +587,18 @@ function connect(frame: HTMLIFrameElement) {
       line?.answer(false)
     }
   })
+}
+
+let paleFor: ReturnType<typeof setTimeout> | undefined
+function sends(message: Sending | null, isThere = false) {
+  clearTimeout(paleFor)
+  // Another one shows it then, or none.
+  if (isThere) sending = null
+  else sending = message
+  const shows = host?.sending(message) ?? false
+  // The tool took it away as soon as its entry came. One without an entry goes too.
+  if (isThere) paleFor = setTimeout(() => host?.sending(null), longestPale)
+  return shows
 }
 
 /** What Flab's own part below the tool chose. A tool hears of one that a message just began. */
@@ -1008,6 +1024,7 @@ function togglePins() {
       onChoose={chose}
       {onChange}
       {onAside}
+      onSending={sends}
       onGo={(at) => host?.go(at)}
       bind:about
       {queue}

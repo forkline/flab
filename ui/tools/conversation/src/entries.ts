@@ -48,9 +48,13 @@ export async function showAll(
   stay: () => void,
   /** Hears of each entry that comes while the conversation is shown. */
   came: (entry: Entry) => void,
+  /** Hears of each of the newest ones that were there already. */
+  read: (entry: Entry) => void,
   folding: Folding,
   /** What stands above the first one. */
   above: HTMLElement,
+  /** What stands below the last one. */
+  below: HTMLElement,
 ) {
   const newestOne = uses.arrivals.list(signal)
   const reply = uses.replies(signal)
@@ -108,12 +112,13 @@ export async function showAll(
   const first = await view.entries(ref, { limit: atFirst })
   if (signal.aborted) return
   for (const entry of first.entries) {
+    read(entry)
     const element = add(entry)
     append(element)
     folding.add(entry, element, 'after')
   }
   folding.settle(true)
-  place.replaceChildren(above, older, newest)
+  place.replaceChildren(above, older, newest, below)
   stay()
   const settle = () => {
     folding.settle()

@@ -12,6 +12,7 @@ import {
   type Ref,
   type Run,
   runsFrom,
+  type Sending,
   type View,
   visibly,
 } from '@forkline/flab-tool'
@@ -29,6 +30,7 @@ import { withLeftBehind } from './left.ts'
 import { make, setText } from './make.ts'
 import { turnMarks } from './marks.ts'
 import { quotes, type Written } from './passage.ts'
+import { onItsWay } from './pending.ts'
 import { rememberBreaks } from './piece.ts'
 import { isPerson, replies } from './replies.ts'
 import { openRun } from './runs.ts'
@@ -382,7 +384,10 @@ function hearWaiting({ waiting = [] }: Conversation) {
   const mine = waiting.filter(({ by }) => isPerson(by)).map(({ id }) => id)
   const isNew = waited && mine.some((id) => !waited?.has(id))
   waited = new Set([...(waited ?? []), ...mine])
-  if (isNew) sent()
+  if (isNew) {
+    pending.clear()
+    sent()
+  }
 }
 toEnd.onclick = () => {
   setFollowing(true)
@@ -495,6 +500,25 @@ flab.onSent((id) => {
   else begunHere = id
 })
 
+/** What is on its way to the conversation that it says. */
+let sending: Sending | null = null
+const pending = onItsWay(main)
+function showPending() {
+  const isHere = sending !== null && sending.conversation === (current?.id ?? null)
+  // The first one of a new conversation is there before the conversation is.
+  talk.hidden = current === null && !isHere
+  lastOnes.hidden = current !== null || isHere || !hasList
+  if (sending && isHere) pending.show(sending)
+  else pending.clear()
+}
+flab.onSending((message) => {
+  const isNext = message !== null && message.at !== sending?.at
+  sending = message
+  if (current === undefined) return
+  showPending()
+  if (isNext) sent()
+})
+
 // With a conversation that is known already, this calls `begin` at once: all that it sets is above.
 flab.watch('conversation', (ref, view) => {
   isKnown = true
@@ -508,6 +532,7 @@ flab.watch('conversation', (ref, view) => {
     find.reset()
     passages.show(undefined, goTo)
     main.replaceChildren()
+    showPending()
     void loadList()
     return
   }
@@ -557,6 +582,7 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
   })
   blocks = own
   main.replaceChildren()
+  showPending()
   readRuns.stop()
   lastHead = undefined
   hearHead.clear()
@@ -645,11 +671,13 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
       void showAgent(place, ref, id, uses, AbortSignal.any([signal, inside])),
   }
   const came = (entry: Entry) => {
+    pending.sees(entry, true)
     // Whoever reads the last answer goes on reading it.
     if (isAtTurn) setFollowing(isAtEnd())
     isOpening = false
     if (entry.type === 'message' && isPerson(entry.by) && !waited?.has(entry.id)) sent()
   }
+  const read = (entry: Entry) => pending.sees(entry, false)
   // One that goes on elsewhere has no field here.
   quoteHint.hidden = ref.connection !== 'local'
   passages.show(
@@ -666,11 +694,13 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
         },
     goTo,
   )
-  showAll(main, ref, uses, signal, stay, came, folding, begun.element).catch((error: Error) => {
-    if (signal.aborted) return
-    main.setAttribute('aria-busy', 'false')
-    main.append(make('p', 'problem', `The messages can’t be read. ${error.message}`))
-  })
+  showAll(main, ref, uses, signal, stay, came, read, folding, begun.element, pending.place).catch(
+    (error: Error) => {
+      if (signal.aborted) return
+      main.setAttribute('aria-busy', 'false')
+      main.append(make('p', 'problem', `The messages can’t be read. ${error.message}`))
+    },
+  )
 }
 
 /** Flab's form for a new decision of the product, which only the person commits. */

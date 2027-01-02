@@ -1293,6 +1293,8 @@ flab.watchComments('conversation', (comments) => draw(comments))
 
 `flab.show({ ...conversation, file: 'src/receipt.ts' })` opens the change of the conversation that your tool shows, beside it, at this file. It needs a press in the tool, as every `show`. A tool that shows a change itself hears of it with `flab.onFile((path) => …)`. That can come before its inputs, and the path is only a wish: look it up in what changed.
 
+A tool that shows a conversation can show a message before Flab has it: `flab.onSending((message) => …)` gives its `conversation` (`null` for the first one of a new conversation), `at`, `text` and the titles of its cards as soon as the person sent it, and `null` once it arrived or went back into the field. Show it so that nobody takes it for one that was sent, and take it away when its entry is there.
+
 ### Finding words in your tool
 
 ```ts

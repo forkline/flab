@@ -31,6 +31,19 @@ async function two(page: Page, bench: Bench) {
   await openTalk(page, bench)
   await openList(page)
 }
+/** What goes there waits until it is let go, and then goes on or is lost. */
+async function hold(page: Page, address: RegExp) {
+  const { promise, resolve } = Promise.withResolvers<boolean>()
+  await page.route(address, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    if (await promise) return route.continue()
+    await route.fulfill({ status: 400, json: { error: 'The engine is out of paper.' } })
+  })
+  return { goes: () => resolve(true), fails: () => resolve(false) }
+}
+const messages = /\/api\/conversations(\/[^/]+\/messages)?$/
+/** The message on its way, which nobody takes for one that Flab has. */
+const pale = (page: Page) => talk(page).locator('article.sending')
 const nowhere = (page: Page) =>
   page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
 
@@ -156,4 +169,167 @@ test('on a screen for fingers no keys open by themselves', async ({ page, create
   await choose(page, 'Sort the orders')
   await expect(talk(page).getByText('Sorted.')).toBeVisible()
   await expect(field(page)).not.toBeFocused()
+})
+
+test('a row opens with a press, also if the rows move before it ends', async ({ page, create }) => {
+  const bench = await create({ talk: [[{ say: 'Hello.' }]] })
+  await two(page, bench)
+  const row = rowOf(page, 'Sort the orders')
+  await row.hover()
+  await page.mouse.down()
+  // Something else moves the rows, such as an answer in another tab.
+  await talks(bench, [['A newer one', [{ say: 'Newer.' }], 'ready']])
+  await expect(rowOf(page, 'A newer one')).toBeVisible()
+  await page.mouse.up()
+  await expect(row).toHaveAttribute('aria-current', 'true')
+  await expect(field(page)).toBeFocused()
+
+  // A hand that goes away from it presses nothing.
+  await rowOf(page, 'Test the cart').hover()
+  await page.mouse.down()
+  await page.mouse.move(400, 500)
+  await page.mouse.up()
+  await expect(row).toHaveAttribute('aria-current', 'true')
+})
+
+test('what one wrote goes with Enter at once, and right after “New” too', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'Hello.' }], [{ say: 'Again.' }]] })
+  await two(page, bench)
+  for (const words of ['First of all', 'Then this', 'And that']) {
+    await command(page, 'New conversation')
+    await expect(field(page)).toBeFocused()
+    await expect(strip(page)).not.toContainText('Flab is loading')
+    await page.evaluate((text) => document.execCommand('insertText', false, text), words)
+    await page.keyboard.press('Enter')
+    await expect(rowOf(page, words)).toBeVisible()
+  }
+  const all = (await bench.flab('conversations')).conversations
+  expect(all).toHaveLength(5)
+})
+
+test('Enter waits if a question has just begun to take the words', async ({ page, create }) => {
+  const bench = await create({
+    talk: [
+      [{ say: 'I begin.' }, Bench.until('asks'), asks('cargo test'), { say: 'Fine.' }],
+      [{ say: 'The docs then.' }],
+    ],
+  })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Try it')
+  await expect(talk(page).getByText('I begin.')).toBeVisible()
+  await field(page).focus()
+  // In the same moment in which it is there, as somebody who was about to write does.
+  const sent = page.evaluate(async () => {
+    const field = document.querySelector<HTMLTextAreaElement>('textarea[data-draft]')
+    while (!field?.closest('.strip')?.textContent?.includes('cargo test'))
+      await new Promise((next) => requestAnimationFrame(next))
+    field.focus()
+    document.execCommand('insertText', false, 'also the docs')
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    )
+  })
+  bench.let('asks')
+  await sent
+  await page.waitForTimeout(300)
+  await expect(field(page)).toHaveValue('also the docs')
+  await expect(strip(page)).toContainText('cargo test')
+  await expect(strip(page)).toContainText('A question came just now, and takes these words')
+  // Seen and meant, it is the answer.
+  await page.waitForTimeout(600)
+  await page.keyboard.press('Enter')
+  await expect(field(page)).toHaveValue('')
+  await expect(talk(page).getByText('also the docs')).toBeVisible()
+})
+
+test('a message is there before Flab answers, pale until it has it', async ({ page, create }) => {
+  const bench = await create({ talk: [[{ say: 'Hello.' }], [{ say: 'Again.' }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  const first = await hold(page, messages)
+  await field(page).fill('Look at the cart')
+  await page.keyboard.press('Enter')
+  await expect(pale(page)).toContainText('Look at the cart')
+  await expect(pale(page)).toContainText('Sending…')
+  await expect(field(page)).toHaveValue('')
+  const top = async () => (await field(page).boundingBox())?.y ?? 0
+  // It goes there in 150 ms, and then it stays.
+  await page.waitForTimeout(400)
+  const at = await top()
+  first.goes()
+  await expect(talk(page).getByText('Hello.')).toBeVisible()
+  await expect(pale(page)).toHaveCount(0)
+  await expect(talk(page).getByRole('article', { name: /^You, / })).toHaveCount(1)
+  expect(Math.abs((await top()) - at)).toBeLessThan(2)
+  await expect(field(page)).toBeFocused()
+  await ended(bench, 1)
+
+  // The next one goes as soon as the one before it is there, and what one writes meanwhile stays.
+  await page.unrouteAll()
+  const second = await hold(page, messages)
+  await page.keyboard.type('And the orders')
+  await page.keyboard.press('Enter')
+  await expect(pale(page)).toContainText('And the orders')
+  await page.keyboard.type('Half a th')
+  await expect(field(page)).toHaveValue('Half a th')
+  second.goes()
+  await expect(talk(page).getByText('Again.')).toBeVisible()
+  await expect(pale(page)).toHaveCount(0)
+  await expect(field(page)).toHaveValue('Half a th')
+})
+
+test('Enter on the next one, while the first is on its way, counts too', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'Hello.' }], [{ say: 'Again.' }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  const sent = await hold(page, messages)
+  await field(page).fill('Look at the cart')
+  await page.keyboard.press('Enter')
+  await expect(pale(page)).toBeVisible()
+  await page.keyboard.type('And the orders')
+  await page.keyboard.press('Enter')
+  await expect(strip(page)).toContainText('It goes as soon as Flab has the one before it.')
+  await expect(field(page)).toHaveValue('And the orders')
+  sent.goes()
+  await expect(talk(page).getByText('Again.')).toBeVisible()
+  await expect(field(page)).toHaveValue('')
+  const all = (await bench.flab('conversations')).conversations
+  expect(all).toHaveLength(1)
+})
+
+test('a message that fails is in the field again, and nowhere else', async ({ page, create }) => {
+  const bench = await create({ talk: [[{ say: 'Hello.' }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  const sent = await hold(page, messages)
+  await field(page).fill('Look at the cart')
+  await page.keyboard.press('Enter')
+  await expect(pale(page)).toBeVisible()
+  await page.keyboard.type('And the orders')
+  sent.fails()
+  await expect(field(page)).toHaveValue('Look at the cart\n\nAnd the orders')
+  await expect(strip(page).getByRole('alert')).toContainText('out of paper')
+  await expect(pale(page)).toHaveCount(0)
+  await page.reload()
+  await expect(field(page)).toHaveValue('Look at the cart\n\nAnd the orders')
+})
+
+test('a message on its way is in the field again after a reload', async ({ page, create }) => {
+  const bench = await create({ talk: [[{ say: 'Hello.' }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await hold(page, messages)
+  await field(page).fill('Look at the cart')
+  await page.keyboard.press('Enter')
+  await expect(pale(page)).toBeVisible()
+  await page.reload()
+  await expect(field(page)).toHaveValue('Look at the cart')
+  await expect(pale(page)).toHaveCount(0)
 })

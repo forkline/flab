@@ -81,6 +81,20 @@ function read(kept: string | null): Draft | undefined {
 
 const idsOf = (draft: Draft | undefined) => (draft?.pictures ?? []).map(({ id }) => id).join(' ')
 
+/** The cards of `now` that don't go with the other one already. */
+function withoutThose(now: Draft, going: Draft) {
+  const those = new Set(going.along?.map((card) => JSON.stringify(card)))
+  return (now.along ?? []).filter((card) => !those.has(JSON.stringify(card)))
+}
+
+/** Both in one, the earlier one first. */
+const joinedOf = (going: Draft, now: Draft): Omit<Draft, 'key'> => ({
+  ...now,
+  text: [going.text, now.text].filter(Boolean).join('\n\n'),
+  along: [...(going.along ?? []), ...withoutThose(now, going)],
+  pictures: [...(going.pictures ?? []), ...(now.pictures ?? [])].slice(0, mostPictures),
+})
+
 const load = (id: string) => read(localStorage.getItem(placeOf(id)))
 
 export class Drafts {
@@ -95,6 +109,12 @@ export class Drafts {
   #theirs = new Set<string>()
   /** The browser doesn't keep them, for example because its storage is full. */
   lost = $state(false)
+  /**
+   * Those on their way to Flab, which are out of the field. Until they arrived, this browser keeps
+   * them in the place of the draft, so a reload brings them back as the same message.
+   */
+  #going: Record<string, Draft | undefined> = {}
+
   /** How often another tab has changed what is in each field, so that the button there can wait. */
   taken = $state.raw<Record<string, number>>({})
 
@@ -107,9 +127,14 @@ export class Drafts {
       const id = key?.startsWith(placeOf('')) ? key.slice(placeOf('').length) : undefined
       if (id === undefined) return
       const before = read(oldValue)
-      const here = id in this.#all ? this.#all[id] : before
-      if (here?.key !== before?.key) return
+      const going = this.#going[id]
+      // While one is on its way, this browser still keeps it there, and the field is empty.
+      const isGoing = going !== undefined && !this.#all[id] && before?.key === going.key
+      const here = isGoing ? undefined : id in this.#all ? this.#all[id] : before
+      if (!isGoing && here?.key !== before?.key) return
       const next = read(newValue)
+      // The same message under another key. What was sent keeps its own.
+      if (isGoing && (!next || (next.text === going.text && idsOf(next) === idsOf(going)))) return
       this.#count(id, next)
       const isSameMessage =
         !!next && JSON.stringify({ ...next, key: '' }) === JSON.stringify({ ...here, key: '' })
@@ -125,6 +150,13 @@ export class Drafts {
       this.#theirs.add(id)
       this.taken = { ...this.taken, [id]: (this.taken[id] ?? 0) + 1 }
     })
+    // Nobody hears any more what becomes of these. With new words, both are kept as another message.
+    addEventListener('pagehide', () => {
+      for (const [id, going] of Object.entries(this.#going)) {
+        const now = this.#all[id]
+        if (going && now) this.#keep(id, { ...joinedOf(going, now), key: crypto.randomUUID() })
+      }
+    })
   }
 
   of(id: string): Draft | undefined {
@@ -139,6 +171,10 @@ export class Drafts {
   #set(id: string, draft: Draft | undefined) {
     this.#count(id, draft)
     this.#all = { ...this.#all, [id]: draft }
+    this.#keep(id, draft ?? this.#going[id])
+  }
+
+  #keep(id: string, draft: Draft | undefined) {
     try {
       if (draft) localStorage.setItem(placeOf(id), JSON.stringify(draft))
       else localStorage.removeItem(placeOf(id))
@@ -340,10 +376,51 @@ export class Drafts {
     return left
   }
 
+  /** It is on its way to Flab, and the field is free for the next one. */
+  goes(id: string) {
+    const draft = this.of(id)
+    if (!draft) return
+    this.#going[id] = draft
+    this.#count(id, undefined)
+    this.#all = { ...this.#all, [id]: undefined }
+  }
+
+  /** Flab has it. What the person wrote since stays, without what Flab itself put there again. */
+  arrived(id: string) {
+    const going = this.#going[id]
+    if (!going) return
+    delete this.#going[id]
+    const now = this.#all[id]
+    if (now && !this.#theirs.has(id)) this.#make(id, { along: withoutThose(now, going) }, now.key)
+    // Another tab may have kept another text meanwhile. That one stays.
+    else if (!now && load(id)?.key === going.key) this.#keep(id, undefined)
+  }
+
+  /**
+   * Flab doesn't have it, or nobody knows. It is in the field again and the same message, or in front
+   * of what the person wrote since. Gives back what `putBack` does.
+   */
+  returns(id: string) {
+    const going = this.#going[id]
+    if (!going) return
+    delete this.#going[id]
+    const kept = load(id)
+    const now = this.#all[id] ?? (kept?.key === going.key ? undefined : kept)
+    const isMore =
+      now && (now.text !== '' || now.pictures?.length || withoutThose(now, going).length > 0)
+    if (!isMore) return void this.#set(id, going)
+    this.#set(id, now)
+    const left = this.putBack(id, [going.text], going.along, going.pictures)
+    const joined = this.of(id)
+    if (joined && !joined.from && going.from) this.#set(id, { ...joined, from: going.from })
+    return left
+  }
+
   /** Everything that this browser kept of a conversation that isn't there any more. */
   forget(id: string) {
     // Somebody can write an address with the name of another draft in the place of an id.
     if (id === newOne || id === elsewhere || id.includes(' ')) return
+    delete this.#going[id]
     for (const [name] of Object.entries(this.#all))
       if (name === id || name.startsWith(`${id} `)) this.#set(name, undefined)
     try {
