@@ -1091,7 +1091,11 @@ async function followWork(work: Ref) {
  * in it right now. So the keyboard goes to the panel, where no key does anything, and never into the
  * field.
  */
-async function showTalk(conversation: Ref | null, byTool = false): Promise<HTMLElement | null | undefined> {
+async function showTalk(
+  conversation: Ref | null,
+  byTool = false,
+  by?: number,
+): Promise<HTMLElement | null | undefined> {
   if (conversation && !isThere(conversation) && api.edits && (await isMaking(conversation)))
     return showMaking(conversation, byTool)
   const here = rooms.find(({ workspace }) => workspace.id === current)
@@ -1100,7 +1104,7 @@ async function showTalk(conversation: Ref | null, byTool = false): Promise<HTMLE
   const { workspace, board } = room
   const slot = panelForTalk(board)
   if (!slot) return
-  board.setTalk(slot, conversation)
+  board.setTalk(slot, conversation, by)
   // Before the page follows, which would take it for something that no person did.
   if (workspace.id === current) void keepTalk(byTool ? isStepInTool : () => true)
   await goTo(workspace.id)
@@ -1603,9 +1607,9 @@ async function openMenu(board: Board, slot: Opened, acts?: Act[]) {
   menu = { board, slot, acts, things: await thingsIn(board, [slot]) }
 }
 
-async function openThing(ref: Ref, byTool = false) {
+async function openThing(ref: Ref, byTool = false, by?: number) {
   if (ref.kind === 'flab/work') return showWork(ref)
-  if (ref.kind === 'flab/conversation') return showTalk(ref, byTool)
+  if (ref.kind === 'flab/conversation') return showTalk(ref, byTool, by)
   if (ref.kind === 'flab/run') {
     const run = (await readOnce(ref).catch(() => undefined)) as Run | undefined
     if (run) return showRun(ref, run.product ?? '')
@@ -3066,7 +3070,7 @@ const services: Services = {
     if (ref.kind === 'flab/agent' && by !== undefined) return showMap(by)
     if (ref.kind === 'flab/conversation' && typeof ref.file === 'string' && by !== undefined)
       return showBeside(by, showsChange(), [], ref.file)
-    await openThing(ref, true)
+    await openThing(ref, true, by)
     return true
   },
   onAside: async (by) => whyNot(await askAside(by)),
